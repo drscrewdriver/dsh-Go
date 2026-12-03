@@ -13,7 +13,7 @@ const { createSessionDeletion } = await import(
 const CAP = '/dsh-go/v1/sessions/deletion';
 const DEL = '/dsh-go/v1/sessions/delete';
 
-function harness({ active = [], tasks = [], fail, scheduleOk = true, tree = false, seamVersion = 2, deletionSupported = true } = {}) {
+function harness({ active = [], tasks = [], fail, scheduleOk = true, tree = false, seamVersion = 2, deletionSupported = true, providers, legacy } = {}) {
   const calls = [];
   const logs = [];
   const related = () => Object.assign(new Error('tasks'), { code: 'session-related' });
@@ -56,7 +56,11 @@ function harness({ active = [], tasks = [], fail, scheduleOk = true, tree = fals
     workspaceRegistry: { dshGoDeletionVersion: 1, async dshGoForget(id) { calls.push(['workspace', id]); } },
   };
   const ctx = {
-    get: (name) => services[name],
+    // Plugin providers live in their own service names; the legacy single-provider
+    // name is resolved last so a caller that sets it on `services` still works.
+    get: (name) => name === 'sessionDeletionProviders' && providers !== undefined
+      ? { version: 1, list: () => providers }
+      : name === 'sessionDeletionProvider' ? (legacy ?? services[name]) : services[name],
     waterfall: async (name, args, initial) => {
       calls.push(['activity', args.sessionId]);
       return active.includes(args.sessionId) ? ['turn'] : await initial();
@@ -317,4 +321,101 @@ test('the bundled seam wins when both implementations are present', { skip: proc
     [200, { deleted: true, sessionId: 's1' }]);
   assert.deepEqual(providerCalls, []);
   assert.deepEqual(h.calls.filter(([kind]) => kind === 'delete'), [['delete', 's1']]);
+});
+
+// Multiple plugin providers: discovery is additive, so the capability must survive
+// one plugin stepping aside (unavailable, out of scope) without any of them owning it.
+function providerHost({ providers, legacy } = {}) {
+  const logs = [];
+  const read = async (req) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    return Buffer.concat(chunks).toString('utf8');
+  };
+  const ctx = {
+    get: (name) => name === 'sessionDeletionProviders' && providers !== undefined
+      ? { version: 1, list: () => providers }
+      : name === 'sessionDeletionProvider' ? legacy : undefined,
+    logger: { warn: () => {} },
+  };
+  const routes = createSessionDeletion(ctx, {
+    readBody: async (req) => Buffer.from(await read(req)),
+    send: (res, status, body) => logs.push([status, body]),
+  });
+  const request = (method, path, body) => routes.handle({
+    method,
+    headers: { 'content-type': 'application/json' },
+    resume() {},
+    async *[Symbol.asyncIterator]() { if (body !== undefined) yield Buffer.from(body); },
+  }, {}, path);
+  const del = async (id = 's1') => {
+    await request('POST', DEL, JSON.stringify({ sessionId: id }));
+    return logs.at(-1);
+  };
+  return { request, del, logs };
+}
+
+test('a provider that reports itself unavailable is skipped for the next one', async () => {
+  const seen = [];
+  const h = providerHost({ providers: [
+    { version: 1, async available() { return false; }, async delete(id) { seen.push(['a', id]); } },
+    { version: 1, async available() { return true; }, async delete(id) { seen.push(['b', id]); } },
+  ] });
+  await h.request('GET', CAP);
+  assert.deepEqual(h.logs.at(-1), [200, { supported: true, version: 1 }]);
+  assert.deepEqual(await h.del('s9'), [200, { deleted: true, sessionId: 's9' }]);
+  assert.deepEqual(seen, [['b', 's9']]);
+});
+
+test('a provider that does not claim the session steps aside instead of answering for it', async () => {
+  const seen = [];
+  const h = providerHost({ providers: [
+    { version: 1, async handles() { return false; }, async delete(id) { seen.push(['a', id]); } },
+    { version: 1, async handles() { return true; }, async delete(id) { seen.push(['b', id]); } },
+  ] });
+  assert.deepEqual(await h.del('s2'), [200, { deleted: true, sessionId: 's2' }]);
+  assert.deepEqual(seen, [['b', 's2']]);
+});
+
+test('only an unavailable provider hands the session to the next one', async () => {
+  const seen = [];
+  const h = providerHost({ providers: [
+    { version: 1, async delete() { throw Object.assign(new Error('x'), { code: 'unavailable' }); } },
+    { version: 1, async delete(id) { seen.push(id); } },
+  ] });
+  assert.deepEqual(await h.del('s3'), [200, { deleted: true, sessionId: 's3' }]);
+  assert.deepEqual(seen, ['s3']);
+});
+
+test('a refusal is final: no later provider is asked to override it', async () => {
+  const seen = [];
+  const h = providerHost({ providers: [
+    { version: 1, async delete() { throw Object.assign(new Error('busy'), { code: 'session-active' }); } },
+    { version: 1, async delete(id) { seen.push(id); } },
+  ] });
+  const [status, body] = await h.del('s4');
+  assert.equal(status, 409);
+  assert.equal(body.error.code, 'session-active');
+  assert.deepEqual(seen, []);
+});
+
+test('the registry and the legacy name resolve to one provider, never a double delete', async () => {
+  const seen = [];
+  const provider = { version: 1, async delete(id) { seen.push(id); } };
+  const h = providerHost({ providers: [provider], legacy: provider });
+  assert.deepEqual(await h.del('s5'), [200, { deleted: true, sessionId: 's5' }]);
+  assert.deepEqual(seen, ['s5']);
+});
+
+test('a registry of unusable providers advertises nothing and refuses cleanly', async () => {
+  const h = providerHost({ providers: [
+    { version: 2, async delete() {} },
+    { version: 1, async available() { return false; }, async delete() {} },
+    { version: 1 },
+  ] });
+  await h.request('GET', CAP);
+  assert.deepEqual(h.logs.at(-1), [200, { supported: false, version: 1 }]);
+  const [status, body] = await h.del();
+  assert.equal(status, 503);
+  assert.equal(body.error.code, 'unavailable');
 });

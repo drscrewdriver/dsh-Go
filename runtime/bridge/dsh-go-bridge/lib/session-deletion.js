@@ -27,18 +27,64 @@ export function createSessionDeletion(ctx, { readBody, send }) {
     try { if (!await schedule.dshGoCanDelete()) return; } catch { return; }
     return { persistence, lifecycle, cache, query, schedule, workspace };
   };
-  // Plugin fallback: the bundled engine patch ships only with this app's runtime,
-  // so a host that runs stock DSH can offer the same capability as a named service.
-  // `version` is the only thing trusted; the implementation name is diagnostic.
-  const provider = () => {
+  // Plugin providers are the second implementation seam. The bundled engine patch
+  // ships only with this app's runtime, so a host running stock DSH offers the same
+  // capability through named services instead. Discovery is deliberately additive —
+  // no single plugin owns the capability:
+  //   sessionDeletionProviders — registry { version: 1, list(): Provider[] }
+  //   sessionDeletionProvider  — the legacy single-provider name (still honoured)
+  // Only `version` is trusted; the implementation name is diagnostic, never a
+  // selection criterion.
+  const providerProtocol = 1;
+  const isProvider = (value) => value !== null && typeof value === "object"
+    && value.version === providerProtocol && typeof value.delete === "function";
+  const discoveredProviders = () => {
+    const found = [];
+    const seen = new Set();
+    const add = (value) => {
+      if (!isProvider(value) || seen.has(value)) return;
+      seen.add(value);
+      found.push(value);
+    };
     try {
-      const candidate = ctx.get("sessionDeletionProvider");
-      return candidate?.version === 1 && typeof candidate.delete === "function" ? candidate : undefined;
+      const registry = ctx.get("sessionDeletionProviders");
+      if (registry?.version === providerProtocol && typeof registry.list === "function") {
+        const listed = registry.list();
+        if (Array.isArray(listed)) for (const entry of listed) add(entry);
+      } else if (Array.isArray(registry)) {
+        for (const entry of registry) add(entry);
+      }
+    } catch { /* a throwing registry must not mask the legacy name */ }
+    try { add(ctx.get("sessionDeletionProvider")); } catch { /* absent */ }
+    return found;
+  };
+  const isUsable = async (candidate) => {
+    try {
+      return typeof candidate.available !== "function" || await candidate.available() !== false;
     } catch {
-      return undefined;
+      return false;
     }
   };
-  const available = async () => (await bundledSeam()) !== undefined || provider() !== undefined;
+  // Optional scoping: a provider that does not own this session steps aside so the
+  // next one is asked, instead of answering for a host it cannot see.
+  const claims = async (candidate, id) => {
+    if (typeof candidate.handles !== "function") return true;
+    try { return (await candidate.handles(id)) === true; } catch { return false; }
+  };
+  const providersFor = async (id) => {
+    const usable = [];
+    for (const candidate of discoveredProviders()) {
+      if (!await isUsable(candidate)) continue;
+      if (!await claims(candidate, id)) continue;
+      usable.push(candidate);
+    }
+    return usable;
+  };
+  const available = async () => {
+    if (await bundledSeam() !== undefined) return true;
+    for (const candidate of discoveredProviders()) if (await isUsable(candidate)) return true;
+    return false;
+  };
   // The seam walks the chat's whole subagent tree and calls these once per session.
   // Every session is validated before any agent is disposed; disposal and deletion
   // then go leaves first, so a refusal never leaves a partly torn-down chat.
@@ -87,16 +133,31 @@ export function createSessionDeletion(ctx, { readBody, send }) {
         send(res, error?.status === 413 ? 413 : 400, errorBody("failed", "Expected {sessionId: string}."));
         return true;
       }
-      // Bundled engine first; a plugin provider is only a fallback, never a second path.
+      // The bundled engine stays the single preferred path; plugin providers are an
+      // ordered fallback (registration order). Only `unavailable` moves on to the
+      // next provider — every other code is a decision and surfaces as-is.
       const services = await bundledSeam();
-      const fallback = services === undefined ? provider() : undefined;
-      if (services === undefined && fallback === undefined) {
-        send(res, 503, errorBody("unavailable", "Safe session deletion is not installed on this host."));
-        return true;
-      }
       try {
-        if (services !== undefined) await services.persistence.dshGoDeletion.delete(id, hooks(services));
-        else await fallback.delete(id);
+        if (services !== undefined) {
+          await services.persistence.dshGoDeletion.delete(id, hooks(services));
+        } else {
+          let deleted = false;
+          let refusal;
+          for (const candidate of await providersFor(id)) {
+            try {
+              await candidate.delete(id);
+              deleted = true;
+              break;
+            } catch (error) {
+              if (error?.code !== "unavailable") throw error;
+              refusal = error;
+            }
+          }
+          if (!deleted) {
+            throw refusal ?? Object.assign(
+              new Error("No plugin provider can delete this session."), { code: "unavailable" });
+          }
+        }
         send(res, 200, { deleted: true, sessionId: id });
       } catch (error) {
         const code = Object.hasOwn(STATUS, error?.code) ? error.code
