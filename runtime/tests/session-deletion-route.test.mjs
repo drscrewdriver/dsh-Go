@@ -248,3 +248,73 @@ test('an OH seam without a support getter is not advertised as usable', async ()
   assert.deepEqual((await h.request('POST', DEL, { body: '{"sessionId":"s1"}' })).last,
     [200, { deleted: true, sessionId: 's1' }]);
 });
+
+// A plugin provider is the second implementation seam: it is consulted only when the
+// bundled engine patch is absent, so a host running stock DSH keeps the capability.
+function pluginHost(provider) {
+  const logs = [];
+  const read = async (req) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    return Buffer.concat(chunks).toString('utf8');
+  };
+  const routes = createSessionDeletion({
+    get: (name) => (name === 'sessionDeletionProvider' ? provider : undefined),
+    logger: { warn: () => {} },
+  }, {
+    readBody: async (req) => Buffer.from(await read(req)),
+    send: (res, status, body) => logs.push([status, body]),
+  });
+  const request = (method, path, body) => routes.handle({
+    method,
+    headers: { 'content-type': 'application/json' },
+    resume() {},
+    async *[Symbol.asyncIterator]() { if (body !== undefined) yield Buffer.from(body); },
+  }, {}, path);
+  const del = async (id = 's1') => {
+    await request('POST', DEL, JSON.stringify({ sessionId: id }));
+    return logs.at(-1);
+  };
+  return { request, del, logs };
+}
+
+test('a plugin provider alone advertises the capability and deletes through it', async () => {
+  const seen = [];
+  const h = pluginHost({ version: 1, async delete(id) { seen.push(id); } });
+  await h.request('GET', CAP);
+  assert.deepEqual(h.logs.at(-1), [200, { supported: true, version: 1 }]);
+  assert.deepEqual(await h.del('s9'), [200, { deleted: true, sessionId: 's9' }]);
+  assert.deepEqual(seen, ['s9']);
+});
+
+test('a provider of another protocol version is not trusted', async () => {
+  const h = pluginHost({ version: 2, async delete() {} });
+  await h.request('GET', CAP);
+  assert.deepEqual(h.logs.at(-1), [200, { supported: false, version: 1 }]);
+  assert.equal((await h.del())[0], 503);
+});
+
+test('provider refusals reuse the engine status codes and leak no host details', async () => {
+  for (const [code, status] of [
+    ['session-active', 409], ['session-related', 409], ['writer-held', 409],
+    ['not-found', 404], ['unavailable', 503], ['failed', 500], ['not-a-known-code', 500],
+  ]) {
+    const h = pluginHost({ version: 1, async delete() { throw Object.assign(new Error('/private/path'), { code }); } });
+    const [actual, body] = await h.del();
+    assert.equal(actual, status, code);
+    assert.equal(body.error.code, status === 500 && code === 'not-a-known-code' ? 'failed' : code);
+    assert.equal(JSON.stringify(body).includes('/private/path'), false);
+  }
+});
+
+test('the bundled seam wins when both implementations are present', { skip: process.platform === 'win32' }, async () => {
+  const h = harness();
+  const providerCalls = [];
+  h.services.sessionDeletionProvider = { version: 1, async delete(id) { providerCalls.push(id); } };
+  await h.request('GET', CAP);
+  assert.deepEqual(h.logs.at(-1), [200, { supported: true, version: 1 }]);
+  assert.deepEqual((await h.request('POST', DEL, { body: '{"sessionId":"s1"}' })).last,
+    [200, { deleted: true, sessionId: 's1' }]);
+  assert.deepEqual(providerCalls, []);
+  assert.deepEqual(h.calls.filter(([kind]) => kind === 'delete'), [['delete', 's1']]);
+});

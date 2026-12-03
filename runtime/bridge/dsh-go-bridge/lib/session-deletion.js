@@ -13,7 +13,7 @@ export function sessionDeletionUnavailable(req) {
 }
 
 export function createSessionDeletion(ctx, { readBody, send }) {
-  const seam = async () => {
+  const bundledSeam = async () => {
     const persistence = ctx.get("sessionPersistence");
     const lifecycle = ctx.get("agentLoop");
     const cache = ctx.get("sessionProjectionCache");
@@ -27,6 +27,18 @@ export function createSessionDeletion(ctx, { readBody, send }) {
     try { if (!await schedule.dshGoCanDelete()) return; } catch { return; }
     return { persistence, lifecycle, cache, query, schedule, workspace };
   };
+  // Plugin fallback: the bundled engine patch ships only with this app's runtime,
+  // so a host that runs stock DSH can offer the same capability as a named service.
+  // `version` is the only thing trusted; the implementation name is diagnostic.
+  const provider = () => {
+    try {
+      const candidate = ctx.get("sessionDeletionProvider");
+      return candidate?.version === 1 && typeof candidate.delete === "function" ? candidate : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const available = async () => (await bundledSeam()) !== undefined || provider() !== undefined;
   // The seam walks the chat's whole subagent tree and calls these once per session.
   // Every session is validated before any agent is disposed; disposal and deletion
   // then go leaves first, so a refusal never leaves a partly torn-down chat.
@@ -50,18 +62,12 @@ export function createSessionDeletion(ctx, { readBody, send }) {
       if (path !== `${ROOT}/deletion` && path !== `${ROOT}/delete`) return false;
       if (path === `${ROOT}/deletion`) {
         if (req.method !== "GET") send(res, 405, errorBody("unavailable", "Use GET."));
-        else send(res, 200, { supported: await seam() !== undefined, version: 1 });
+        else send(res, 200, { supported: await available(), version: 1 });
         return true;
       }
       if (req.method !== "POST") {
         req.resume();
         send(res, 405, errorBody("unavailable", "Use POST."));
-        return true;
-      }
-      const services = await seam();
-      if (services === undefined) {
-        req.resume();
-        send(res, 503, errorBody("unavailable", "Safe session deletion is not installed on this host."));
         return true;
       }
       if (String(req.headers["content-type"]).split(";", 1)[0].trim().toLowerCase() !== "application/json") {
@@ -81,8 +87,16 @@ export function createSessionDeletion(ctx, { readBody, send }) {
         send(res, error?.status === 413 ? 413 : 400, errorBody("failed", "Expected {sessionId: string}."));
         return true;
       }
+      // Bundled engine first; a plugin provider is only a fallback, never a second path.
+      const services = await bundledSeam();
+      const fallback = services === undefined ? provider() : undefined;
+      if (services === undefined && fallback === undefined) {
+        send(res, 503, errorBody("unavailable", "Safe session deletion is not installed on this host."));
+        return true;
+      }
       try {
-        await services.persistence.dshGoDeletion.delete(id, hooks(services));
+        if (services !== undefined) await services.persistence.dshGoDeletion.delete(id, hooks(services));
+        else await fallback.delete(id);
         send(res, 200, { deleted: true, sessionId: id });
       } catch (error) {
         const code = Object.hasOwn(STATUS, error?.code) ? error.code
