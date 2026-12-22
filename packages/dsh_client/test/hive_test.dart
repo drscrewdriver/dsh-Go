@@ -81,6 +81,25 @@ void main() {
     });
   }
 
+  test('the budget counts UTF-8 and a body feed can be read twice', () async {
+    final entry = <Object?>[1, '你好🌷'];
+    expect(feedEntrySize(entry), utf8.encode(jsonEncode(entry)).length);
+    final node = HiveNode('A'), frames = <List<Object?>>[];
+    final link = node.link('B', frames.add);
+    final feed = node.feed('to/B/body/ref')..append('正文');
+    link.receive(['open', 1, 'A/to/B/body/ref', {}]);
+    await Future<void>.delayed(Duration.zero);
+    link.receive(['ack', 1, feed.epoch, 1]);
+    link.receive(['close', 1]);
+    link.receive(['open', 2, 'A/to/B/body/ref', {}]);
+    await Future<void>.delayed(Duration.zero);
+    expect(frames.last[2], [
+      [1, '正文'],
+    ]);
+    link.receive(['open', 3, 'A/to/B/body/missing', {}]);
+    expect(frames.last, ['data', 3, null]);
+  });
+
   test('a compacted feed still leads a late reader to the current state', () {
     final feed = Feed(epoch: 'e')
       ..append('a', {'k': 'draft'})
@@ -360,19 +379,261 @@ void main() {
     await _settle();
     expect(a.feed('to/B').floor, 1);
   });
+
+  test('4-node >16 KB reconnect rewind does not deadlock rank-1 feeds on upstream link', () async {
+    final l = HiveNode('L'), p = HiveNode('P'), c = HiveNode('C'), d = HiveNode('D');
+    final pToLFrames = <List<Object?>>[];
+    _wire(l, p, onBToA: pToLFrames.add);
+    var cutPC = _wire(p, c);
+    _wire(c, d);
+    await _settle();
+
+    final cRoom = <int>[], dRoom = <int>[], dHive = <Object?>[], pHive = <Object?>[];
+    l.feed('t/r1');
+    l.append('hive', 'before');
+    final cSub = c.subscribe('L/t/r1', (entries, _) => cRoom.addAll([for (final e in entries) e.pos]));
+    var dSub = d.subscribe('L/t/r1', (entries, _) => dRoom.addAll([for (final e in entries) e.pos]));
+    p.subscribe('L/hive', (entries, _) => pHive.addAll([for (final e in entries) e.body]));
+    d.subscribe('L/hive', (entries, _) => dHive.addAll([for (final e in entries) e.body]));
+    await _settle();
+
+    // Build >16 KB one entry at a time so L->P stays at its initial 16 KB flight budget.
+    final payload = 'x' * 360;
+    const initialCount = 65;
+    for (var i = 1; i <= initialCount; i++) {
+      l.append('t/r1', {'n': i, 'pad': payload});
+      await _settle();
+    }
+    expect(cRoom.length, initialCount);
+    expect(dRoom.length, initialCount);
+    expect(cSub.position.after, initialCount);
+
+    // P<->C drops and D drops its subscription while C retains its position at head.
+    cutPC();
+    dSub.close();
+    dRoom.clear();
+    await _settle();
+
+    // P<->C reconnects: C re-opens L/t/r1 at head (65), creating a held copy on P with floor=65.
+    cutPC = _wire(p, c);
+    await _settle();
+
+    // D now opens L/t/r1 from scratch ({}), forcing P._copy to rewind from 65 -> 0.
+    pToLFrames.clear();
+    dSub = d.subscribe('L/t/r1', (entries, _) => dRoom.addAll([for (final e in entries) e.pos]));
+    await _settle(rounds: 40);
+
+    expect(dRoom, [for (var i = 1; i <= initialCount; i++) i]);
+    expect(
+      pToLFrames.where((f) => f[0] == 'ack' && (f[3]! as int) >= initialCount),
+      isNotEmpty,
+      reason: 'P must ACK re-streamed entries after rewinding its held copy',
+    );
+
+    // New entries on both L/t/r1 and another rank-1 feed (L/hive) must still flow through L->P.
+    l.append('t/r1', {'n': initialCount + 1, 'pad': 'after-rewind'});
+    l.append('hive', 'after');
+    await _settle();
+
+    expect(cRoom.last, initialCount + 1);
+    expect(dRoom.last, initialCount + 1);
+    expect(pHive, ['before', 'after']);
+    expect(dHive, ['before', 'after']);
+  });
+
+  test('rewinding a held copy to non-zero need > 0 streams >16 KB and stays live', () async {
+    final l = HiveNode('L'), p = HiveNode('P'), c1 = HiveNode('C1'), c2 = HiveNode('C2');
+    _wire(l, p);
+    _wire(p, c1);
+    _wire(p, c2);
+    await _settle();
+
+    final payload = 'y' * 360;
+    const count = 60;
+    for (var i = 1; i <= count; i++) {
+      l.append('t/r2', {'n': i, 'pad': payload});
+    }
+    final epoch = l.feed('t/r2').epoch;
+    final mark = l.feed('t/r2').markAt(count);
+    final markAt5 = l.feed('t/r2').markAt(5);
+
+    final got1 = <int>[], got2 = <int>[];
+    c1.subscribe(
+      'L/t/r2',
+      (entries, _) => got1.addAll([for (final e in entries) e.pos]),
+      from: FeedPosition(epoch: epoch, after: count, mark: mark),
+    );
+    await _settle();
+
+    // Second reader asks for 0 < need < feed.floor (5 < 60) with matching epoch+mark.
+    c2.subscribe(
+      'L/t/r2',
+      (entries, _) => got2.addAll([for (final e in entries) e.pos]),
+      from: FeedPosition(epoch: epoch, after: 5, mark: markAt5),
+    );
+    await _settle(rounds: 40);
+
+    expect(got2, [for (var i = 6; i <= count; i++) i]);
+
+    l.append('t/r2', {'n': count + 1, 'pad': 'live'});
+    await _settle();
+    expect(got1, [count + 1]);
+    expect(got2.last, count + 1);
+  });
+
+  test('rewinding a relay to/ copy neither prematurely trims upstream nor drops ACKs', () async {
+    final l = HiveNode('L'), r = HiveNode('R');
+    for (var i = 1; i <= 5; i++) {
+      l.send('D', 'm$i');
+    }
+    final epoch = l.feed('to/D').epoch;
+    final mark = l.feed('to/D').markAt(5)!;
+
+    _wire(l, r);
+    await _settle();
+
+    // Downstream peer 1 opens at after=5, done=2 -> L trims to 2, R holds floor=5, sub._done=2.
+    final p1Frames = <List<Object?>>[];
+    final p1 = r.link('P1', p1Frames.add);
+    p1.receive([
+      'open',
+      1,
+      'L/to/D',
+      {'epoch': epoch, 'after': 5, 'mark': mark, 'done': 2},
+    ]);
+    await _settle();
+    expect(l.feed('to/D').floor, 2);
+
+    // Downstream peer 2 opens at after=4, done=1 -> R rewinds copy to need=4; done must NOT jump to 4.
+    final p2Frames = <List<Object?>>[];
+    final p2 = r.link('P2', p2Frames.add);
+    p2.receive([
+      'open',
+      1,
+      'L/to/D',
+      {'epoch': epoch, 'after': 4, 'mark': mark, 'done': 1},
+    ]);
+    await _settle();
+    expect(l.feed('to/D').floor, 2, reason: 'rewinding a relay to/ copy must not trim unacknowledged entries');
+    expect(
+      p2Frames.where((f) => f[0] == 'data').expand((f) => f[2]! as List<Object?>).map((e) => (e! as List)[0]),
+      [5],
+    );
+
+    // Peer 2 ACKing 5 waits for peer 1 (still at done=2); once both ACK 5, upstream trims to 5.
+    p2.receive(['ack', 1, epoch, 5]);
+    await _settle();
+    expect(l.feed('to/D').floor, 2);
+
+    p1.receive(['ack', 1, epoch, 5]);
+    await _settle();
+    expect(l.feed('to/D').floor, 5);
+
+    // Also verify rewinding a relay to/ copy below old sub._done (before upstream had trimmed) allows ACKs to flow.
+    final r2 = HiveNode('R2');
+    final upFrames = <List<Object?>>[];
+    final up = r2.link('L', upFrames.add);
+    up.receive(['node', 'L', 10, ['R2'], 'boot-L']);
+    final d1 = r2.link('D1', (_) {});
+    final d2 = r2.link('D2', (_) {});
+    d1.receive([
+      'open',
+      1,
+      'L/to/D',
+      {'epoch': epoch, 'after': 5, 'mark': mark, 'done': 5},
+    ]);
+    await _settle();
+    upFrames.clear();
+    d2.receive(['open', 1, 'L/to/D', <String, Object?>{}]);
+    await _settle();
+    final reopen = upFrames.lastWhere((f) => f[0] == 'open');
+    final reopenCh = reopen[1]! as int;
+    expect((reopen[3]! as Map)['done'], 0);
+    // Upstream streams entries 1..3 without epoch reset (agrees == true) -> R2 delivers them to D2.
+    up.receive([
+      'data',
+      reopenCh,
+      [
+        [1, 'm1', {'b': mark}],
+        [2, 'm2', {'b': mark}],
+        [3, 'm3', {'b': mark}],
+      ],
+      {'head': 5},
+    ]);
+    await _settle();
+    // Downstream ACKs 3 -> must NOT be dropped against stale done=5.
+    upFrames.clear();
+    d2.receive(['ack', 1, epoch, 3]);
+    await _settle();
+    expect(upFrames.where((f) => f[0] == 'ack' && f[3] == 3), isNotEmpty);
+  });
+
+  test('closing a full-flight rank-1 reader pumps a throttled sibling rank-1 reader', () async {
+    final a = HiveNode('A');
+    final pad = 'z' * 1000;
+    for (var i = 1; i <= 25; i++) {
+      a.feed('s/1').append({'i': i, 'pad': pad});
+    }
+    a.feed('s/2').append('waiting-behind-s1');
+
+    final frames = <List<Object?>>[];
+    final link = a.link('B', frames.add);
+    link.receive(['open', 1, 'A/s/1', <String, Object?>{}]);
+    link.receive(['open', 2, 'A/s/2', <String, Object?>{}]);
+    await _settle();
+
+    // s/1 filled the 16 KB flight budget, so s/2 only got an empty first frame.
+    final s2Before = frames
+        .where((f) => f[0] == 'data' && f[1] == 2)
+        .expand((f) => f[2]! as List<Object?>)
+        .toList();
+    expect(s2Before, isEmpty);
+
+    // Closing ch 1 without ACKing frees link._flight and must pump ch 2.
+    frames.clear();
+    link.receive(['close', 1]);
+    await _settle();
+
+    final s2After = frames
+        .where((f) => f[0] == 'data' && f[1] == 2)
+        .expand((f) => f[2]! as List<Object?>)
+        .map((e) => (e! as List)[1])
+        .toList();
+    expect(s2After, ['waiting-behind-s1']);
+  });
 }
 
-void _wire(HiveNode x, HiveNode y) {
+void Function() _wire(
+  HiveNode x,
+  HiveNode y, {
+  void Function(List<Object?> frame)? onAToB,
+  void Function(List<Object?> frame)? onBToA,
+}) {
+  var up = true;
   late final HiveLink toX;
-  final toY = x.link(
-    y.id,
-    (frame) => scheduleMicrotask(() => toX.receive(jsonDecode(jsonEncode(frame)) as List<Object?>)),
-  );
-  toX = y.link(x.id, (frame) => scheduleMicrotask(() => toY.receive(jsonDecode(jsonEncode(frame)) as List<Object?>)));
+  final toY = x.link(y.id, (frame) {
+    final wire = jsonDecode(jsonEncode(frame)) as List<Object?>;
+    onAToB?.call(wire);
+    scheduleMicrotask(() {
+      if (up) toX.receive(wire);
+    });
+  });
+  toX = y.link(x.id, (frame) {
+    final wire = jsonDecode(jsonEncode(frame)) as List<Object?>;
+    onBToA?.call(wire);
+    scheduleMicrotask(() {
+      if (up) toY.receive(wire);
+    });
+  });
+  return () {
+    up = false;
+    toY.down();
+    toX.down();
+  };
 }
 
-Future<void> _settle() async {
-  for (var i = 0; i < 12; i++) {
+Future<void> _settle({int rounds = 12}) async {
+  for (var i = 0; i < rounds; i++) {
     await Future<void>.delayed(Duration.zero);
   }
 }

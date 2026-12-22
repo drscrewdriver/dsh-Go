@@ -75,6 +75,8 @@ class _Room {
       _rev[id] = put(ago, {'by': by, 'task': id, 'on': _rev[id], 'change': change});
 }
 
+const _labels = {'acp:agy': 'Antigravity', 'acp:gemini': 'Gemini', 'acp:opencode': 'OpenCode', 'acp:qwen': 'Qwen'};
+
 HiveHostView _view(
   String name,
   List<String> agents, {
@@ -84,7 +86,7 @@ HiveHostView _view(
 }) => HiveHostView(
   id: name,
   name: name,
-  agents: [for (final id in agents) (id: id, label: hiveAgentName(id, id == 'acp:agy' ? 'Antigravity' : id))],
+  agents: [for (final id in agents) (id: id, label: hiveAgentName(id, _labels[id] ?? id))],
   sessions: sessions,
   rooms: rooms,
   talk: talk,
@@ -93,27 +95,33 @@ HiveHostView _view(
 HiveSession hiveSession(
   String key, {
   String? room,
+  String? seat,
+  String cwd = '/work/dsh-app',
   bool busy = false,
   bool waiting = false,
   HiveDoing? doing,
   int? still,
   List<HiveAsk> asks = const [],
   String? mode,
+  String? model,
+  String? effort,
   bool syntheticBypass = false,
 }) => (
   key: key,
   agent: key.split('/').first,
   label: key,
   title: null,
-  cwd: '/work/dsh-app',
+  cwd: cwd,
   busy: busy,
   waiting: waiting,
   room: room,
-  seat: room == null ? null : key.split('/').first,
+  seat: seat ?? (room == null ? null : key.split('/').first),
   doing: doing,
   still: still,
   asks: asks,
   mode: mode,
+  model: model,
+  effort: effort,
   syntheticBypass: syntheticBypass,
 );
 
@@ -183,6 +191,93 @@ List<HiveSource> hiveSampleAcross({bool away = false, HiveWatch? watch}) {
             ask: 'a1@pc',
           ),
         ],
+      ),
+    ),
+  ];
+}
+
+const _measured =
+    '九成时间花在一条查询上。\n\n'
+    '每一行都单独查一次分类，一年的账要查 4,100 次：\n\n'
+    '```sql\nSELECT name FROM category WHERE id = ?;\n```\n\n'
+    '改成一次取完再对照，本机从 38 秒降到 1.9 秒。';
+
+const _exported =
+    '导出从 38 秒降到 1.9 秒，结果和原来逐行一致。\n\n'
+    '- **查询**：分类一次取完，不再逐行查。\n'
+    '- **写文件**：边查边写，内存从 210 MB 降到 40 MB。\n'
+    '- **已删除的分类**：照你说的带上，名字后面标「已删除」。\n\n'
+    '没动导出的格式，旧文件照样能导入。';
+
+/// A room that talks things over: code, a few turns of question and answer, a choice the person
+/// made, one that could not go on. [more] things happen on top of it; after four all is done.
+List<HiveSource> hiveSampleTalk({int more = 0}) {
+  final room = _Room('导出变慢了', ['claude', 'codex', 'dsh'], 42);
+  room
+    ..say(42, 'you', '导出一年的账要 40 秒，找找原因，能改就改。')
+    ..say(41.5, 'claude', '先量一下时间花在哪，再决定改哪里。')
+    ..add(41.4, 'claude', 'x1', '量一量时间花在哪', [])
+    ..add(41.4, 'claude', 'x2', '改查询', ['一次取完分类', '对一遍结果', '跑测试'], ['x1'])
+    ..add(41.4, 'claude', 'x3', '改写文件', ['边查边写', '加进度', '量内存'], ['x1'])
+    ..change(41, 'codex', 'x1', {'state': 'doing', 'who': 'codex'})
+    ..change(28, 'codex', 'x1', {
+      'state': 'done',
+      'result': '九成时间花在一条查询上',
+      'made': [
+        {'path': 'notes/export-profile.md', 'size': 3120, 'host': 'pc'},
+      ],
+    })
+    ..say(27.8, 'codex', _measured)
+    ..say(26, 'dsh', '分类会被改名，一次取完会不会拿到旧的？', to: 'codex', asks: 'b1')
+    ..say(25.6, 'codex', '导出时锁住就不会，前后不到 2 秒。', to: 'dsh', answers: 'b1')
+    ..say(25, 'claude', '锁住的时候界面会卡吗？', to: 'codex', asks: 'b2')
+    ..say(24.4, 'codex', '不会，只是那两秒里不能改分类。', to: 'claude', answers: 'b2')
+    ..change(24, 'claude', 'x2', {'state': 'doing', 'who': 'claude'})
+    ..change(23, 'claude', 'x2', {
+      'state': 'need',
+      'question': '已经删除的分类，导出时要带上吗？',
+      'options': ['带上，标明已删除', '不带'],
+    })
+    ..change(12, 'you', 'x2', {'state': 'doing', 'answer': '带上，标明已删除'})
+    ..change(11, 'dsh', 'x3', {'state': 'doing', 'who': 'dsh'})
+    ..put(8, {'by': 'codex', 'trouble': '额度用完了，21:00 后恢复'})
+    ..change(2, 'claude', 'x2', {
+      'state': 'done',
+      'step': 3,
+      'result': '一次取完，结果逐行一致',
+      'made': [
+        {'path': 'lib/export/query.dart', 'size': 6210, 'host': 'pc'},
+        {'path': 'lib/export/category_names.dart', 'size': 1480, 'host': 'pc'},
+        {'path': 'test/export_query_test.dart', 'size': 3350, 'host': 'pc'},
+      ],
+    });
+  if (more > 0) room.say(0, 'dsh', '文件改成边查边写，内存从 210 MB 降到 40 MB。');
+  if (more > 1) room.say(0, 'dsh', '顺手加了进度，取消也能马上停住。');
+  if (more > 2) room.change(0, 'dsh', 'x3', {'state': 'done', 'step': 3, 'result': '内存降到 40 MB'});
+  if (more > 3) room.say(0, 'claude', _exported, to: 'you');
+  return [
+    HiveSource(host: HostRef.local, name: '这台手机', phone: true, view: _view('phone', ['dsh'])),
+    HiveSource(
+      host: const HostRef.ssh('pc'),
+      name: '书房电脑',
+      phone: false,
+      watch: HiveWatch(AgentChannel(() => throw const DshClosedException('a sample'))),
+      view: _view(
+        'pc',
+        ['claude', 'codex', 'dsh'],
+        sessions: [
+          hiveSession('claude/1', room: 'r4'),
+          hiveSession('codex/1', room: 'r4'),
+          hiveSession(
+            'dsh/1',
+            room: 'r4',
+            busy: more < 3,
+            doing: more < 3
+                ? (name: 'Edit', args: {'file_path': '/work/dsh-app/lib/export/writer.dart'}, title: null)
+                : null,
+          ),
+        ],
+        rooms: {'r4': room.log},
       ),
     ),
   ];
@@ -390,3 +485,30 @@ List<HiveSource> hiveSampleFiles() => [
       ),
     ),
 ];
+
+/// Devices with so many agents each, some at work, for how the hive is set: [long] names.
+List<HiveSource> hiveSampleOf(List<int> counts, {bool long = false}) {
+  const kinds = ['dsh', 'claude', 'codex', 'acp:agy', 'acp:gemini', 'acp:opencode', 'acp:qwen'];
+  const names = ['这台手机', '书房电脑', '小米 14', 'Mac mini', '公司服务器'];
+  return [
+    for (final (index, count) in counts.indexed)
+      HiveSource(
+        host: index == 0 ? HostRef.local : HostRef.ssh('d$index'),
+        name: long ? '${names[index]}（二楼靠窗的那一台备用机）' : names[index],
+        phone: index == 0,
+        watch: index == 0 ? null : HiveWatch(AgentChannel(() => throw const DshClosedException('a sample'))),
+        view: _view(
+          'd$index',
+          kinds.take(count).toList(),
+          sessions: [
+            if (index == 1 && count > 1)
+              hiveSession(
+                'claude/1',
+                busy: true,
+                doing: (name: 'Edit', args: {'file_path': '/work/a.dart'}, title: null),
+              ),
+          ],
+        ),
+      ),
+  ];
+}

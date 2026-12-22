@@ -83,7 +83,7 @@ class _AgentRemoteChannel {
     final node = feeds.node.id, stream = client.mux.open(agentBackendsWatchEndpoint, {'request': {'node': node}});
     final answer = Completer<String?>();
     var outgoing = <List<Object?>>[];
-    var sending = false, open = true;
+    var sending = false, open = true, linked = false;
     late final StreamSubscription<Object?> watch;
     void lost(Object error) {
       if (!open) return;
@@ -91,6 +91,7 @@ class _AgentRemoteChannel {
       unawaited(watch.cancel());
       unawaited(stream.cancel());
       if (!answer.isCompleted) { answer.completeError(error); return; }
+      if (!linked) return;
       _onUnlinked?.call();
       if (!_closed) _pushes.add(const AgentChannelDown());
     }
@@ -127,7 +128,16 @@ class _AgentRemoteChannel {
     } finally {
       _abortLink = null;
     }
-    if (host == null) return false;
+    if (host == null) {
+      open = false;
+      unawaited(watch.cancel());
+      unawaited(stream.cancel());
+      return false;
+    }
+    if (!open) {
+      throw _closed ? const DshClosedException('agent channel closed') : const DshTransportException('agent link ended');
+    }
+    linked = true;
     feeds.linked(host, (frame) => unawaited(send(frame)));
     return true;
   }

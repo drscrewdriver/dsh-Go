@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
@@ -55,12 +56,33 @@ class LocalHostPlace {
   Directory get root => Directory('${home.path}/.dsh-go');
   Directory get data => dataRoot ?? Directory('${root.path}/agents');
 
+  /// Resolves the bundled Node executable, preferring `DSH_BUNDLED_NODE` when
+  /// staged outside an ephemeral AppImage mount, then `<exe dir>/data/node/node`.
+  @visibleForTesting
+  static String? resolveBundledNode({
+    required String executablePath,
+    Map<String, String>? environment,
+    bool? isWindows,
+    bool Function(String path)? fileExists,
+  }) {
+    final env = environment ?? Platform.environment;
+    final exists = fileExists ?? (path) => File(path).existsSync();
+    final override = env['DSH_BUNDLED_NODE']?.trim();
+    if (override != null && override.isNotEmpty && exists(override)) {
+      return override;
+    }
+    final exe = File(executablePath).parent.path;
+    final nodePath = '$exe/data/node/${(isWindows ?? Platform.isWindows) ? 'node.exe' : 'node'}';
+    return exists(nodePath) ? nodePath : null;
+  }
+
   static LocalHostPlace ofThisComputer() {
     final env = Platform.environment;
     final home = Directory(env['USERPROFILE'] ?? env['HOME'] ?? '.');
-    final exe = File(Platform.resolvedExecutable).parent.path;
-    final node = File('$exe/data/node/${Platform.isWindows ? 'node.exe' : 'node'}');
-    return LocalHostPlace(home: home, bundledNode: node.existsSync() ? node.path : null);
+    return LocalHostPlace(
+      home: home,
+      bundledNode: resolveBundledNode(executablePath: Platform.resolvedExecutable, environment: env),
+    );
   }
 }
 

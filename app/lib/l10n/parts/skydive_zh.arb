@@ -1,0 +1,178 @@
+{
+  "skydiveTitle": "Skydive",
+  "skydiveSignIn": "登录 ChatGPT",
+  "skydiveLoginHint": "需要支持 Skydive 的订阅，登录凭据加密保存在本机",
+  "skydiveLoginWaiting": "等待浏览器授权",
+  "skydiveLoginOk": "ChatGPT 登录成功",
+  "skydiveLoginFailed": "登录失败",
+  "skydiveLoggedOut": "已退出 ChatGPT 账号",
+  "skydiveAccount": "ChatGPT 账号",
+  "skydiveAccountId": "账号 {id}",
+  "@skydiveAccountId": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "skydiveExpires": "授权到 {date}",
+  "@skydiveExpires": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "skydiveExpiring": "即将过期",
+  "skydiveFree": "免费套餐可能用不了 Skydive",
+  "skydiveLoginAgain": "用浏览器重新登录",
+  "skydivePasteCallback": "粘贴回调链接",
+  "skydivePasteCallbackHint": "浏览器没有自动跳回时用",
+  "skydiveCopyAuth": "复制授权链接",
+  "skydiveCopyAuthHint": "换一个浏览器登录",
+  "skydiveCopySuccess": "已复制授权链接",
+  "skydivePasteHelp": "登录后，复制浏览器地址栏里 localhost:1455 开头的链接",
+  "skydivePaste": "粘贴",
+  "skydivePasteEmpty": "请先粘贴回调链接",
+  "skydiveLoginFinish": "完成登录",
+  "skydivePickScreen": "操控方式",
+  "skydiveBackground": "后台屏",
+  "skydivePrivileged": "主屏",
+  "skydiveAccessibility": "主屏 · 无障碍",
+  "skydiveBackgroundHint": "在另一块屏幕上操作，你照常用手机",
+  "skydiveMainHint": "操作你眼前的屏幕",
+  "skydiveAccessHint": "也是眼前的屏幕，不用 Shizuku",
+  "skydiveNeedsChannel": "先连接 Shizuku、无线 ADB 或 Root",
+  "skydiveNeedsAccess": "先开启无障碍服务",
+  "skydiveConnect": "去连接",
+  "skydiveEnable": "去开启",
+  "skydiveOpenSettings": "去设置",
+  "skydiveTaskHint": "想让 Skydive 帮你做什么？",
+  "skydiveVoiceHintText": "写下任务，或留空后直接说话",
+  "skydivePromptBattery": "打开设置查看电池",
+  "skydiveBrowser": "浏览器",
+  "skydivePromptBrowser": "返回桌面并打开浏览器",
+  "skydiveVersion": "系统版本",
+  "skydivePromptVersion": "打开设置查看系统版本",
+  "skydiveVoice": "实时语音",
+  "skydiveMicBlocked": "麦克风权限被拒绝了",
+  "skydiveMicDenied": "未授予麦克风权限",
+  "skydiveStart": "开始",
+  "skydiveSubtitle": "开始后，所选屏幕将共享给 ChatGPT",
+  "skydiveVoiceSubtitle": "开始后，屏幕和麦克风声音将共享给 ChatGPT",
+  "skydiveSharing": "正在与 ChatGPT 共享所选屏幕",
+  "skydiveVoiceSharing": "正在与 ChatGPT 共享屏幕和麦克风声音",
+  "skydiveConnecting": "连接中",
+  "skydiveReconnecting": "重连中",
+  "skydiveApproval": "等你确认",
+  "skydivePaused": "安全暂停",
+  "skydiveMic": "麦克风",
+  "skydiveSpeaker": "外放",
+  "skydiveListening": "直接说出你想做的事",
+  "skydiveInterrupt": "打断播报",
+  "skydiveClearDrawings": "清除标注 {count}",
+  "@skydiveClearDrawings": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "skydiveFollowUp": "追加指令…",
+  "skydiveResume": "输入指令以恢复操作…",
+  "skydiveDraft": "连接后即可发送…",
+  "skydiveBlocked": "已拦截",
+  "skydiveHandoff": "移到主屏接管",
+  "skydiveDeny": "拒绝",
+  "skydiveApprove": "允许",
+  "skydiveLastStop": "已停止 · {reason}",
+  "@skydiveLastStop": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "skydiveSendFailed": "未能发送，已保留输入内容",
+  "skydiveStopFailed": "未能停止会话，请重试",
+  "skydiveHandoffFailed": "未能移到主屏，请重试",
+  "skydiveTranscript": "会话记录",
+  "skydiveHistory": "记录 · {count}",
+  "@skydiveHistory": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "skydiveLatest": "回到最新",
+  "skydiveSpeed": "速度",
+  "skydiveStandard": "标准",
+  "skydiveFast": "极速",
+  "skydiveCost": "极速会多用额度",
+  "skydiveReasoning": "推理",
+  "skydiveLow": "低",
+  "skydiveMedium": "中",
+  "skydiveHigh": "高",
+  "skydiveDraw": "标注",
+  "skydiveOverlay": "胶囊",
+  "skydivePointer": "指针",
+  "skydivePointerFast": "速度优先",
+  "skydivePointerSmooth": "丝滑优先",
+  "skydiveGlow": "边缘光",
+  "skydiveSketchCaption": "省电模式已打开",
+  "skydiveOverlayMissing": "未开启无障碍或悬浮窗，只在本应用内显示",
+  "skydiveLocked": "会话进行中，停止后可以改",
+  "skydivePlayback": "播放语音回复",
+  "skydiveExperiment": "手机任务优先用 Skydive",
+  "skydiveOptions": "高级选项",
+  "skydiveSettings": "允许操作系统设置",
+  "skydiveSettingsHint": "只放行系统设置，金融和安全页面仍受保护",
+  "skydiveContext": "智能界面辅助",
+  "skydiveContextHint": "用屏幕上的控件信息定位和核对操作，只随你的文字指令附上",
+  "skydiveInitialApp": "后台屏先打开的应用",
+  "skydiveInitialAppHint": "例如 com.android.settings",
+  "skydiveTest": "连接自检",
+  "skydiveTesting": "检测中",
+  "skydiveCheck": "自检",
+  "skydivePassed": "连接正常",
+  "skydiveFailed": "自检失败",
+  "skydiveHandshake": "握手 {time} ms",
+  "@skydiveHandshake": {
+    "placeholders": {
+      "time": {
+        "type": "int"
+      }
+    }
+  },
+  "skydiveReady": "就绪 {time} ms",
+  "@skydiveReady": {
+    "placeholders": {
+      "time": {
+        "type": "int"
+      }
+    }
+  },
+  "skydiveUnknownError": "未知错误",
+  "skydiveHintPlan": "请检查套餐和地区是否支持 Skydive。",
+  "skydiveHintAuth": "登录已失效，请通过浏览器重新登录。",
+  "skydiveHintRtc": "实时通道连接失败，如使用代理，请检查 UDP 转发。",
+  "skydiveFrames": "{count} 帧",
+  "@skydiveFrames": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "skydiveForeground": "前台应用 · {name}",
+  "@skydiveForeground": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "skydiveActions": "最近操作",
+  "skydiveClearActions": "清空"
+}

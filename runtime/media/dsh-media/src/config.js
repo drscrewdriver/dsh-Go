@@ -60,10 +60,16 @@ export function validateCatalogHeaderModel(model) {
   return model;
 }
 
+const CUSTOM_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,159}$/;
+
 const rawCatalog = JSON.parse(readFileSync(
   new URL('../data/models.json', import.meta.url), 'utf8',
 ));
 if (rawCatalog.v !== 1 || !Array.isArray(rawCatalog.models)) invalid();
+for (const profile of Object.values(rawCatalog.profiles ?? {})) {
+  if (profile.editPath !== undefined
+    && (typeof profile.editPath !== 'string' || !profile.editPath.startsWith('/'))) invalid();
+}
 export const PROFILES = Object.freeze(['openai-compatible', 'openai-gpt-image', ...Object.keys(rawCatalog.profiles)]);
 const catalogIds = new Set();
 for (const model of rawCatalog.models) {
@@ -77,6 +83,17 @@ for (const model of rawCatalog.models) {
     && (!Array.isArray(model.responseFormats) || model.responseFormats.length === 0
       || new Set(model.responseFormats).size !== model.responseFormats.length
       || model.responseFormats.some(value => !['url', 'b64_json'].includes(value)))) invalid();
+  if (model.hosts !== undefined) {
+    const profileHosts = rawCatalog.profiles[model.profile]?.hosts;
+    if (!Array.isArray(model.hosts) || model.hosts.length === 0
+      || new Set(model.hosts).size !== model.hosts.length
+      || !Array.isArray(profileHosts)
+      || model.hosts.some(host => typeof host !== 'string' || !profileHosts.includes(host))) invalid();
+  }
+  if (model.editSizes !== undefined
+    && (!Array.isArray(model.editSizes) || model.editSizes.length === 0
+      || new Set(model.editSizes).size !== model.editSizes.length
+      || model.editSizes.some(size => typeof size !== 'string' || !model.sizes.includes(size)))) invalid();
   for (const [aspect, size] of Object.entries(model.aspectSizes ?? {})) {
     if (!/^[1-9]\d?:[1-9]\d?$/.test(aspect) || !model.sizes.includes(size)) invalid();
     const [a, b] = aspect.split(':').map(Number);
@@ -93,11 +110,36 @@ export function catalogModel(id) {
   return CATALOG.models.find(model => model.id === id);
 }
 
+export function resolveServiceModel(service, id) {
+  const known = catalogModel(id);
+  if (known) return known;
+  if (service?.profile !== 'openai-compatible' || typeof id !== 'string' || !CUSTOM_MODEL_ID.test(id)) return undefined;
+  const custom = {
+    id, label: id, kind: 'image', profile: 'openai-compatible',
+    ratios: [], sizes: [], aspectSizes: {}, qualities: [],
+    maxN: 1, maxRefs: 0, edit: false, extend: false, upscale: false, custom: true,
+  };
+  try { validateCatalogHeaderModel(custom); } catch { return undefined; }
+  return freeze(custom);
+}
+
+export function modelAllowedOnUrl(model, baseUrl) {
+  if (!model?.hosts) return true;
+  let url;
+  try { url = new URL(baseUrl); } catch { return false; }
+  if (model.hosts.includes(url.hostname)) return true;
+  const profile = rawCatalog.profiles[model.profile];
+  return Boolean(model.hosts.includes('dashscope.aliyuncs.com')
+    && profile?.workspaceHostSuffix
+    && url.hostname.endsWith(profile.workspaceHostSuffix)
+    && /^[a-zA-Z0-9-]+$/.test(url.hostname.slice(0, -profile.workspaceHostSuffix.length)));
+}
+
 export function modelIdsOf(service) {
   if (typeof service.models !== 'string') invalid();
   const ids = service.models.split(',').map(value => value.trim()).filter(Boolean);
   if (ids.length < 1 || ids.length > 16 || new Set(ids).size !== ids.length
-    || ids.some(id => !catalogModel(id))) invalid();
+    || ids.some(id => !resolveServiceModel(service, id))) invalid();
   return ids;
 }
 
@@ -150,7 +192,8 @@ export function validatePresets(presets) {
     const models = [];
     for (const id of preset.models) {
       const model = typeof id === 'string' ? rawCatalog.models.find(item => item.id === id) : undefined;
-      if (!model || seen.has(id) || model.profile !== preset.profile || model.kind !== preset.kind) invalid();
+      if (!model || seen.has(id) || model.profile !== preset.profile || model.kind !== preset.kind
+        || !modelAllowedOnUrl(model, preset.baseUrl)) invalid();
       seen.add(id);
       models.push(model);
     }
@@ -179,8 +222,9 @@ export function validateServices(services) {
       || !['', 'url', 'b64_json'].includes(service.responseFormat ?? '')) invalid();
     validateBaseUrl(service.baseUrl, service.profile);
     if (service.profile !== 'openai-compatible' && service.responseFormat) invalid();
-    const models = modelIdsOf(service).map(catalogModel);
-    if (models.some(model => model.profile !== service.profile)) invalid();
+    const models = modelIdsOf(service).map(id => resolveServiceModel(service, id));
+    if (models.some(model => !model || model.profile !== service.profile
+      || !modelAllowedOnUrl(model, service.baseUrl))) invalid();
     // A catalog whitelist requires an explicit evidenced response format.
     // An absent list leaves the profile's existing rules in force.
     if (models.some(model => model.responseFormats !== undefined
@@ -203,7 +247,7 @@ const Service = z.object({
   responseFormat: z.union(['', 'url', 'b64_json']).default('')
     .description('兼容接口返回格式（仅 OpenAI 兼容服务需要；其他协议留空）'),
   models: z.string().max(2048).default('gpt-image-2.5-flare')
-    .description('允许的模型 ID（英文逗号分隔，来自已安装目录）'),
+    .description('允许的模型 ID（英文逗号分隔；OpenAI 兼容服务支持自定义模型 ID）'),
   keyRef: z.string().pattern(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/).required()
     .description('凭据名（任意已配置的凭据，如 DSH_MEDIA_ARK_API_KEY；旧版固定槽仍可用）'),
 });

@@ -184,6 +184,7 @@ class CompanionAgentModelRequest {
     required List<CompanionAgentTool> tools,
     required bool Function() isCurrent,
     required void Function(String) onText,
+    void Function(String)? onThinking,
     required void Function() onSent,
     required void Function(CompanionUsage) onUsage,
     void Function(Map<String, Object?>, {required bool partial})? onUsageSettled,
@@ -200,6 +201,12 @@ class CompanionAgentModelRequest {
         tools: tools,
         maxTokens: maxTokens,
         onMessage: (value) => message = value,
+        onThinking: onThinking == null
+            ? null
+            : (delta) {
+                if (!isCurrent()) return;
+                onThinking(delta);
+              },
         onSent: onSent,
         onUsage: onUsage,
         onUsageSettled: onUsageSettled,

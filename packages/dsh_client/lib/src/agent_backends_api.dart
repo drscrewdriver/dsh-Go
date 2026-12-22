@@ -235,6 +235,11 @@ AgentTurnTarget? _turnOf(JsonMap map) {
   return instanceId == null || token == null ? null : (instanceId: instanceId, turnToken: token);
 }
 
+DateTime? _positiveEpochMs(Object? ms) => switch (asInt(ms)) {
+  final value? when value > 0 => DateTime.fromMillisecondsSinceEpoch(value),
+  _ => null,
+};
+
 /// The Host's latest whole session report; replace it rather than adding it.
 class AgentSessionCost {
   const AgentSessionCost({required this.amount, required this.currency, required this.source});
@@ -281,16 +286,11 @@ class AgentLiveSession {
       title: asString(map['title']),
       turn: _turnOf(map),
       cost: AgentSessionCost.fromJson(map['cost']),
-      startedAt: _instant(map['startedAt']),
-      lastActive: _instant(map['lastActive']),
+      startedAt: _positiveEpochMs(map['startedAt']),
+      lastActive: _positiveEpochMs(map['lastActive']),
       clients: asInt(map['clients']),
     );
   }
-
-  static DateTime? _instant(Object? ms) => switch (asInt(ms)) {
-    final value? when value > 0 => DateTime.fromMillisecondsSinceEpoch(value),
-    _ => null,
-  };
 
   /// When its process started, when it last did anything, and how many
   /// observers are attached; null from a Host that does not say.
@@ -389,7 +389,7 @@ class AgentSessionSummary {
       id: asString(map['id']) ?? '',
       title: asString(map['title']) ?? '',
       cwd: asString(map['cwd']) ?? '',
-      updatedAt: asEpochMs(map['updatedAt']),
+      updatedAt: _positiveEpochMs(map['updatedAt']),
       model: asString(map['model']),
     );
   }
@@ -908,17 +908,34 @@ class AgentChannel {
           ok = true;
         }
       }
+      if (ok && !_feeds.isLinked) {
+        throw _closed ? const DshClosedException('agent channel closed') : const DshTransportException('agent link ended');
+      }
       _linkedValue = ok;
       return ok;
-    } on DshRemoteException {
-      _linkedValue = false;
-      return false; // a Host from before links
-    } catch (_) {
+    } catch (error) {
+      if (error is DshRemoteException && _isLinkUnsupported(error)) {
+        _linkedValue = false;
+        return false; // a Host from before links
+      }
       _linked = null;
       _linkedValue = null;
       rethrow;
     }
   }
+
+  bool _isLinkUnsupported(DshRemoteException error) => switch (error.code) {
+    'agent-backends/unknown-op' ||
+    'unknown-op' ||
+    'agent-backends/unsupported' ||
+    'unsupported' ||
+    'METHOD_NOT_ALLOWED' ||
+    'gateway/invocation-unavailable' => true,
+    // Pre-link Remote Hosts expose `agentBackends/watch` only for session `key`
+    // and reject `{node}` with `bad-request` / `BAD_REQUEST`.
+    'bad-request' || 'BAD_REQUEST' || 'agent-backends/bad-request' when _remote != null => true,
+    _ => false,
+  };
 
   /// Ends the session on the Host (its process stops).
   Future<void> close(String key) => request('close', {'key': key});

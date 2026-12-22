@@ -4,11 +4,10 @@
 // this the work stands still unseen, in a conversation nobody has open.
 //
 // ```
-//   等你决定                                                   2
-//   ╭ ◉ Codex 等你允许                      登录重构 · 书房电脑 › ╮
-//   │ 运行命令                                                  │
+//   ╭ ◉ Codex  等你允许                     登录重构 · 书房电脑 › ╮
+//   │   运行命令                                                │
 //   │ ▏flutter test test/auth                                   │
-//   ╰                              拒绝   总是允许   ( 允许 )     ╯
+//   ╰ (⋯)  (      拒绝      )  (            允许            )   ╯
 // ```
 
 import 'dart:async';
@@ -21,10 +20,14 @@ import '../../l10n/l10n.dart';
 import '../../state/hive_state.dart';
 import '../chat/widgets/approval_card.dart' show formatAllowAlwaysLabel;
 import '../common/expand_reveal.dart';
+import '../common/fluid_bits.dart';
+import '../common/pressable.dart';
 import '../common/risk_notice.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'hive_bits.dart';
+import 'hive_comb.dart';
+import 'hive_items.dart';
 
 typedef HiveAskOption = ({String id, String label, String kind});
 
@@ -74,7 +77,12 @@ List<HiveAskView> hiveAsksOf(HiveModel model, {String? room, String? cell}) => [
           cell: each.id,
           agent: each.agent,
           name: each.name,
-          where: [?model.room(each.room)?.view.title, model.devices[each.device].name].join(' · '),
+          // What the place it is shown in says already is left out.
+          where: [
+            if (room == null && cell == null) ?model.room(each.room)?.view.title,
+            if (model.devices.length > 1 && cell == null && (room == null || (model.room(room)?.spread ?? true)))
+              model.devices[each.device].name,
+          ].join(' · '),
           permission: ask.kind == 'permission',
           title: ask.title,
           text: ask.text,
@@ -143,9 +151,14 @@ class HiveAsks extends StatefulWidget {
     this.shown = 2,
     this.padding = EdgeInsets.zero,
     this.titled = true,
+    this.bare = false,
+    this.also = const [],
   });
 
   final List<HiveAskView> asks;
+
+  /// Other cards that wait, after these and counted with them.
+  final List<HiveItem> also;
   final HiveAnswer onAnswer;
 
   /// One-tap bypass escalation for the asking member in its room.
@@ -161,6 +174,9 @@ class HiveAsks extends StatefulWidget {
 
   /// With 「等你决定」 above; a place that says so itself goes without.
   final bool titled;
+
+  /// In a pane that says who it is already: what is asked and the answers alone.
+  final bool bare;
 
   @override
   State<HiveAsks> createState() => _HiveAsksState();
@@ -194,7 +210,9 @@ class _HiveAsksState extends State<HiveAsks> {
     final more = asks.length - widget.shown;
     final listed = _all || more <= 0 ? asks : asks.take(widget.shown).toList();
     return ExpandReveal(
-      open: asks.isNotEmpty,
+      open: asks.isNotEmpty || widget.also.isNotEmpty,
+      // The cards stand off the page; a clip would cut their shade.
+      clipWhenOpen: false,
       child: Padding(
         padding: widget.padding,
         child: Column(
@@ -219,9 +237,9 @@ class _HiveAsksState extends State<HiveAsks> {
                                 style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
                               ),
                             ),
-                            if (asks.length > 1)
+                            if (asks.length + widget.also.length > 1)
                               Text(
-                                '${asks.length}',
+                                '${asks.length + widget.also.length}',
                                 style: AppType.tabular(
                                   theme.textTheme.labelMedium!.copyWith(color: DshColors.of(context).textTertiary),
                                 ),
@@ -232,39 +250,39 @@ class _HiveAsksState extends State<HiveAsks> {
                     else
                       const Spacer(),
                     if (showBatch)
-                      FilledButton.tonal(
+                      TextButton(
                         key: const ValueKey('hive-asks-approve-all'),
-                        style: FilledButton.styleFrom(
+                        style: TextButton.styleFrom(
                           minimumSize: const Size(0, 30),
                           visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 11),
-                          textStyle: theme.textTheme.labelMedium,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          textStyle: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
                         ),
                         onPressed: _approvingAll ? null : () => unawaited(_approveAll(permissionAsks)),
                         child: _approvingAll
-                            ? SizedBox.square(
-                                dimension: 13,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 1.8,
-                                  color: theme.colorScheme.onSecondaryContainer,
-                                ),
-                              )
+                            ? QuietArc(size: 13, color: theme.colorScheme.primary)
                             : Text(l10n.hiveAsksApproveAllOnce(permissionAsks.length)),
                       ),
                   ],
                 ),
               ),
-            for (final (index, ask) in listed.indexed)
-              Padding(
-                key: ValueKey('${ask.cell} ${ask.id}'),
-                padding: EdgeInsets.only(top: index == 0 ? 0 : 8),
-                child: HiveAskCard(
-                  ask: ask,
-                  onAnswer: widget.onAnswer,
-                  onAllowForRoom: ask.permission ? widget.onAllowForRoom : null,
-                  onOpen: widget.onOpen == null ? null : () => widget.onOpen!(ask),
-                ),
-              ),
+            HiveItems(
+              gap: 8,
+              items: [
+                for (final ask in listed)
+                  (
+                    id: '${ask.cell} ${ask.id}',
+                    child: HiveAskCard(
+                      ask: ask,
+                      bare: widget.bare,
+                      onAnswer: widget.onAnswer,
+                      onAllowForRoom: ask.permission ? widget.onAllowForRoom : null,
+                      onOpen: widget.onOpen == null ? null : () => widget.onOpen!(ask),
+                    ),
+                  ),
+                ...widget.also,
+              ],
+            ),
             if (more > 0)
               Align(
                 alignment: AlignmentDirectional.centerStart,
@@ -292,9 +310,17 @@ class _HiveAsksState extends State<HiveAsks> {
 }
 
 class HiveAskCard extends StatefulWidget {
-  const HiveAskCard({super.key, required this.ask, required this.onAnswer, this.onAllowForRoom, this.onOpen});
+  const HiveAskCard({
+    super.key,
+    required this.ask,
+    required this.onAnswer,
+    this.onAllowForRoom,
+    this.onOpen,
+    this.bare = false,
+  });
 
   final HiveAskView ask;
+  final bool bare;
   final HiveAnswer onAnswer;
   final HiveAllowForRoom? onAllowForRoom;
   final VoidCallback? onOpen;
@@ -309,6 +335,9 @@ class _HiveAskCardState extends State<HiveAskCard> {
   /// The option being sent; '' for the person's own words; [_roomBypassSending] for room bypass.
   String? _sending;
   bool _failed = false;
+
+  /// What goes beyond once and no is a step away: allowing for good, and why not.
+  bool _more = false;
   bool _rejecting = false;
 
   Future<bool> _answer({String? option, String? text}) async {
@@ -373,88 +402,47 @@ class _HiveAskCardState extends State<HiveAskCard> {
               if (option != once && option != always && option != reject) option,
           ]
         : ask.options;
-    Widget spinner(Color color) =>
-        SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2, color: color));
-    final compact = FilledButton.styleFrom(
-      minimumSize: const Size(0, 36),
-      visualDensity: VisualDensity.compact,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      textStyle: theme.textTheme.labelLarge,
-    );
+    final beyond = ask.permission && (always != null || widget.onAllowForRoom != null || reject != null);
     return Semantics(
       container: true,
       label: '${ask.name}，${ask.permission ? l10n.hiveAskWantsLeave : l10n.hiveAskAsksYou}，${ask.title}',
-      child: HivePane(
-        solid: true,
+      child: _Ground(
+        bare: widget.bare,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          padding: widget.bare ? EdgeInsets.zero : const EdgeInsets.fromLTRB(14, 12, 14, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                spacing: 8,
-                children: [
-                  HiveMark(ask.agent, name: ask.name, size: 22),
-                  // Who and what comes whole; where it is gives way.
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 220),
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: ask.name,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          TextSpan(
-                            text: '  ${ask.permission ? l10n.hiveAskWantsLeave : l10n.hiveAskAsksYou}',
-                            style: TextStyle(color: scheme.primary),
-                          ),
-                        ],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      ask.where,
-                      maxLines: 1,
-                      textAlign: TextAlign.end,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
-                    ),
-                  ),
-                  if (widget.onOpen != null)
-                    IconButton(
-                      tooltip: l10n.hiveOpenChat,
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-                      padding: EdgeInsets.zero,
-                      iconSize: 13,
-                      onPressed: widget.onOpen,
-                      icon: Icon(AppIcons.disclosure, color: colors.textTertiary),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
+              if (!widget.bare) ...[
+                HiveAskHead(
+                  agent: ask.agent,
+                  name: ask.name,
+                  asks: ask.permission ? l10n.hiveAskWantsLeave : l10n.hiveAskAsksYou,
+                  where: ask.where,
+                  onOpen: widget.onOpen,
+                  open: l10n.hiveOpenChat,
+                ),
+                const SizedBox(height: 10),
+              ],
               Text(
                 ask.title,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                style: ask.permission
+                    ? theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)
+                    : theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
               ),
               if (ask.text case final text? when text.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 if (ask.permission)
                   // What exactly it would do, as it would be typed.
                   DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: scheme.onSurface.withValues(alpha: 0.05),
-                      borderRadius: AppShape.radiusSm,
+                    decoration: ShapeDecoration(
+                      color: scheme.onSurface.withValues(alpha: 0.045),
+                      shape: const RoundedSuperellipseBorder(borderRadius: AppShape.radiusSm),
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
+                      padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
                       child: Text(
                         text,
                         maxLines: 4,
@@ -467,22 +455,11 @@ class _HiveAskCardState extends State<HiveAskCard> {
                   Text(text, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
               ],
               if (others.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final option in others)
-                      Opacity(
-                        opacity: busy && _sending != option.id ? 0.5 : 1,
-                        child: HiveKey(
-                          label: option.label,
-                          height: 36,
-                          on: _sending == option.id,
-                          onTap: () => unawaited(_answer(option: option.id)),
-                        ),
-                      ),
-                  ],
+                const SizedBox(height: 12),
+                HiveChoices(
+                  options: [for (final option in others) option.label],
+                  sending: others.indexWhere((option) => option.id == _sending),
+                  onPick: (index) => unawaited(_answer(option: others[index].id)),
                 ),
               ],
               if (!ask.permission && ask.free) ...[
@@ -492,100 +469,97 @@ class _HiveAskCardState extends State<HiveAskCard> {
                   onSend: (text) => _answer(text: text),
                 ),
               ],
-              if (ask.permission && (once != null || always != null || reject != null)) ...[
-                const SizedBox(height: 10),
+              if (ask.permission && (once != null || beyond)) ...[
+                const SizedBox(height: 12),
                 Row(
-                  spacing: 6,
+                  spacing: 8,
                   children: [
-                    if (reject case final reject?) ...[
-                      TextButton(
-                        style: compact.copyWith(foregroundColor: WidgetStatePropertyAll(scheme.onSurfaceVariant)),
-                        onPressed: busy ? null : () => unawaited(_answer(option: reject.id)),
-                        child: _sending == reject.id ? spinner(scheme.onSurfaceVariant) : Text(l10n.hiveAskDeny),
-                      ),
-                      IconButton(
-                        key: const ValueKey('hive-ask-reject-reason'),
-                        tooltip: l10n.hiveAskRejectWithReason,
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-                        padding: EdgeInsets.zero,
-                        iconSize: 15,
-                        color: _rejecting ? scheme.primary : colors.textTertiary,
-                        onPressed: busy
+                    if (beyond)
+                      _MoreKey(
+                        open: _more,
+                        onTap: busy
                             ? null
                             : () {
                                 Feel.tick();
-                                setState(() => _rejecting = !_rejecting);
+                                setState(() {
+                                  _more = !_more;
+                                  if (!_more) _rejecting = false;
+                                });
                               },
-                        icon: const Icon(AppIcons.edit),
                       ),
-                    ],
-                    const Spacer(),
+                    if (reject case final reject?)
+                      Expanded(
+                        flex: 2,
+                        child: _AnswerKey(
+                          label: l10n.hiveAskDeny,
+                          sending: _sending == reject.id && !_rejecting,
+                          onTap: busy ? null : () => unawaited(_answer(option: reject.id)),
+                        ),
+                      ),
                     if (once case final once?)
-                      FilledButton(
-                        style: compact,
-                        onPressed: busy ? null : () => unawaited(_answer(option: once.id)),
-                        child: _sending == once.id ? spinner(scheme.onPrimary) : Text(l10n.hiveAskAllow),
+                      Expanded(
+                        flex: 3,
+                        child: _AnswerKey(
+                          label: l10n.hiveAskAllow,
+                          chief: true,
+                          sending: _sending == once.id,
+                          onTap: busy ? null : () => unawaited(_answer(option: once.id)),
+                        ),
                       ),
                   ],
                 ),
-                if (reject case final reject?)
-                  ExpandReveal(
-                    open: _rejecting,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: HiveInput(
-                        hint: l10n.hiveAskRejectReasonHint,
-                        onSend: (text) => _answer(option: reject.id, text: text),
-                      ),
+                ExpandReveal(
+                  open: _more,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (always case final always?)
+                          _MoreRow(
+                            key: const ValueKey('hive-ask-always'),
+                            icon: AppIcons.done,
+                            label: formatAllowAlwaysLabel(l10n, always.label),
+                            sending: _sending == always.id,
+                            onTap: busy ? null : () => unawaited(_answer(option: always.id)),
+                          ),
+                        if (widget.onAllowForRoom != null)
+                          _MoreRow(
+                            key: const ValueKey('hive-ask-allow-room'),
+                            icon: AppIcons.autoApprove,
+                            label: l10n.hiveAskAllowForRoom(ask.name),
+                            color: colors.warning,
+                            sending: _sending == _roomBypassSending,
+                            onTap: busy ? null : () => unawaited(_allowForRoom()),
+                          ),
+                        if (reject case final reject?) ...[
+                          _MoreRow(
+                            key: const ValueKey('hive-ask-reject-reason'),
+                            icon: AppIcons.edit,
+                            label: l10n.hiveAskRejectWithReason,
+                            on: _rejecting,
+                            onTap: busy
+                                ? null
+                                : () {
+                                    Feel.tick();
+                                    setState(() => _rejecting = !_rejecting);
+                                  },
+                          ),
+                          ExpandReveal(
+                            open: _rejecting,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: HiveInput(
+                                hint: l10n.hiveAskRejectReasonHint,
+                                onSend: (text) => _answer(option: reject.id, text: text),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                if (always != null || widget.onAllowForRoom != null) ...[
-                  const SizedBox(height: 6),
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      if (always case final always?)
-                        Tooltip(
-                          message: always.label,
-                          child: FilledButton.tonal(
-                            key: const ValueKey('hive-ask-always'),
-                            style: compact.copyWith(
-                              minimumSize: const WidgetStatePropertyAll(Size(0, 32)),
-                              padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
-                              textStyle: WidgetStatePropertyAll(theme.textTheme.labelMedium),
-                            ),
-                            onPressed: busy ? null : () => unawaited(_answer(option: always.id)),
-                            child: _sending == always.id
-                                ? spinner(scheme.onSecondaryContainer)
-                                : Text(
-                                    formatAllowAlwaysLabel(l10n, always.label),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                          ),
-                        ),
-                      if (widget.onAllowForRoom != null)
-                        TextButton(
-                          key: const ValueKey('hive-ask-allow-room'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: colors.warning,
-                            minimumSize: const Size(0, 32),
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            textStyle: theme.textTheme.labelMedium,
-                          ),
-                          onPressed: busy ? null : () => unawaited(_allowForRoom()),
-                          child: _sending == _roomBypassSending
-                              ? spinner(colors.warning)
-                              : Text(l10n.hiveAskAllowForRoom(ask.name)),
-                        ),
-                    ],
-                  ),
-                ],
+                ),
               ],
               ExpandReveal(
                 open: _failed,
@@ -595,6 +569,246 @@ class _HiveAskCardState extends State<HiveAskCard> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Ground extends StatelessWidget {
+  const _Ground({required this.bare, required this.child});
+
+  final bool bare;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => bare ? child : HivePane(solid: true, child: child);
+}
+
+/// Who wants what of the person, and about what: the first line of a card that waits.
+class HiveAskHead extends StatelessWidget {
+  const HiveAskHead({
+    super.key,
+    required this.agent,
+    required this.name,
+    required this.asks,
+    required this.where,
+    required this.open,
+    this.onOpen,
+  });
+
+  final String agent;
+  final String name;
+  final String asks;
+  final String where;
+
+  /// Where [onOpen] leads, in words.
+  final String open;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), scheme = theme.colorScheme, colors = DshColors.of(context);
+    return Row(
+      spacing: 9,
+      children: [
+        HiveComb(agent: agent, name: name, waiting: true, size: 30),
+        // Who and what comes whole; where it is gives way.
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 220),
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                TextSpan(
+                  text: '  $asks',
+                  style: TextStyle(color: scheme.primary),
+                ),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium,
+          ),
+        ),
+        Expanded(
+          child: Text(
+            where,
+            maxLines: 1,
+            textAlign: TextAlign.end,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+          ),
+        ),
+        if (onOpen != null)
+          IconButton(
+            tooltip: open,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            padding: EdgeInsets.zero,
+            iconSize: 13,
+            onPressed: onOpen,
+            icon: Icon(AppIcons.disclosure, color: colors.textTertiary),
+          ),
+      ],
+    );
+  }
+}
+
+/// Answers of equal weight, a key each.
+class HiveChoices extends StatelessWidget {
+  const HiveChoices({super.key, required this.options, required this.onPick, this.sending = -1, this.last});
+
+  final List<String> options;
+  final ValueChanged<int> onPick;
+
+  /// The one on its way; -1: none.
+  final int sending;
+
+  /// After them, something that is no answer yet.
+  final Widget? last;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final (index, option) in options.indexed)
+        AnimatedOpacity(
+          opacity: sending >= 0 && sending != index ? 0.45 : 1,
+          duration: AppMotion.of(context, AppMotion.quick),
+          child: HiveKey(label: option, height: 38, on: true, onTap: () => onPick(index)),
+        ),
+      ?last,
+    ],
+  );
+}
+
+/// Yes, or no: as wide as its weight.
+class _AnswerKey extends StatelessWidget {
+  const _AnswerKey({required this.label, required this.onTap, this.chief = false, this.sending = false});
+
+  final String label;
+  final VoidCallback? onTap;
+  final bool chief;
+  final bool sending;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), scheme = theme.colorScheme, ink = chief ? scheme.onPrimary : scheme.onSurface;
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      child: Pressable(
+        child: Material(
+          color: chief ? scheme.primary : scheme.onSurface.withValues(alpha: 0.065),
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 42),
+              child: Center(
+                child: sending
+                    ? QuietArc(size: 15, color: ink)
+                    : Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: ink,
+                          fontWeight: chief ? FontWeight.w600 : null,
+                        ),
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MoreKey extends StatelessWidget {
+  const _MoreKey({required this.open, required this.onTap});
+
+  final bool open;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      key: const ValueKey('hive-ask-more'),
+      tooltip: context.l10n.commonMore,
+      constraints: const BoxConstraints.tightFor(width: 42, height: 42),
+      padding: EdgeInsets.zero,
+      iconSize: 17,
+      style: IconButton.styleFrom(backgroundColor: scheme.onSurface.withValues(alpha: 0.065)),
+      onPressed: onTap,
+      icon: AnimatedRotation(
+        turns: open ? 0.5 : 0,
+        duration: AppMotion.of(context, AppMotion.collapse),
+        curve: AppMotion.collapseCurve,
+        child: Icon(AppIcons.expand, color: scheme.onSurfaceVariant),
+      ),
+    );
+  }
+}
+
+class _MoreRow extends StatelessWidget {
+  const _MoreRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.color,
+    this.on = false,
+    this.sending = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final Color? color;
+  final bool on;
+  final bool sending;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), scheme = theme.colorScheme, ink = on ? scheme.primary : color ?? scheme.onSurface;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppShape.radiusSm,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13),
+            child: Row(
+              spacing: 11,
+              children: [
+                SizedBox.square(
+                  dimension: 16,
+                  child: sending
+                      ? QuietArc(size: 15, color: ink)
+                      : Icon(icon, size: 16, color: ink.withValues(alpha: 0.8)),
+                ),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: ink),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

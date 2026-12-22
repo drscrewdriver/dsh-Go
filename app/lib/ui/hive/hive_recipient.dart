@@ -639,7 +639,7 @@ class _HiveDialState extends State<HiveDial> with TickerProviderStateMixin {
     );
   }
 
-  /// Integrated horizontal crystal nameplate anchored calmly beneath the arc.
+  /// The nameplate beneath the arc.
   /// Shows whoever is currently hovered/focused (with its icon and full upright name),
   /// or the room's active recipient while idle so the arc and capsule read as one instrument.
   Widget _nameplate({
@@ -693,9 +693,6 @@ class _HiveDialState extends State<HiveDial> with TickerProviderStateMixin {
         final centerX = centre.dx - radius * 0.48;
         final x = (centerX - pill.width / 2).clamp(12.0, math.max(12.0, size.width - pill.width - 12)).toDouble();
         final y = (centre.dy + reach + 14).clamp(12.0, math.max(12.0, size.height - pill.height - 12)).toDouble();
-        final borderColor = active
-            ? scheme.primary.withValues(alpha: dark ? 0.42 : 0.28)
-            : scheme.outlineVariant.withValues(alpha: dark ? 0.34 : 0.42);
         return Positioned(
           left: x,
           top: y,
@@ -708,7 +705,7 @@ class _HiveDialState extends State<HiveDial> with TickerProviderStateMixin {
                   child: DecoratedBox(
                     decoration: ShapeDecoration(
                       color: fill.withValues(alpha: dark ? 0.92 : 0.98),
-                      shape: StadiumBorder(side: BorderSide(color: borderColor, width: 0.9)),
+                      shape: const StadiumBorder(),
                       shadows: [
                         BoxShadow(
                           color: Colors.black.withValues(alpha: dark ? 0.36 : 0.05),
@@ -764,8 +761,8 @@ class _HiveDialState extends State<HiveDial> with TickerProviderStateMixin {
 
 enum _DialLayer { shadow, fill, over }
 
-/// The crystal quarter-arc dial. Painted in layers so glass can lie between its ambient
-/// shadow and its specular rim + gliding focus lens.
+/// The quarter-arc dial. Painted in layers so glass can lie between its shadow and the lens
+/// that glides along it.
 class _DialPainter extends CustomPainter {
   _DialPainter({
     required this.layer,
@@ -833,7 +830,7 @@ class _DialPainter extends CustomPainter {
 
   double get _edge => from + (to - from) * _out.sweep;
 
-  /// The whole crystal arc's stadium-ended outline as far as it is out.
+  /// The whole arc's stadium-ended outline as far as it is out.
   Path outline() {
     final far = radius * _out.grown, cap = bandHalf / far;
     return _sector(far - bandHalf, far + bandHalf, from - cap, _edge + cap, bandHalf);
@@ -854,7 +851,7 @@ class _DialPainter extends CustomPainter {
               ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 28),
           );
         } else {
-          // Layered contact + airy ambient float shadow so the white crystal arc lifts cleanly.
+          // Layered contact + airy ambient float shadow so the white arc lifts cleanly.
           canvas
             ..drawPath(
               path.shift(const Offset(0, 4)),
@@ -872,19 +869,9 @@ class _DialPainter extends CustomPainter {
       case _DialLayer.fill:
         canvas.drawPath(path, Paint()..color = fill.withValues(alpha: (dark ? 0.94 : 0.96) * shown));
       case _DialLayer.over:
-        final bounds = path.getBounds();
-        // Subtle top-left crystal sheen inside the clipped band.
         canvas
           ..save()
-          ..clipPath(path)
-          ..drawRect(
-            bounds,
-            Paint()
-              ..shader = ui.Gradient.linear(bounds.topLeft, bounds.bottomRight, [
-                Colors.white.withValues(alpha: (dark ? 0.09 : 0.55) * shown),
-                Colors.white.withValues(alpha: 0),
-              ]),
-          );
+          ..clipPath(path);
         // Subtle radial detent micro-ticks between sectors along the inner bevel,
         // inspired by precision dial instruments.
         if (angles.length > 1) {
@@ -900,15 +887,13 @@ class _DialPainter extends CustomPainter {
             canvas.drawLine(centre + dir * (far - bandHalf + 3), centre + dir * (far - bandHalf + 7), tickPaint);
           }
         }
-        // The gliding luminous focus lens: soft stadium bead with subtle primary glow,
-        // swelling gently outward along the rim, no hard CAD outline.
+        // The lens under the finger: a soft bead in the person's colour.
         if (focus.lit > 0.01) {
           final litAlpha = (focus.lit * shown).clamp(0.0, 1.0);
           final half = math.min(step / 2, 27 / far) - 0.5 / far;
           final inner = far - bandHalf + 5.5;
           final outer = far + bandHalf - 2.5;
           final lens = _sector(inner, outer, focus.angle - half, focus.angle + half, (outer - inner) / 2);
-          final lensBounds = lens.getBounds();
           canvas
             ..drawPath(
               lens.shift(const Offset(0, 2)),
@@ -916,48 +901,9 @@ class _DialPainter extends CustomPainter {
                 ..color = thumb.withValues(alpha: (dark ? 0.3 : 0.15) * litAlpha)
                 ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9),
             )
-            ..drawPath(
-              lens,
-              Paint()
-                ..shader = ui.Gradient.linear(lensBounds.topLeft, lensBounds.bottomRight, [
-                  thumb.withValues(alpha: (dark ? 0.3 : 0.17) * litAlpha),
-                  thumb.withValues(alpha: (dark ? 0.14 : 0.07) * litAlpha),
-                ]),
-            )
-            ..drawPath(
-              lens,
-              Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 0.9
-                ..color = thumb.withValues(alpha: (dark ? 0.46 : 0.26) * litAlpha),
-            );
+            ..drawPath(lens, Paint()..color = thumb.withValues(alpha: (dark ? 0.26 : 0.13) * litAlpha));
         }
         canvas.restore();
-        // Specular bevel rim: crisp bright top-left highlight fading softly toward bottom-right.
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.25
-            ..shader = ui.Gradient.linear(
-              bounds.topLeft,
-              bounds.bottomRight,
-              [
-                Colors.white.withValues(alpha: (dark ? 0.28 : 0.95) * shown),
-                Colors.white.withValues(alpha: (dark ? 0.1 : 0.45) * shown),
-                Colors.white.withValues(alpha: (dark ? 0.03 : 0.14) * shown),
-              ],
-              const [0, 0.45, 1],
-            ),
-        );
-        // Ultra-delicate outer hairline separating the crystal band from light surfaces.
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 0.75
-            ..color = hairline.withValues(alpha: (dark ? 0.3 : 0.36) * shown),
-        );
         // Delicate directional arc near the top-right key tying the key to the active lens.
         if (focus.lit > 0.02) {
           canvas.drawArc(
@@ -1047,9 +993,9 @@ class _Choice extends StatelessWidget {
           child: DecoratedBox(
             decoration: ShapeDecoration(
               color: selected
-                  ? scheme.primary.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.16 : 0.09)
+                  ? scheme.primary.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.24 : 0.14)
                   : null,
-              shape: CircleBorder(side: selected ? BorderSide(color: scheme.primary, width: 1.5) : BorderSide.none),
+              shape: const CircleBorder(),
             ),
             child: Center(child: _Face(option, size: size * 0.63)),
           ),

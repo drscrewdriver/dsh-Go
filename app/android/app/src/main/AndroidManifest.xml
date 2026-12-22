@@ -300,6 +300,15 @@
             android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service android:name=".phone.CompanionScreenProjectionService" android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+        <activity
+            android:name=".phone.skydive.SkydiveProjectionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".phone.skydive.SkydiveProjectionService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection|microphone" />
         <service
             android:name=".tile.NewChatTileService"
             android:exported="true"

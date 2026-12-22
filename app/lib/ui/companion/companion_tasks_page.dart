@@ -32,6 +32,9 @@ import '../files/table_view.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../workspace/directory_picker.dart';
+import 'companion_empty.dart';
+import 'companion_under_bar.dart';
+import 'companion_water.dart' show CompanionSceneKind;
 import 'companion_ask.dart';
 import 'companion_draft_inputs.dart';
 import 'companion_receipt_inputs.dart';
@@ -308,6 +311,16 @@ String companionNotesLine(L10n l10n, MemoryRow task) {
       _ => l10n.companionNotesUnknown,
     },
   };
+}
+
+/// When a reminder goes off: 19:00 today, 「明天 09:00」, then the date with it.
+String _dueText(BuildContext context, DateTime at) {
+  final l10n = context.l10n, now = DateTime.now();
+  final time = MaterialLocalizations.of(context)
+      .formatTimeOfDay(TimeOfDay.fromDateTime(at), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
+  if (DateUtils.isSameDay(at, now)) return time;
+  if (DateUtils.isSameDay(at, DateUtils.addDaysToDate(now, 1))) return l10n.companionDrawerReminderTomorrow(time);
+  return '${l10n.monthDay(at)} $time';
 }
 
 /// The room passes its shared owner and original source session. A trusted
@@ -674,15 +687,17 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
         askForDate();
         return false;
       }
-      final source = draft ?? memory.store.submitMessage(
-              id: companionMemoryId(),
-              sessionId: task['source_session_id']! as String,
-              text: raw,
-              saidAtUtc: observed.utcMs,
-              offsetMinutes: observed.offsetSeconds ~/ 60,
-              zoneId: observed.zoneId,
-              offsetSeconds: observed.offsetSeconds,
-            );
+      final source =
+          draft ??
+          memory.store.submitMessage(
+            id: companionMemoryId(),
+            sessionId: task['source_session_id']! as String,
+            text: raw,
+            saidAtUtc: observed.utcMs,
+            offsetMinutes: observed.offsetSeconds ~/ 60,
+            zoneId: observed.zoneId,
+            offsetSeconds: observed.offsetSeconds,
+          );
       _retry = (taskId: taskId, raw: raw, source: source);
       final operation = reminders.submit(
         store: memory.store,
@@ -765,16 +780,16 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
                         return;
                       }
                       update(() => saving = true);
-                      final ok = await _apply(task, (
-                        operation: 'amend',
-                        text: text,
-                        when: parsed.when,
-                        target: null,
-                      ), raw, askForDate: () {
-                        if (dialog.mounted) {
-                          update(() => problem = dialog.l10n.companionReminderDateMissing);
-                        }
-                      });
+                      final ok = await _apply(
+                        task,
+                        (operation: 'amend', text: text, when: parsed.when, target: null),
+                        raw,
+                        askForDate: () {
+                          if (dialog.mounted) {
+                            update(() => problem = dialog.l10n.companionReminderDateMissing);
+                          }
+                        },
+                      );
                       if (!dialog.mounted) {
                         return;
                       }
@@ -2999,7 +3014,20 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
             sourceSessionId: widget.allSessions ? null : widget.sourceSessionId,
             limit: _taskLimit + 1,
           );
-    return AppPage.list(
+    DateTime? due(MemoryRow row) =>
+        row['kind'] == 'phone.reminder' &&
+            row['state'] == 'done' &&
+            row['wait_reason'] == null &&
+            row['cancel_requested'] != 1 &&
+            row['executor_id'] == _executorId &&
+            (row['epoch_ms']! as int) > DateTime.now().millisecondsSinceEpoch
+        ? DateTime.fromMillisecondsSinceEpoch(row['epoch_ms']! as int)
+        : null;
+    final shownRows = rows.take(_taskLimit).toList();
+    // What is still to come stands first, the soonest on top.
+    final coming = shownRows.where((row) => due(row) != null).toList()
+      ..sort((a, b) => (a['epoch_ms']! as int).compareTo(b['epoch_ms']! as int));
+    return AppPage(
       title: l10n.companionTasksTitle,
       actions: [
         IconButton(
@@ -3008,94 +3036,93 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
           onPressed: memory == null || _busy ? null : _refresh,
         ),
       ],
-      children: [
-        if (_loadFailed)
-          EmptyView(icon: AppIcons.reminder, title: l10n.companionMemoryLoadFailed)
-        else if (memory == null)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 48),
-            child: Center(child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.2))),
-          )
-        else if (selectedId != null)
-          if (task == null) EmptyView(icon: AppIcons.reminder, title: l10n.companionTaskMissing) else _detail(task)
-        else if (rows.isEmpty)
-          EmptyView(icon: AppIcons.reminder, title: l10n.companionTasksEmpty)
-        else
-          FadeSlideIn(
-            child: SheetGroup(
-              children: [
-                for (final row in rows.take(_taskLimit))
-                  SettingsTile(
-                    icon: row['kind'] == 'phone.map_open'
-                        ? AppIcons.plan
-                        : const [
-                            'host.notes_to_todo',
-                            'host.compare_drafts',
-                            'host.receipts_to_sheet',
-                          ].contains(row['kind'])
-                        ? AppIcons.document
-                        : row['kind'] == 'host.find_draft'
-                        ? AppIcons.search
-                        : row['kind'] == 'public.lookup'
-                        ? AppIcons.search
-                        : AppIcons.reminder,
-                    tint: row['kind'] == 'phone.map_open'
-                        ? 3
-                        : const [
-                            'host.notes_to_todo',
-                            'host.compare_drafts',
-                            'host.receipts_to_sheet',
-                          ].contains(row['kind'])
-                        ? 1
-                        : row['kind'] == 'host.find_draft' || row['kind'] == 'public.lookup'
-                        ? 4
-                        : 2,
-                    title: row['kind'] == 'phone.map_open'
-                        ? memory.store.mapTask(row['task_id']! as String)!['address']! as String
-                        : row['kind'] == 'public.lookup'
-                        ? row['lookup_question']! as String
-                        : row['kind'] == 'host.notes_to_todo'
-                        ? l10n.companionNotesTitle
-                        : row['kind'] == 'host.find_draft'
-                        ? l10n.companionFindTitle
-                        : row['kind'] == 'host.compare_drafts'
-                        ? l10n.companionCompareTitle
-                        : row['kind'] == 'host.receipts_to_sheet'
-                        ? l10n.companionReceiptTitle
-                        : row['reminder_text'] as String? ?? l10n.companionReminderTextMissing,
-                    subtitle: row['kind'] == 'phone.map_open'
-                        ? companionMapLine(l10n, row, executorId: _executorId)
-                        : row['kind'] == 'public.lookup'
-                        ? companionLookupLine(l10n, row, executorId: _executorId)
-                        : const [
-                            'host.notes_to_todo',
-                            'host.find_draft',
-                            'host.compare_drafts',
-                            'host.receipts_to_sheet',
-                          ].contains(row['kind'])
-                        ? companionNotesLine(l10n, row)
-                        : companionReminderLine(l10n, row, executorId: _executorId),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => CompanionTasksPage(memory: memory, taskId: row['task_id']! as String),
-                      ),
-                    ),
+      slivers: [
+        CompanionUnderBar(
+          sliver: SliverList.list(
+            children: [
+              if (_loadFailed)
+                EmptyView(icon: AppIcons.reminder, title: l10n.companionMemoryLoadFailed)
+              else if (memory == null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 48),
+                  child: Center(
+                    child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.2)),
                   ),
-                if (rows.length > _taskLimit)
-                  Center(
-                    child: TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () {
-                              setState(() => _taskLimit += _taskPageSize);
-                              unawaited(_refresh());
-                            },
-                      child: Text(l10n.companionTasksEarlier),
-                    ),
+                )
+              else if (selectedId != null)
+                if (task == null)
+                  EmptyView(icon: AppIcons.reminder, title: l10n.companionTaskMissing)
+                else
+                  _detail(task)
+              else if (rows.isEmpty)
+                CompanionNothing(
+                  scene: CompanionSceneKind.boat,
+                  title: l10n.companionTasksEmpty,
+                  message: l10n.companionTasksEmptyHint,
+                )
+              else
+                FadeSlideIn(
+                  child: SheetGroup(
+                    children: [
+                      for (final row in coming.followedBy(shownRows.where((row) => due(row) == null)))
+                        SettingsTile(
+                          icon: switch (row['kind']) {
+                            'phone.map_open' => AppIcons.plan,
+                            'host.notes_to_todo' ||
+                            'host.compare_drafts' ||
+                            'host.receipts_to_sheet' => AppIcons.document,
+                            'host.find_draft' || 'public.lookup' => AppIcons.search,
+                            _ => AppIcons.reminder,
+                          },
+                          tinted: false,
+                          title: switch (row['kind']) {
+                            'phone.map_open' => memory.store.mapTask(row['task_id']! as String)!['address']! as String,
+                            'public.lookup' => row['lookup_question']! as String,
+                            'host.notes_to_todo' => l10n.companionNotesTitle,
+                            'host.find_draft' => l10n.companionFindTitle,
+                            'host.compare_drafts' => l10n.companionCompareTitle,
+                            'host.receipts_to_sheet' => l10n.companionReceiptTitle,
+                            _ => row['reminder_text'] as String? ?? l10n.companionReminderTextMissing,
+                          },
+                          subtitle: switch (row['kind']) {
+                            'phone.map_open' => companionMapLine(l10n, row, executorId: _executorId),
+                            'public.lookup' => companionLookupLine(l10n, row, executorId: _executorId),
+                            'host.notes_to_todo' ||
+                            'host.find_draft' ||
+                            'host.compare_drafts' ||
+                            'host.receipts_to_sheet' => companionNotesLine(l10n, row),
+                            // Set, and only waiting for its time: the time says it.
+                            _ when due(row) != null => null,
+                            _ => companionReminderLine(l10n, row, executorId: _executorId),
+                          },
+                          value: switch (due(row)) {
+                            final at? => Text(_dueText(context, at)),
+                            null => null,
+                          },
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => CompanionTasksPage(memory: memory, taskId: row['task_id']! as String),
+                            ),
+                          ),
+                        ),
+                      if (rows.length > _taskLimit)
+                        Center(
+                          child: TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () {
+                                    setState(() => _taskLimit += _taskPageSize);
+                                    unawaited(_refresh());
+                                  },
+                            child: Text(l10n.companionTasksEarlier),
+                          ),
+                        ),
+                    ],
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
+        ),
       ],
     );
   }

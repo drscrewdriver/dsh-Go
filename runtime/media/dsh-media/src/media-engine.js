@@ -10,6 +10,7 @@ import { createMediaClient } from './adapters.js';
 import { requestBytes } from './http.js';
 import { prepareImageStore } from './storage.js';
 import { createStreamStager } from './stream-staging.js';
+import { dayAt } from './budget-ledger.js';
 import { MediaError, checkAbort, safeFailure, fail } from './errors.js';
 
 const within = (root, path) => { const rel = relative(root, path); return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel); };
@@ -21,7 +22,7 @@ export async function readReferences(paths, context) {
   const refs = [];
   for (const path of paths ?? []) {
     const before = await context.authorizeWorkspace();
-    if (!isAbsolute(path) || !within(before.workspaceRoot, path) || await realpath(path) !== path) fail('permission');
+    if (!isAbsolute(path) || (before.mode !== 'danger-full-access' && !within(before.workspaceRoot, path)) || await realpath(path) !== path) fail('permission');
     const namedBefore = await lstat(path);
     if (!namedBefore.isFile() || namedBefore.isSymbolicLink()) fail('invalid_request');
     const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
@@ -63,7 +64,7 @@ export function mediaMeta(request, rid, status, job) {
 export async function generateMedia(request, context) {
   const rid = context.admission?.rid ?? 'm_' + randomUUID();
   const createdAt = new Date().toISOString();
-  const outputDate = context.admission?.outputDate ?? createdAt.slice(0, 10);
+  const outputDate = context.admission?.outputDate ?? dayAt(Date.now());
   const timeout = AbortSignal.timeout(request.model.kind === 'video' ? 30 * 60_000 : 180_000);
   const signal = AbortSignal.any([context.signal, timeout]);
   const client = context.client ?? createMediaClient({ transport: context.transport ?? undefined });

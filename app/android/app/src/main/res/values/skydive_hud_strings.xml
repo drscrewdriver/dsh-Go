@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="skydive_hud_connecting">Connecting</string>
+    <string name="skydive_hud_reconnecting">Reconnecting</string>
+    <string name="skydive_hud_reconnect_attempt">Reconnecting %1$d/%2$d</string>
+    <string name="skydive_hud_paused">Paused for safety</string>
+    <string name="skydive_hud_steps">%1$d actions</string>
+    <string name="skydive_hud_waiting">Needs your OK</string>
+    <string name="skydive_hud_confirm">Allow Skydive to continue?</string>
+    <string name="skydive_hud_deny">Decline</string>
+    <string name="skydive_hud_allow">Allow</string>
+    <string name="skydive_hud_mute">Mute microphone</string>
+    <string name="skydive_hud_unmute">Unmute microphone</string>
+    <string name="skydive_hud_clear">Clear marks</string>
+    <string name="skydive_hud_reply">Follow up</string>
+    <string name="skydive_hud_draft">Give another instruction…</string>
+    <string name="skydive_hud_failed">Couldn’t send. Your draft is saved here.</string>
+</resources>

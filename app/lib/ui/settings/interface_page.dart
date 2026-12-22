@@ -60,7 +60,8 @@ class InterfacePage extends ConsumerWidget {
     final modes = ref.watch(slimModeProvider.select((s) => s.modes));
     final os = ref.watch(operatingSystemProvider);
     final desktop = isDesktop;
-    final sounds = os != 'ohos';
+    // HarmonyOS and Linux desktop have no cue-sound player; keep mobile Linux tests unaffected.
+    final sounds = os != 'ohos' && !(desktop && os == 'linux');
     return AppPage.list(
       title: l10n.hubSettingsInterface,
       children: [
@@ -147,62 +148,63 @@ class InterfacePage extends ConsumerWidget {
             ),
           ],
         ),
-        ValueListenableBuilder(
-          valueListenable: Feel.prefs,
-          builder: (context, feel, _) => SettingsSection(
-            title: desktop ? l10n.desktopSoundsSection : l10n.feelSection,
-            children: [
-              if (!desktop) ...[
-                SettingsSwitchTile(
-                  spot: Spots.feelHaptics,
-                  subtitle: l10n.feelHapticsHint,
-                  value: feel.haptics,
-                  onChanged: (v) {
-                    unawaited(Feel.set(feel.copyWith(haptics: v)));
-                    // The tile's own tick came while they were still off (its sound was heard).
-                    if (v) Feel.haptic(Haptic.on);
-                  },
-                ),
-                // A rotor motor plays none of the faint, quick beats: say why the row is off.
-                ValueListenableBuilder<bool>(
-                  valueListenable: Feel.fineMotor,
-                  builder: (context, fine, _) => SettingsSwitchTile(
-                    spot: Spots.feelStreamHaptics,
-                    subtitle: fine ? l10n.feelStreamHapticsHint : l10n.feelStreamHapticsCoarse,
-                    value: feel.haptics && feel.streamHaptics && fine,
-                    onChanged: feel.haptics && fine
-                        ? (v) => unawaited(Feel.set(feel.copyWith(streamHaptics: v)))
-                        : null,
+        if (!desktop || sounds)
+          ValueListenableBuilder(
+            valueListenable: Feel.prefs,
+            builder: (context, feel, _) => SettingsSection(
+              title: desktop ? l10n.desktopSoundsSection : l10n.feelSection,
+              children: [
+                if (!desktop) ...[
+                  SettingsSwitchTile(
+                    spot: Spots.feelHaptics,
+                    subtitle: l10n.feelHapticsHint,
+                    value: feel.haptics,
+                    onChanged: (v) {
+                      unawaited(Feel.set(feel.copyWith(haptics: v)));
+                      // The tile's own tick came while they were still off (its sound was heard).
+                      if (v) Feel.haptic(Haptic.on);
+                    },
                   ),
-                ),
+                  // A rotor motor plays none of the faint, quick beats: say why the row is off.
+                  ValueListenableBuilder<bool>(
+                    valueListenable: Feel.fineMotor,
+                    builder: (context, fine, _) => SettingsSwitchTile(
+                      spot: Spots.feelStreamHaptics,
+                      subtitle: fine ? l10n.feelStreamHapticsHint : l10n.feelStreamHapticsCoarse,
+                      value: feel.haptics && feel.streamHaptics && fine,
+                      onChanged: feel.haptics && fine
+                          ? (v) => unawaited(Feel.set(feel.copyWith(streamHaptics: v)))
+                          : null,
+                    ),
+                  ),
+                ],
+                // HarmonyOS and Linux desktop have no player for them yet.
+                if (sounds) ...[
+                  SettingsSwitchTile(
+                    spot: Spots.feelSounds,
+                    // Android's play on the media stream, iOS's are system sounds (lib/feel/feel.dart).
+                    subtitle: desktop
+                        ? l10n.desktopFeelSoundsHint
+                        : os == 'ios'
+                        ? l10n.feelSoundsHintIos
+                        : l10n.feelSoundsHint,
+                    value: feel.sounds,
+                    onChanged: (v) {
+                      unawaited(Feel.set(feel.copyWith(sounds: v)));
+                      // The tile's own sound came while they were still off (heard if they are loaded).
+                      if (v) Feel.cue(Cue.on);
+                    },
+                  ),
+                  SettingsSwitchTile(
+                    spot: Spots.feelLaunchSound,
+                    subtitle: l10n.feelLaunchSoundHint,
+                    value: feel.sounds && feel.launchSound,
+                    onChanged: feel.sounds ? (v) => unawaited(Feel.set(feel.copyWith(launchSound: v))) : null,
+                  ),
+                ],
               ],
-              // HarmonyOS has no player for them yet.
-              if (sounds) ...[
-                SettingsSwitchTile(
-                  spot: Spots.feelSounds,
-                  // Android's play on the media stream, iOS's are system sounds (lib/feel/feel.dart).
-                  subtitle: desktop
-                      ? l10n.desktopFeelSoundsHint
-                      : os == 'ios'
-                      ? l10n.feelSoundsHintIos
-                      : l10n.feelSoundsHint,
-                  value: feel.sounds,
-                  onChanged: (v) {
-                    unawaited(Feel.set(feel.copyWith(sounds: v)));
-                    // The tile's own sound came while they were still off (heard if they are loaded).
-                    if (v) Feel.cue(Cue.on);
-                  },
-                ),
-                SettingsSwitchTile(
-                  spot: Spots.feelLaunchSound,
-                  subtitle: l10n.feelLaunchSoundHint,
-                  value: feel.sounds && feel.launchSound,
-                  onChanged: feel.sounds ? (v) => unawaited(Feel.set(feel.copyWith(launchSound: v))) : null,
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
         if (!desktop)
           SettingsSection(
             title: l10n.hubQuickPanel,

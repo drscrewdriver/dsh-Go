@@ -227,7 +227,7 @@ class CompanionAlwaysOnOwner {
                     ? companionSaidText(row['text']! as String)
                     : companionWithoutMarks(row['text']! as String))
                 case final text when text.isNotEmpty)
-              {'id': row['id'], 'role': row['role'], 'text': text},
+              {'id': row['id'], 'role': row['role'], 'text': text, 'note': ?_screenLineNote(row)},
         ],
         if (!active) 'problem': appL10n.companionFloatSetup,
       };
@@ -243,6 +243,18 @@ class CompanionAlwaysOnOwner {
       return {'sent': accepted, if (!accepted || generation != _generation) 'problem': appL10n.companionFloatCheckTurn};
     }
     return null;
+  }
+
+  /// Where and when an earlier line about the screen was said, over it in her
+  /// talk: 「抖音 · 14:32」. Null for the rest of what they said.
+  static String? _screenLineNote(MemoryRow row) {
+    if (row['role'] != 'assistant' || !(row['id']! as String).startsWith(companionScreenLinePrefix)) return null;
+    final offset = Duration(minutes: row['offset_minutes'] as int? ?? 0);
+    final at = DateTime.fromMillisecondsSinceEpoch(row['said_at_utc']! as int, isUtc: true).add(offset);
+    final now = DateTime.now().toUtc().add(offset);
+    String two(int value) => value.toString().padLeft(2, '0');
+    final day = at.year == now.year && at.month == now.month && at.day == now.day ? '' : '${at.month}/${at.day} ';
+    return [?row['screen_app_label'] as String?, '$day${two(at.hour)}:${two(at.minute)}'].join(' · ');
   }
 
   void _receive(CompanionResidentInput input) {

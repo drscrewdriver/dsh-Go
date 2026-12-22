@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  A community client for DeepSeek Harness and other coding agents, on <b>Android · iOS · HarmonyOS · Windows</b> (<a href="docs/guide/README.md">user guide</a> · <a href="docs/architecture.md">architecture</a>).
+  A community client for DeepSeek Harness and other coding agents, on <b>Android · iOS · HarmonyOS · Windows · Linux</b> (<a href="docs/guide/README.md">user guide</a> · <a href="docs/architecture.md">architecture</a>).
 </p>
 
 <p align="center">
@@ -18,6 +18,7 @@
   <a href="app/ios/README.md"><img alt="iOS 15+" src="https://img.shields.io/badge/iOS-15%2B-4B67B4?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245"></a>
   <a href="app/ohos/README.md"><img alt="HarmonyOS 7+" src="https://img.shields.io/badge/HarmonyOS-7%2B-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="docs/design/desktop.md"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-4B67B4?style=flat-square&logo=windows&logoColor=white&labelColor=2B3245"></a>
+  <a href="docs/design/desktop.md"><img alt="Linux x64" src="https://img.shields.io/badge/Linux-x64-4B67B4?style=flat-square&logo=linux&logoColor=white&labelColor=2B3245"></a>
   <a href="LICENSE"><img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="https://forum.chimneys.ai"><img alt="Forum" src="https://img.shields.io/badge/forum-forum.chimneys.ai-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="https://qm.qq.com/q/OEy2RqZnqY"><img alt="QQ group 1132118290" src="https://img.shields.io/badge/QQ%20group-1132118290-4B67B4?style=flat-square&logo=tencentqq&logoColor=white&labelColor=2B3245"></a>
@@ -33,7 +34,7 @@
 </p>
 
 <p align="center">
-  <sub>Android arm64 APK (in-app updates) · iOS unsigned IPA · HarmonyOS unsigned HAP · Windows portable x64 zip.</sub>
+  <sub>Android arm64 APK (in-app updates) · iOS unsigned IPA · HarmonyOS unsigned HAP · Windows x64 installer & zip · Linux x64 AppImage & tar.gz.</sub>
 </p>
 
 <br>
@@ -108,7 +109,7 @@
 
 ## What else is inside
 
-- **Local or remote:** Bundles DSH `0.3.0-rc.2` locally on Android (Ubuntu), iOS (NodeMobile + optional Alpine Linux), HarmonyOS (Node + optional Linux), and portable Windows Desktop with an encrypted LAN gateway. Switch to SSH or [DSHarness Remote](https://github.com/liguobao/ds-harness-remote) anytime.
+- **Local or remote:** Bundles DSH `0.3.0-rc.2` locally on Android (Ubuntu), iOS (NodeMobile + optional Alpine Linux), and HarmonyOS (Node + optional Linux), plus Windows / Linux Desktop (bundled Node 22 and an encrypted LAN gateway). Switch to SSH or [DSHarness Remote](https://github.com/liguobao/ds-harness-remote) anytime.
 - **Native chat:** Steer or queue messages mid-run, flip between the native UI and official Web UI on the same session, render interactive cards and HTML mini-apps, or use voice input and live voice calls.
 - **Plugins and MCP:** Built-in Plugin Market, connectors for Feishu, WeCom, DingTalk, Notion, and Linear, plus native MCP server management (with import from Codex and Claude Code).
 - **Phone control:** Optional on-device automation (Android Accessibility / Shizuku, iOS CoreDevice / XCTest, HarmonyOS system actions). Sensitive steps like passwords and payments stay blocked by default.
@@ -120,6 +121,7 @@
 - **iOS (15.0+):** Download `*-ios-unsigned.ipa` from Releases and self-sign, or build from source via [app/ios/README.md](app/ios/README.md).
 - **HarmonyOS (7.0 / API 26+):** Download `*-ohos-unsigned.hap` from Releases and sideload ([first-device guide](docs/design/harmonyos/first-device.md) · [app/ohos/README.md](app/ohos/README.md)).
 - **Windows (x64):** Download `dsh-go-windows-x64-*.zip`, unzip, and run (includes Node 22 and the VC++ runtime; scan the QR code from your phone to pair over LAN).
+- **Linux (x64):** Download `dsh-go-linux-x64-*.AppImage` (single-file runnable package; `chmod +x` or allow execution and launch directly — bundles Node 22 and tray/secret runtime libs, no `libfuse2` required) or unpack `dsh-go-linux-x64-*.tar.gz` and run `./dsh_go` (optional `./install-linux.sh` for app-menu launcher/icon).
 
 On first launch you can choose **This phone**, **Remote host**, or **Tavern only** — remote-only and Tavern-only setups skip the local runtime.
 
@@ -139,6 +141,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 - **iOS** (macOS + Xcode): run `tooling/ios/prepare-engine.sh`, then build under `app/` ([app/ios/README.md](app/ios/README.md)).
 - **HarmonyOS**: see [app/ohos/README.md](app/ohos/README.md) and the [first-device guide](docs/design/harmonyos/first-device.md).
 - **Windows Desktop**: see `tooling/build-desktop.ps1` and [docs/design/desktop.md](docs/design/desktop.md).
+- **Linux Desktop (x64)**: install the GTK3 build dependencies listed in [CONTRIBUTING.en.md](CONTRIBUTING.en.md), run `tooling/build-desktop-linux.sh --out dist`, and launch `dsh-go-linux-x64-*.AppImage` directly (or unpack the `.tar.gz` and run `./dsh_go`; see [docs/design/desktop.md](docs/design/desktop.md)).
 
 </details>
 
@@ -147,7 +150,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 <br>
 
 - **Is this official? Does it cost money?** No. DSH Go is a free, open-source community client built on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Model requests go straight to whatever provider you configure and follow that provider's pricing.
-- **Do I have to install the local engine?** No. You can connect to a computer over SSH, DSH Remote, or the Windows Desktop LAN gateway — even if DSH is not installed on that machine.
+- **Do I have to install the local engine?** No. You can connect to a computer over SSH, DSH Remote, or the Windows / Linux Desktop LAN gateway — even if DSH is not installed on that machine.
 - **Can I hide modules I do not use?** Yes. Go to **Settings › Interface › Simple mode** to hide Companion Room, Tavern, Pets, Whale Island, or Community without deleting any data.
 - **What about privacy and stats?** Model traffic only goes to your configured provider. Anonymous aggregate stats can be turned off anytime under **Settings › Privacy and sharing** (always off on HarmonyOS) and never include prompts, chats, keys, or files. More in [Troubleshooting & FAQ](docs/guide/en/11-faq.md).
 

@@ -29,3 +29,9 @@
 -dontwarn org.bouncycastle.**
 -keep class org.conscrypt.** { *; }
 -keep class io.github.muntashirakon.adb.** { *; }
+
+# Skydive real-time visual/voice control: JNI callbacks, passthrough H.264 encoder,
+# Shizuku reflection hooks, and libwebrtc classes reached across JNI boundaries.
+-keep class io.github.ccch1mneyyy.dsh_app.phone.skydive.** { *; }
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**

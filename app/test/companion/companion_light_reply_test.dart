@@ -13,10 +13,11 @@ import 'package:dsh_app/l10n/gen/app_localizations.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
-import 'package:dsh_app/ui/common/typing_indicator.dart';
 import 'package:dsh_app/ui/companion/companion_chrome.dart';
+import 'package:dsh_app/ui/companion/companion_composer.dart';
 import 'package:dsh_app/ui/companion/companion_page.dart';
 import 'package:dsh_app/ui/companion/companion_stage.dart';
+import 'package:dsh_app/ui/companion/companion_water.dart' show CompanionPondering;
 import 'package:dsh_app/ui/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -180,7 +181,7 @@ void main() {
     }
   });
 
-  testWidgets('a hidden room stops the thinking orb and can show its outgoing fade', (tester) async {
+  testWidgets('a hidden room stops the water she thinks in, and her words take its place', (tester) async {
     var roomVisible = true;
     String? words;
     late StateSetter update;
@@ -201,21 +202,21 @@ void main() {
         ),
       ),
     );
-    final orb = find.byType(TypingIndicator, skipOffstage: false);
-    expect(orb, findsOneWidget);
+    final water = find.byType(CompanionPondering, skipOffstage: false);
+    expect(water, findsOneWidget);
+    expect(tester.hasRunningAnimations, isTrue);
     update(() => roomVisible = false);
     await tester.pump();
-    expect(orb, findsNothing);
+    expect(tester.hasRunningAnimations, isFalse);
 
     update(() => words = '你好');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 32));
     update(() => roomVisible = true);
     await tester.pump();
-    expect(orb, findsOneWidget);
     expect(find.text('你好'), findsOneWidget);
     await tester.pumpAndSettle();
-    expect(orb, findsNothing);
+    expect(water, findsNothing);
   });
 
   testWidgets('a streamed reply updates the bubble without rebuilding her section', (tester) async {

@@ -29,8 +29,9 @@ import kotlin.math.roundToInt
  * drift and breathe slowly, under Border beam's bright stroke right on the edge, with two beams of
  * light travelling round it. Its own full-screen TYPE_ACCESSIBILITY_OVERLAY window,
  * never touchable or focusable, over the bars and the cutout, added under the control's windows.
- * [ControlOverlay] says when it is on, paused or hidden (every screenshot and injected gesture);
- * this class fades it and draws it.
+ * [ControlOverlay] says when it is on, paused, waiting for an answer or hidden (every screenshot
+ * and injected gesture); this class fades it and draws it, and lets it settle into a still, faint
+ * line once nothing has happened for a while.
  *
  * Android 13+ draws it with one AGSL shader on the band along the edge; per frame only the lumps',
  * the beams' and the palette's uniforms and the paint's alpha change. Android 9–12 draw an even,
@@ -42,6 +43,13 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
     private var scheduled = false
     private var drawnAt = 0L
     private var removeWhenGone = false
+    private var paused = false
+    private var asking = false
+    private var quiet = false
+    private val hush = Runnable {
+        quiet = true
+        rest()
+    }
 
     val root: View get() = view
     val attached: Boolean get() = view.isAttachedToWindow
@@ -64,18 +72,26 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
 
     private val frame = Choreographer.FrameCallback { onFrame() }
 
-    /** Adds the window, faded out, for a [dark] or light screen and the app's accent [seed]; false when refused. */
-    fun attach(title: CharSequence, dark: Boolean, seed: Int, hidden: Boolean): Boolean {
+    /** An embedded rim shares the host's non-touchable window and its opacity budget. */
+    fun prepareLayer(dark: Boolean, seed: Int) {
         view.setLook(dark, seed)
-        if (attached) return true
         val motion = OverlayMotion.on()
         clock = EdgeBeamClock(motion)
         view.travels = motion
         removeWhenGone = false
         view.show(0f, 0f, 0.0)
+        fitScreen()
+    }
+
+    /** Adds the window, faded out, for a [dark] or light screen and the app's accent [seed]; false when refused. */
+    fun attach(title: CharSequence, dark: Boolean, seed: Int, hidden: Boolean): Boolean {
+        if (attached) {
+            view.setLook(dark, seed)
+            return true
+        }
+        prepareLayer(dark, seed)
         view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
         params.title = title
-        fitScreen()
         return try {
             wm.addView(view, params)
             true
@@ -85,14 +101,30 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
         }
     }
 
-    /** [on]: a task's control shows; [paused]: the rim settles into its still line. */
-    fun set(on: Boolean, paused: Boolean) {
+    /** [on]: a task's control shows; [paused]: the rim settles into its still line; [asking]: a question waits for the person. */
+    fun set(on: Boolean, paused: Boolean, asking: Boolean = false) {
         if (!attached) return
         // A new task's control while the last one's rim was still fading out: it stays.
         if (on) removeWhenGone = false
+        this.paused = paused
+        this.asking = asking
+        clock.show(on, SystemClock.uptimeMillis())
+        stir()
+    }
+
+    /** Something is being done: the rim is up, and stays up for a while after. */
+    fun stir() {
+        if (!attached) return
+        quiet = false
+        view.removeCallbacks(hush)
+        view.postDelayed(hush, EdgeBeamSpec.QUIET_MS)
+        rest()
+    }
+
+    private fun rest() {
         val now = SystemClock.uptimeMillis()
-        clock.show(on, now)
-        clock.pause(paused, now)
+        clock.ask(asking && !paused, now)
+        clock.pause(paused || quiet && !asking, now)
         schedule()
     }
 
@@ -145,6 +177,7 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
         if (scheduled) Choreographer.getInstance().removeFrameCallback(frame)
         scheduled = false
         removeWhenGone = false
+        view.removeCallbacks(hush)
         try { wm.removeView(view) } catch (_: Exception) {}
     }
 
@@ -163,7 +196,7 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
         // The beams glide round at 60 fps at most, also on a 120 Hz screen.
         if (!animating || now - drawnAt >= EdgeBeamSpec.FRAME_MS) {
             clock.frame(now)
-            view.show(clock.fadeNow, clock.stillNow, clock.phase)
+            view.show(clock.fadeNow * clock.glowNow, clock.stillNow, clock.phase, clock.askNow)
             drawnAt = now
         }
         if (animating) schedule() else clock.rest()
@@ -176,6 +209,7 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
         private var looked = false
         private var fade = 0f
         private var still = 0f
+        private var ask = 0f
         private var phase = 0.0
 
         /** Without animations the beams are left out: a still rim, evenly bright. */
@@ -227,12 +261,13 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
             invalidate()
         }
 
-        fun show(fade: Float, still: Float, phase: Double) {
+        fun show(fade: Float, still: Float, phase: Double, ask: Float = 0f) {
             this.fade = fade
+            this.ask = ask
             this.still = still
             this.phase = phase
             val shader = rim
-            if (shader != null && Build.VERSION.SDK_INT >= 33) RimShader.frame(shader, phase, perimeter, density, still, lumps)
+            if (shader != null && Build.VERSION.SDK_INT >= 33) RimShader.frame(shader, phase, perimeter, density, still, ask, lumps)
             invalidate()
         }
 
@@ -260,7 +295,7 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
                     band.addRect(inset(screen, reach), Path.Direction.CW)
                     val bloomPx = EdgeBeamSpec.BLOOM_DP * density
                     RimShader.look(shader, w, h, r, widthPx, linePx, corePx, bloomPx, reach, p, dark, travels, palette)
-                    RimShader.frame(shader, phase, perimeter, density, still, lumps)
+                    RimShader.frame(shader, phase, perimeter, density, still, ask, lumps)
                     rimPaint.shader = shader
                     return
                 }
@@ -359,14 +394,15 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
             s.setFloatUniform("palette", rgb)
         }
 
-        /** What changes every frame: the lumps, the beams, the palette's flow and the stillness; [lumps] is reused. */
-        fun frame(s: Shader, phase: Double, perimeter: Float, density: Float, still: Float, lumps: FloatArray) {
+        /** What changes every frame: the lumps, the beams, the palette's flow, the stillness and the question; [lumps] is reused. */
+        fun frame(s: Shader, phase: Double, perimeter: Float, density: Float, still: Float, ask: Float, lumps: FloatArray) {
             s as RuntimeShader
             EdgeRim.lumps(phase, perimeter, density, lumps)
             s.setFloatUniform("lumps", lumps)
             s.setFloatUniform("head", EdgeFlow.head(phase, perimeter))
             s.setFloatUniform("hue", EdgeFlow.hue(phase))
             s.setFloatUniform("still", still)
+            s.setFloatUniform("ask", ask)
         }
 
         /**
@@ -376,8 +412,9 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
          * stroke, exp(−(inset / core)²), brightest (and on a dark screen whitest) under a beam, and a
          * wider bloom, exp(−(inset / bloom.x)²) × bloom.y, also strongest there. The lumps' thickness
          * is pulled towards 1 by `uneven` (EdgeRim.even): one band all round. Paused, all blend into
-         * the still line's exp(−(inset / line)²). The palette is laid once round the screen and flows
-         * along it. Output is premultiplied; `peaks` = rim, line, stroke, stroke at rest.
+         * the still line's exp(−(inset / line)²); with a question up, `ask` evens the band, spreads the
+         * beam's light all round it and leaves the accent alone. The palette is laid once round the
+         * screen and flows along it. Output is premultiplied; `peaks` = rim, line, stroke, stroke at rest.
          */
         private const val AGSL = """
 uniform float2 size;
@@ -399,6 +436,7 @@ uniform float perimeter;
 uniform float head;
 uniform float hue;
 uniform float still;
+uniform float ask;
 uniform float4 lumps[7];
 uniform float4 palette[9];
 
@@ -446,8 +484,8 @@ half4 main(float2 xy) {
         float k = ds / sigma;
         beam += exp(-k * k);
     }
-    beam = min(beam, 1.0) * beamOn * (1.0 - still);
-    float rimK = inset / (width * min(1.0 + uneven * (max(t / 1.0498, 0.04) - 1.0), maxThick));
+    beam = mix(min(beam, 1.0) * beamOn, 1.0, ask) * (1.0 - still);
+    float rimK = inset / (width * min(1.0 + uneven * (1.0 - ask) * (max(t / 1.0498, 0.04) - 1.0), maxThick));
     float lineK = inset / line;
     float coreK = inset / core;
     float rimA = mix(exp(-rimK * rimK) * peaks.x * (1.0 + gain * beam) / (1.0 + gain), exp(-lineK * lineK) * peaks.y, still);
@@ -467,8 +505,8 @@ half4 main(float2 xy) {
         if (j == i0) c0 = palette[j];
         if (j == i0 + 1) c1 = palette[j];
     }
-    float3 rgb = mix(c0.rgb, c1.rgb, m);
-    float3 coreRgb = mix(rgb, float3(1.0), whiten * beam);
+    float3 rgb = mix(mix(c0.rgb, c1.rgb, m), palette[0].rgb, ask);
+    float3 coreRgb = mix(rgb, float3(1.0), whiten * beam * (1.0 - ask));
     float a = coreA + rimA * (1.0 - coreA);
     return half4(half3(coreRgb * coreA + rgb * rimA * (1.0 - coreA)), half(a));
 }

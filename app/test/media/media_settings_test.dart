@@ -215,4 +215,55 @@ void main() {
       expect((after['serviceId'], after['modelId']), ('new', 'm'));
     });
   });
+
+  group('preset disambiguation and native root rules', () {
+    test('mediaPresetForService matches provider and origin before falling back to profile (#4126)', () {
+      const presets = [
+        MediaPreset(
+          id: 'aliyun-image',
+          label: '阿里云百炼 · 图片',
+          labelEn: 'Alibaba Model Studio · Image',
+          provider: 'aliyun',
+          profile: 'ali-wan-image',
+          baseUrl: 'https://dashscope.aliyuncs.com',
+          models: ['wan2.7-image', 'qwen-image-3.0-pro'],
+          kind: GenerateKind.image,
+          keyGroup: 'aliyun',
+        ),
+        MediaPreset(
+          id: 'qwen-token-plan-image',
+          label: '千问 Token Plan · 图片',
+          labelEn: 'Qwen Token Plan · Image',
+          provider: 'qwen-token-plan',
+          profile: 'ali-wan-image',
+          baseUrl: 'https://token-plan.maas.qianwenaiapi.com',
+          models: ['qwen-image-3.0-pro', 'wan2.7-image'],
+          kind: GenerateKind.image,
+          keyGroup: 'qwen-token-plan',
+        ),
+      ];
+      const qwen = MediaServiceConfig(
+        id: 'qwen_token_plan_image',
+        label: '千问 Token Plan · 图片',
+        provider: 'qwen-token-plan',
+        baseUrl: 'https://token-plan.maas.qianwenaiapi.com',
+        profile: 'ali-wan-image',
+        models: ['wan2.7-image'],
+        keyRef: 'DSH_MEDIA_QWEN_TOKEN_PLAN_API_KEY',
+      );
+      expect(mediaPresetForService(presets, qwen)?.id, 'qwen-token-plan-image');
+      expect(mediaServiceTitle(qwen, presets, english: true), 'Qwen Token Plan · Image');
+    });
+
+    test('new native image profiles require origin-only root URLs', () {
+      for (final (profile, root) in const [
+        ('zhipu-image', 'https://open.bigmodel.cn'),
+        ('minimax-image', 'https://api.minimaxi.com'),
+        ('xai-image', 'https://api.x.ai'),
+      ]) {
+        expect(mediaBaseUrlIssue(root, profile), isNull);
+        expect(mediaBaseUrlIssue('$root/v1', profile), MediaUrlIssue.rootRequired);
+      }
+    });
+  });
 }

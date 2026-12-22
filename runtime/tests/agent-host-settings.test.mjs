@@ -85,11 +85,13 @@ for (const [name, path] of [['host', '../agent-host/lib/agents/'], ['bridge', '.
 
   test(`${name}: settings reject invalid boundary values without partially changing the other field`, async t => {
     const f = fixture(t, AgentHub, commandOf);
+    value(await f.call({ idleMinutes: 10, maxLive: 16 }));
+    assert.deepEqual(value(await f.call()), { idleMinutes: 10, maxLive: 16, phone: false });
     value(await f.call({ idleMinutes: 10, maxLive: 2 }));
     for (const idleMinutes of [1, '5']) {
       assert.equal((await f.call({ idleMinutes, maxLive: 3 })).error?.code, 'bad-request');
     }
-    for (const maxLive of [9, 1.5]) {
+    for (const maxLive of [0, 17, 1.5]) {
       assert.equal((await f.call({ idleMinutes: 30, maxLive })).error?.code, 'bad-request');
     }
     assert.deepEqual(value(await f.call()), { idleMinutes: 10, maxLive: 2, phone: false });

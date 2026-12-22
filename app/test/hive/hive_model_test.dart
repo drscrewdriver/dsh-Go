@@ -405,8 +405,12 @@ void main() {
         ),
       ),
     ]);
-    final codex = model.cells.values.singleWhere((cell) => cell.agent == 'codex');
-    expect((codex.session, codex.busy, codex.task?.title), (null, false, '补登录测试'));
+    final r1 = model.room('r1')!;
+    final codexSeat = model.who(r1.cells['codex'])!;
+    expect(codexSeat.id, 'ssh:pc/room/r1/codex');
+    expect((codexSeat.session, codexSeat.busy, codexSeat.task?.title), (null, false, '补登录测试'));
+    final baseCodex = model.cells.values.singleWhere((cell) => cell.agent == 'codex');
+    expect((baseCodex.session, baseCodex.busy, baseCodex.task), (null, false, null));
   });
 
   test('desktop hiveSourcesProvider surfaces a bridged neighbour phone (2 devices), deduplicates paired computers & gateway devices, and drops on disconnect', () async {

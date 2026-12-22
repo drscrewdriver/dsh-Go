@@ -1,15 +1,17 @@
-// `dsh/files` on Windows: what the engine made, opened or saved. The phone's guest file system,
+// `dsh/files` on desktop: what the engine made, opened or saved. The phone's guest file system,
 // its output scan and its PDF renderer have no desktop version.
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:path_provider/path_provider.dart';
 
 import '../channels.dart';
 
-/// What the shell would run rather than show. Opening these would let a file an agent wrote
+/// What the Windows shell would run rather than show. Opening these would let a file an agent wrote
 /// start itself, so they are shown in their folder instead.
-const _runnable = {
+const _windowsRunnable = {
   '.exe',
   '.com',
   '.bat',
@@ -30,9 +32,106 @@ const _runnable = {
   '.url',
 };
 
+/// Executables and desktop launchers on Linux: open their containing folder instead of executing.
+const _linuxRunnable = {
+  '.sh',
+  '.bash',
+  '.zsh',
+  '.ksh',
+  '.csh',
+  '.fish',
+  '.desktop',
+  '.appimage',
+  '.run',
+  '.bin',
+  '.jar',
+};
+
+typedef DesktopOpenCommand = ({String executable, List<String> arguments});
+typedef DesktopProcessRunner = Future<ProcessResult> Function(String executable, List<String> arguments);
+typedef DesktopFileStat = Future<FileStat> Function(String path);
+
+@visibleForTesting
+String? debugFilesOperatingSystem;
+
+@visibleForTesting
+Map<String, String>? debugFilesEnvironment;
+
+@visibleForTesting
+Future<Directory?> Function()? debugDownloadsDirectory;
+
+@visibleForTesting
+DesktopProcessRunner? debugProcessRunner;
+
+@visibleForTesting
+DesktopFileStat? debugFileStat;
+
+@visibleForTesting
+void debugResetFilesChannel() {
+  debugFilesOperatingSystem = null;
+  debugFilesEnvironment = null;
+  debugDownloadsDirectory = null;
+  debugProcessRunner = null;
+  debugFileStat = null;
+}
+
 String _extension(String path) {
   final dot = path.lastIndexOf('.');
   return dot < 0 || path.lastIndexOf(RegExp(r'[\\/]')) > dot ? '' : path.substring(dot).toLowerCase();
+}
+
+String _parentDirectory(String path) {
+  final trimmed = path.replaceFirst(RegExp(r'[\\/]+$'), '');
+  final sep = trimmed.lastIndexOf(RegExp(r'[\\/]'));
+  if (sep < 0) return '.';
+  if (sep == 0) return trimmed[0];
+  return trimmed.substring(0, sep);
+}
+
+@visibleForTesting
+DesktopOpenCommand desktopOpenCommand(String path, {String? operatingSystem, bool isExecutable = false}) {
+  final os = operatingSystem ?? Platform.operatingSystem;
+  final ext = _extension(path);
+  if (os == 'windows') {
+    if (_windowsRunnable.contains(ext)) {
+      return (executable: 'explorer.exe', arguments: ['/select,$path']);
+    }
+    return (executable: 'explorer.exe', arguments: [path]);
+  }
+  if (os == 'macos') {
+    if (_linuxRunnable.contains(ext) || ext == '.app' || ext == '.command') {
+      return (executable: 'open', arguments: ['-R', path]);
+    }
+    return (executable: 'open', arguments: [path]);
+  }
+  // Only treat executable-bit files as runnable when extensionless so NTFS/FAT mounts (0755) never hijack documents.
+  if (_linuxRunnable.contains(ext) || (ext.isEmpty && isExecutable)) {
+    return (executable: 'xdg-open', arguments: [_parentDirectory(path)]);
+  }
+  return (executable: 'xdg-open', arguments: [path]);
+}
+
+@visibleForTesting
+Directory? resolveDesktopDownloadsFolder({
+  required Directory? downloadsDir,
+  Map<String, String>? environment,
+  String? operatingSystem,
+  String? pathSeparator,
+}) {
+  final os = operatingSystem ?? Platform.operatingSystem;
+  final sep = pathSeparator ?? Platform.pathSeparator;
+  final Directory base;
+  if (downloadsDir != null && downloadsDir.path.trim().isNotEmpty) {
+    base = downloadsDir;
+  } else {
+    final env = environment ?? Platform.environment;
+    final home = (os == 'windows' ? env['USERPROFILE'] ?? env['HOME'] : env['HOME'])?.trim();
+    if (home == null || home.isEmpty) return null;
+    final trimmedHome = home.replaceFirst(RegExp(r'[\\/]+$'), '');
+    base = Directory('$trimmedHome${sep}Downloads');
+  }
+  final trimmedBase = base.path.replaceFirst(RegExp(r'[\\/]+$'), '');
+  return Directory('$trimmedBase${sep}DSH-Go');
 }
 
 Future<Object?> handleFilesChannel(String method, Object? arguments) async {
@@ -40,15 +139,39 @@ Future<Object?> handleFilesChannel(String method, Object? arguments) async {
   switch (method) {
     case 'open':
       final path = args['path'] as String;
-      if (_runnable.contains(_extension(path))) {
-        await Process.run('explorer.exe', ['/select,$path']);
-      } else {
-        // explorer answers 1 even when it worked; the file's own program opens it.
-        await Process.run('explorer.exe', [path]);
+      final os = debugFilesOperatingSystem ?? Platform.operatingSystem;
+      var isExecutable = false;
+      if (os == 'linux' && _extension(path).isEmpty) {
+        final stat = await (debugFileStat ?? FileStat.stat)(path);
+        isExecutable = stat.type == FileSystemEntityType.file && (stat.mode & 0x49) != 0;
+      }
+      final cmd = desktopOpenCommand(path, operatingSystem: os, isExecutable: isExecutable);
+      final run = debugProcessRunner ?? Process.run;
+      try {
+        final result = await run(cmd.executable, cmd.arguments);
+        // explorer answers 1 even when it worked; non-Windows openers report failures via exit code.
+        if (os != 'windows' && result.exitCode != 0) {
+          final stderr = result.stderr is String ? (result.stderr as String).trim() : '';
+          throw PlatformException(
+            code: 'open_failed',
+            message: stderr.isNotEmpty ? stderr : '${cmd.executable} exited with ${result.exitCode}',
+          );
+        }
+      } on ProcessException catch (error) {
+        throw PlatformException(code: 'open_failed', message: error.message);
       }
       return null;
     case 'saveToDownloads':
-      final folder = Directory('${(await getDownloadsDirectory())!.path}\\DSH-Go');
+      final os = debugFilesOperatingSystem ?? Platform.operatingSystem;
+      final downloads = await (debugDownloadsDirectory ?? getDownloadsDirectory)();
+      final folder = resolveDesktopDownloadsFolder(
+        downloadsDir: downloads,
+        environment: debugFilesEnvironment,
+        operatingSystem: os,
+      );
+      if (folder == null) {
+        throw PlatformException(code: 'downloads_unavailable', message: 'Downloads directory is unavailable');
+      }
       await folder.create(recursive: true);
       final name = (args['name'] as String).split(RegExp(r'[\\/]')).last;
       return saveDownload(File(args['path'] as String), folder, name);

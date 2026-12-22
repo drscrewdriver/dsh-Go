@@ -495,6 +495,31 @@ void main() {
     expect(layout().clipHeight, 18);
   });
 
+  testWidgets('a tall card on its way to the front shows nothing below its cut till all of it is out', (tester) async {
+    usePhoneView(tester);
+    await tester.pumpWidget(_deck([const SizedBox(key: ValueKey('tall'), height: 150), const _Card('strip')]));
+    await pumpFrames(tester);
+    final tall = tester.renderObject<RenderBox>(find.byKey(const ValueKey('tall')));
+    RenderBox slot = tall;
+    while (slot.parentData is! DockStackParentData) {
+      slot = slot.parent! as RenderBox;
+    }
+    final data = slot.parentData! as DockStackParentData;
+    final finger = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('strip'))));
+    var cut = 0;
+    for (var i = 0; i < 20; i++) {
+      await finger.moveBy(const Offset(0, 4));
+      await tester.pump();
+      final clip = data.clipHeight, seen = data.clipHandle.layer?.clipRect;
+      if (clip == null || seen == null || clip > slot.size.height - DockMetrics.gap) continue;
+      cut++;
+      expect(seen.height, moreOrLessEquals(_deckHeight(tester) + clip * data.scale, epsilon: 0.01));
+    }
+    expect(cut, greaterThan(3), reason: 'it was caught on its way');
+    await finger.up();
+    await pumpFrames(tester);
+  });
+
   testWidgets('the accessory sits right of the front card and answers on the folded deck', (tester) async {
     usePhoneView(tester);
     var off = 0;

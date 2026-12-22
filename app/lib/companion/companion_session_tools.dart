@@ -11,7 +11,14 @@ import 'companion_light.dart';
 import 'companion_notice_channel.dart';
 
 class CompanionSessionTools {
-  CompanionSessionTools._(this._connection, this._session, this._request, this._bindings, this._current);
+  CompanionSessionTools._(
+    this._connection,
+    this._session,
+    this._request,
+    this._bindings,
+    this._current,
+    this._onCancelCall,
+  );
 
   static const _root = '/dsh-go/v1/companion/session-tools';
   // These operations run through the phone's own feature-specific adapters.
@@ -51,6 +58,7 @@ class CompanionSessionTools {
   final String _session, _request;
   final Map<String, CompanionAgentToolBinding> _bindings;
   final bool Function() _current;
+  final void Function(String callId)? _onCancelCall;
   final _abort = DshHttpAbort();
   final _calls = <String>{};
   final _seen = <String>{};
@@ -67,6 +75,7 @@ class CompanionSessionTools {
     // Kept until the A04 caller is cleaned up in A07. Neither argument grants a tool.
     bool local = false,
     void Function()? stopPhone,
+    void Function(String callId)? onCancelCall,
   }) async {
     final carrier = client.carrier;
     if (carrier is! DshHttpCarrier || tools.isEmpty) return null;
@@ -75,7 +84,7 @@ class CompanionSessionTools {
         if (_supported.contains(binding.definition.name)) binding.definition.name: binding,
     };
     if (bindings.isEmpty) return null;
-    final owner = CompanionSessionTools._(carrier.connection, sessionId, requestId, bindings, isCurrent);
+    final owner = CompanionSessionTools._(carrier.connection, sessionId, requestId, bindings, isCurrent, onCancelCall);
     try {
       if (!isCurrent()) throw const DshClosedException('Companion turn was replaced');
       final response = await carrier.connection.postJsonStream(
@@ -140,7 +149,7 @@ class CompanionSessionTools {
         if (!_current()) break;
         final id = frame['callId']! as String;
         if (frame['type'] == 'cancel') {
-          _calls.remove(id);
+          if (_calls.remove(id)) _onCancelCall?.call(id);
         } else if (frame['type'] == 'call') {
           final name = frame['name']! as String;
           if (!_seen.add(id)) throw const DshProtocolException('Duplicate companion device call');
@@ -197,8 +206,12 @@ class CompanionSessionTools {
 
   void close() {
     if (_abort.isAborted) return;
+    final cancelled = _calls.toList();
     _calls.clear();
     _abort.abort();
+    for (final id in cancelled) {
+      _onCancelCall?.call(id);
+    }
   }
 }
 

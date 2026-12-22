@@ -27,7 +27,8 @@ const SETTLED_KEPT = 200;
 /** A turn nothing was heard of for this long may have got stuck: people are told since when. */
 export const STILL = 90_000;
 /** What a wake says: worked out when it is read, where what it shows may have moved on since it was sent. */
-const words = (wake, undo) => (typeof wake.text === 'function' ? wake.text(undo) : wake.text);
+const words = (wake, last, undo) => (typeof wake.text === 'function' ? wake.text(undo, wake === last) : wake.text);
+const lastWake = (inbox, ctx) => inbox.findLast(item => item.kind === 'wake' && item.ctx === ctx);
 // What says which file or command a call is about; the rest may be whole files.
 const ABOUT = ['file_path', 'path', 'notebook_path', 'command', 'cmd', 'pattern', 'query', 'url', 'description'];
 
@@ -138,7 +139,16 @@ export class Peers {
   /** A session with `agent`: the one `key` names while it can be had, else a new one, of which `afresh` is told. */
   async open(agent, cwd, key, afresh, options) {
     if (key && this.describe(key)) {
+      const desc = this.describe(key);
       if (options?.mode) await this.setMode(key, options.mode);
+      if (options?.model && desc?.model !== options.model) {
+        await Promise.resolve(this.setModel(key, options.model))
+          .catch(error => this.#logger?.warn?.(`peers: ${key} did not take model ${options.model} (${error?.message ?? error})`));
+      }
+      if (options?.effort && desc?.effort !== options.effort) {
+        await Promise.resolve(this.setEffort(key, options.effort))
+          .catch(error => this.#logger?.warn?.(`peers: ${key} did not take effort ${options.effort} (${error?.message ?? error})`));
+      }
       return key;
     }
     for (const driver of this.#drivers) {
@@ -153,6 +163,18 @@ export class Peers {
   setMode(key, mode) {
     if (this.#away(key)) return undefined;
     return this.#driver(key)?.setMode?.(key, mode);
+  }
+
+  /** Change the model of a live session through its driver. */
+  setModel(key, model) {
+    if (this.#away(key)) return undefined;
+    return this.#driver(key)?.setModel?.(key, model);
+  }
+
+  /** Change the reasoning effort of a live session through its driver. */
+  setEffort(key, effort) {
+    if (this.#away(key)) return undefined;
+    return this.#driver(key)?.setEffort?.(key, effort);
   }
 
   /** Start a turn, or the next one, with words that are no other agent's. `ctx` carries the budget. */
@@ -200,7 +222,10 @@ export class Peers {
   took(key, id) {
     const party = this.#parties.get(key);
     if (party?.delivery?.id !== id) return;
-    if (party.turn) Object.assign(party.turn, { ctx: party.delivery.ctx, wakes: party.delivery.wakes }); else party.next = party.delivery;
+    const { ctx, replies } = party.delivery;
+    for (const item of replies) if (item.kind === 'reply') this.#consume(item.ask);
+    if (ctx?.origin && open(ctx)) this.others.accepted(ctx.origin);
+    if (party.turn) Object.assign(party.turn, { ctx, wakes: party.delivery.wakes }); else party.next = party.delivery;
     party.delivery = undefined;
   }
 
@@ -271,7 +296,10 @@ export class Peers {
     this.#release(party, undefined);
     for (const ask of this.#asks.values()) {
       if (ask.to === key && open(ask)) this.#settle(ask, 'failed', 'its session ended');
-      else if (ask.from === key) this.#withdraw(ask);
+      else if (ask.from === key) {
+        if (open(ask)) this.#withdraw(ask);
+        else this.#asks.delete(ask.id);
+      }
     }
   }
 
@@ -286,7 +314,7 @@ export class Peers {
       case 'peers': return this.#list(key);
       case 'send': return this.#send(party, args, signal);
       case 'wait': return this.#wait(party, args, signal);
-      case 'read': return this.#read(key, args);
+      case 'read': return this.#read(key, args, signal);
       case 'work': if (this.rooms) return this.rooms.work(key, args); // falls through
       default: throw new PeerError(`unknown tool ${tool}`);
     }
@@ -313,7 +341,12 @@ export class Peers {
     if (cancel !== undefined) {
       const ask = this.#asks.get(cancel);
       if (ask?.from !== party.key) throw new PeerError(`you have no ask ${cancel}`);
-      this.#withdraw(ask);
+      if (!open(ask)) return `${cancel} already finished.`;
+      const status = await this.#withdraw(ask, true);
+      if (status === 'unknown') return `${cancel} is withdrawn here. Remote cancellation is unconfirmed.`;
+      if (status === 'delivered') return `${cancel} was taken during another turn. The question is withdrawn but that turn continues.`;
+      if (status === 'stopping') return `${cancel} was already running. A stop was requested.`;
+      if (status === 'finished') return `${cancel} already finished on the other host.`;
       return `${cancel} is withdrawn.`;
     }
     if (typeof message !== 'string' || !message.trim()) throw new PeerError('message is empty');
@@ -374,8 +407,10 @@ export class Peers {
     }
     root.spent += 1;
     const ask = { id: `a${++this.#numbered}`, ...item, to: key, ctx, root, state: 'open' };
+    ask.wire = this.others?.requestId(ask.id);
+    root.trace ??= ask.wire;
     this.#asks.set(ask.id, ask);
-    this.rooms?.heard({ ...item, to: key, kind: 'ask', ask: ask.id, room: activeRoom });
+    this.rooms?.heard({ ...item, to: key, kind: 'ask', ask: away ? ask.wire : ask.id, room: activeRoom });
     if (away) {
       // Escrow half of remaining budget in `root.lent` (separate from `root.spent`) so in-flight asks never prematurely pause a room.
       ask.lent = Math.floor((limit - (root.spent + (root.lent ?? 0))) / 2);
@@ -419,7 +454,7 @@ export class Peers {
     const limit = Math.min(WAIT_MS, Math.max(1, Number(seconds) || WAIT_MS / 1000) * 1000);
     return new Promise((resolve, reject) => {
       const abort = () => { this.#release(party, undefined, true); reject(signal.reason); };
-      const timer = setTimeout(() => this.#release(party, `Still waiting for ${coming.filter(open).map(ask => `${ask.id} (${this.#name(ask.to)}: ${this.#stateOf(ask.to)})`).join(', ')}. Call wait again, or end your turn: you will be woken with the answer.`), limit);
+      const timer = setTimeout(() => this.#release(party, `Still waiting for ${coming.filter(open).map(ask => `${ask.id} (${this.#name(ask.to)}: ${ask.accepted ? 'accepted, ' : ''}${this.#stateOf(ask.to)})`).join(', ')}. Call wait again, or end your turn: you will be woken with the answer.`), limit);
       timer.unref?.();
       party.waiter = { resolve, stop: () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); } };
       signal?.addEventListener('abort', abort, { once: true });
@@ -450,12 +485,17 @@ export class Peers {
   /** What has arrived for the running turn, as text; undefined when nothing has. */
   #take(party) {
     const { turn } = party, active = turn.held.findLast(open) ?? turn.ctx, parts = [], inbox = party.inbox.filter(item => !item.stale?.());
-    const ask = inbox.find(item => item.kind === 'ask');
+    const ask = inbox.find(item => item.kind === 'ask'), last = lastWake(inbox, turn.ctx);
     party.inbox = inbox.filter(item => {
       if (item.kind === 'note') parts.push(this.#noted(item));
-      else if (item.kind === 'wake' && item.ctx === turn.ctx) { turn.wakes.push(item); parts.push(words(item)); }
-      else if (item.kind === 'reply' && (item.ask.ctx === active || item.ask.ctx === turn.ctx)) parts.push(this.#answered(item.ask));
-      else if (item === ask) { turn.held.push(ask.ask); parts.push(this.#asked(ask.ask, 'While you wait, you are asked:')); } else return true;
+      else if (item.kind === 'wake' && item.ctx === turn.ctx) { turn.wakes.push(item); parts.push(words(item, last)); }
+      else if (item.kind === 'reply' && (item.ask.ctx === active || item.ask.ctx === turn.ctx || (item.retry && !isAsk(item.ask.ctx)))) {
+        parts.push(this.#answered(item.ask));
+      } else if (item === ask) {
+        turn.held.push(ask.ask);
+        if (ask.ask.origin) this.others.accepted(ask.ask.origin);
+        parts.push(this.#asked(ask.ask, 'While you wait, you are asked:'));
+      } else return true;
       return false;
     });
     if (parts.length === 0) parts.push(...this.#aside(party));
@@ -478,8 +518,14 @@ export class Peers {
     return [`Meanwhile, for ${ctx.id}, which you had put aside:`, ...parts, this.#asked(ctx, 'You can answer it now:')];
   }
 
-  async #read(key, { from, count = 5, before } = {}) {
-    if (this.#long.has(from)) return this.#long.get(from);
+  async #read(key, { from, count = 5, before } = {}, signal) {
+    const kept = this.#long.get(from);
+    if (kept?.owner === key) {
+      if (typeof kept.value !== 'string') {
+        kept.value = await this.others.bodies.read(kept.value.node, kept.value.content, signal);
+      }
+      return kept.value;
+    }
     if (typeof from === 'string' && /^a\d+$/.test(from)) {
       const ask = this.#asks.get(from);
       if (ask) throw new PeerError(open(ask) ? `${from} has not been answered yet` : `${from} is waiting to be delivered; call wait to receive it`);
@@ -506,6 +552,9 @@ export class Peers {
     if (party.waiter) {
       const text = this.#take(party);
       if (text) this.#release(party, text);
+    } else if (item.kind === 'wake') {
+      // Sibling task offers landing together share a single input and board.
+      queueMicrotask(() => { if (this.#parties.get(key) === party) this.#deliver(party); });
     } else this.#deliver(party);
   }
 
@@ -522,7 +571,13 @@ export class Peers {
   #deliver(party) {
     const driver = this.#driver(party.key);
     if (!driver || party.turn || party.next || party.delivery) return;
-    party.inbox = party.inbox.filter(item => !item.stale?.() && (item.kind !== 'reply' || !isAsk(item.ask.ctx) || open(item.ask.ctx)));
+    party.inbox = party.inbox.filter(item => {
+      if (item.kind === 'reply' && isAsk(item.ask.ctx) && !open(item.ask.ctx)) {
+        this.#asks.delete(item.ask.id);
+        return false;
+      }
+      return !item.stale?.();
+    });
     const first = party.inbox.find(item => item.kind !== 'note' && this.#replyReady(party, item));
     if (party.parked) {
       if (driver.describe(party.key)) { party.parked = false; this.rooms?.resumed?.(party.key); }
@@ -541,33 +596,47 @@ export class Peers {
     }
     if (!driver.idle(party.key)) return;
     if (!first) { driver.unclaim?.(party.key); if (!this.expects(party.key)) this.rooms?.rested(party.key); return; }
-    const ctx = first.kind === 'ask' ? first.ask : first.kind === 'wake' ? first.ctx : first.ask.ctx, parts = [], wakes = [], undo = [];
+    const ctx = first.kind === 'ask' ? first.ask : first.kind === 'wake' ? first.ctx : first.ask.ctx, parts = [], wakes = [], undo = [], replies = [];
+    const last = lastWake(party.inbox, ctx);
     party.inbox = party.inbox.filter(item => {
       if (item.kind === 'note') parts.push(this.#noted(item));
-      else if (item.kind === 'wake' && item.ctx === ctx) { wakes.push(item); parts.push(words(item, undo)); } else if (item.kind === 'reply' && item.ask.ctx === ctx) parts.push(this.#answered(item.ask));
+      else if (item.kind === 'wake' && item.ctx === ctx) { wakes.push(item); parts.push(words(item, last, undo)); }
+      else if (item.kind === 'reply' && item.ask.ctx === ctx) parts.push(this.#answered(item.ask, false));
       else if (item === first) parts.push(this.#asked(first.ask)); else return true;
+      if (item.kind === 'note' || item.kind === 'reply') replies.push(item);
       return false;
     });
     const left = [...this.#asks.values()].filter(ask => open(ask) && ask.from === party.key && ask.ctx === ctx);
     if (first.kind === 'reply' && left.length > 0) parts.push(`Still open: ${left.map(ask => `${ask.id} (${this.#name(ask.to)})`).join(', ')}.`);
     // A wake from a room brings the room with it; anything else brings what the rooms said meanwhile.
     if (first.kind !== 'wake') parts.push(...[this.rooms?.news(party.key, undo)].filter(Boolean));
-    const delivery = party.delivery = { id: `peer-${++this.#delivered}-${Date.now().toString(36)}`, ctx, wakes, fail: undefined };
-    const fail = reason => {
+    const delivery = party.delivery = { id: `peer-${++this.#delivered}-${Date.now().toString(36)}`, ctx, wakes, replies, fail: undefined };
+    const fail = (reason, unknown = false) => {
       if (party.delivery !== delivery) return;
       party.delivery = undefined;
       for (let i = undo.length - 1; i >= 0; i--) undo[i]();
       this.#logger?.warn?.(`peers: ${party.key} did not take a message (${reason})`);
-      if (isAsk(ctx) && open(ctx)) this.#settle(ctx, 'failed', reason);
+      // A declined batch stays pending until an idle notification. Never auto-replay an ambiguous submission.
+      if (unknown) {
+        for (const item of replies) if (item.kind === 'reply') {
+          this.#consume(item.ask);
+          this.#keepAnswer(item.ask, item.ask.remote ?? (item.ask.answer || item.ask.state));
+        }
+      } else {
+        for (const item of replies) if (item.kind === 'reply') item.retry = true;
+        party.inbox.unshift(...replies);
+      }
+      const retry = !unknown && replies.some(item => item.kind === 'reply');
+      if (isAsk(ctx) && open(ctx) && !retry) this.#settle(ctx, 'failed', reason);
       for (const wake of wakes) this.rooms?.refused(party.key, wake, reason);
-      this.#deliver(party);
+      if (!retry) this.#deliver(party);
     };
     delivery.fail = fail;
     // Pictures that came with a wake go on as images; a driver whose agent cannot see them leaves them to the paths in the words.
     driver.deliver(party.key, delivery.id, parts.join('\n\n'), wakes.flatMap(wake => wake.images ?? [])).then(({ accepted, reason }) => {
       if (!accepted) fail(reason ?? 'it was refused');
       else if (undo.length > 0 || wakes.length > 0) this.rooms?.delivered?.(party.key);
-    }, error => fail(error.message));
+    }, error => fail(error.message, true));
   }
 
   /** Try again for a session that has come to rest on its own. */
@@ -594,42 +663,57 @@ export class Peers {
   }
 
   /** Take an ask back, and what was set going for it. */
-  #withdraw(ask) {
+  #withdraw(ask, confirm = false) {
     if (!open(ask)) return;
     ask.state = 'withdrawn';
     this.#asks.delete(ask.id);
     this.#returnLent(ask, 0);
     for (const child of [...this.#asks.values()]) if (child.ctx === ask) this.#withdraw(child);
-    if (this.#away(ask.to)) this.others.withdraw(ask);
+    let status = 'cancelled';
+    if (this.#away(ask.to)) status = this.others.withdraw(ask, confirm);
     else {
       const party = this.#parties.get(ask.to);
       if (party) {
         party.inbox = party.inbox.filter(item => item.ask !== ask);
-        if (party.turn?.ctx === ask || party.delivery?.ctx === ask) void Promise.resolve(this.#driver(ask.to).stop(ask.to)).catch(() => {});
+        // A counter-ask taken inside wait shares a turn with unrelated work.
+        if (party.turn?.held.includes(ask)) status = 'delivered';
+        else if (party.turn?.ctx === ask || party.delivery?.ctx === ask || party.next?.ctx === ask) {
+          status = 'stopping';
+          void Promise.resolve(this.#driver(ask.to).stop(ask.to)).catch(error => this.#logger?.warn?.(error.message));
+        }
       }
     }
     const asker = this.#parties.get(ask.from);
     if (asker) this.#deliver(asker);
+    return status;
   }
 
   // ── from and to other hosts (neighbours.js) ────────────────────────────────
 
   /** Somebody there asks; where it went. */
-  async asked({ origin, from, label, to, folder, text, limit }) {
-    const key = await this.#received(from, label, to, folder), root = { spent: 0, limit };
+  async asked({ origin, from, label, to, folder, text, limit, root: trace, parent, current }) {
+    const key = await this.#received(from, label, to, folder, current), root = { spent: 0, limit, trace: trace ?? origin.id };
+    if (!key || (current && !current())) { if (key) this.unclaim(key); return; }
+    origin.parent = parent;
     const ask = { id: `a${++this.#numbered}`, from, text, to: key, ctx: root, root, state: 'open', origin };
     this.#asks.set(ask.id, ask);
     this.#arrive(key, { kind: 'ask', ask });
     return to.startsWith('room/') ? to.split('@')[0] : key;
   }
 
-  async noted({ from, label, to, folder, note }) {
-    this.#arrive(await this.#received(from, label, to, folder), { kind: 'note', from, text: note });
+  async noted({ from, label, to, folder, note, current }) {
+    const key = await this.#received(from, label, to, folder, current);
+    if (!key) return;
+    if (current && !current()) return this.unclaim(key);
+    this.#arrive(key, { kind: 'note', from, text: note });
   }
 
-  async #received(from, label, to, folder) {
+  async #received(from, label, to, folder, current) {
     this.#remember(from, label);
-    return this.#reach(to.startsWith('room/') ? await this.rooms.reach(to, from) : to, undefined, await this.folder?.(folder));
+    if (to.startsWith('room/')) return this.rooms.reach(to, from);
+    const cwd = await this.folder?.(folder);
+    if (current && !current()) return;
+    return this.#reach(to, undefined, cwd);
   }
 
   /** What it is called, for when its host is gone. */
@@ -638,22 +722,26 @@ export class Peers {
     if (this.#labels.size > SETTLED_KEPT) this.#labels.delete(this.#labels.keys().next().value);
   }
 
-  opened(id, to) {
+  opened(id, host, to) {
     const ask = this.#asks.get(id);
-    if (!ask) return;
+    if (!ask || !open(ask) || !ask.to.endsWith(`@${host}`)) return;
+    this.others.bodies.release(ask.wire);
+    if (!to) { ask.accepted = true; return; }
     ask.to = to;
     this.#remember(to, this.describe(to)?.label);
   }
 
-  answered(id, host, { state, text, spent }) {
+  answered(id, host, { state, text, spent, content }) {
     const ask = this.#asks.get(id);
     if (!ask || !open(ask) || !ask.to.endsWith(`@${host}`)) return;
+    this.others.bodies.release(ask.wire);
+    if (content) ask.remote = { node: this.others.nodeOf(host), content };
     this.#returnLent(ask, spent);
     this.#settle(ask, state, text);
   }
 
   withdrawn(host, id) {
-    for (const ask of this.#asks.values()) if (ask.origin?.host === host && ask.origin.id === id) this.#withdraw(ask);
+    for (const ask of this.#asks.values()) if (ask.origin?.host === host && ask.origin.id === id) return this.#withdraw(ask);
   }
 
   /** A host is gone with everything that ran there. */
@@ -683,18 +771,31 @@ export class Peers {
     return `${lead ? `${lead}\n\n` : ''}${ask.id} from ${this.#name(ask.from)}, another agent working for the same person:\n\n${ask.text}\n\n${how}`;
   }
 
-  #cut({ id, answer }) {
-    if (answer.length <= LONG) return answer;
-    this.#long.set(id, answer);
+  #keepAnswer({ id, from }, value) {
+    this.#long.set(id, { owner: from, value });
     if (this.#long.size > LONG_KEPT) this.#long.delete(this.#long.keys().next().value);
+  }
+
+  #cut(ask) {
+    const { id, answer, remote } = ask;
+    if (remote) {
+      this.#keepAnswer(ask, remote);
+      return `${answer.trimEnd()}\n\n… (cut; read(from: "${id}") gets all ${remote.content.length} characters from the other host while available)`;
+    }
+    if (answer.length <= LONG) return answer;
+    this.#keepAnswer(ask, answer);
     const line = answer.lastIndexOf('\n', LONG);
     return `${answer.slice(0, line > LONG / 2 ? line : LONG).trimEnd()}\n\n… (cut; read(from: "${id}") gives all ${answer.length} characters)`;
   }
 
-  #answered(ask) {
+  #consume(ask) {
     this.#asks.delete(ask.id);
     this.#settled.set(ask.id, ask.from);
     if (this.#settled.size > SETTLED_KEPT) this.#settled.delete(this.#settled.keys().next().value);
+  }
+
+  #answered(ask, consume = true) {
+    if (consume) this.#consume(ask);
     const who = this.#name(ask.to);
     switch (ask.state) {
       case 'answered': return `${who} answered ${ask.id}:\n\n${this.#cut(ask) || '(it finished without saying anything)'}`;

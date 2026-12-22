@@ -568,6 +568,9 @@ List<HiveSource> _hiveSources(Ref ref, {required bool across}) {
   return [...direct, ...discovered, ...gatewayOnlyPhones];
 }
 
+/// Maximum active member seats allowed in a single Hive room (matches runtime `MAX_SEATS`).
+const hiveMaxRoomSeats = 16;
+
 /// A cell of the honeycomb: an agent, or the person.
 @immutable
 class HiveCell {
@@ -586,6 +589,9 @@ class HiveCell {
     this.still,
     this.asks = const [],
     this.mode,
+    this.model,
+    this.effort,
+    this.cwd,
     this.syntheticBypass = false,
   });
 
@@ -626,6 +632,15 @@ class HiveCell {
 
   /// Effective permission mode of this agent/session, when known.
   final String? mode;
+
+  /// Effective model id of this agent/session, when known.
+  final String? model;
+
+  /// Effective reasoning effort level of this agent/session, when known.
+  final String? effort;
+
+  /// Effective working directory of this agent/session, when known.
+  final String? cwd;
 
   /// True when bypass runs via Host-side synthetic auto-approval.
   final bool syntheticBypass;
@@ -733,6 +748,7 @@ class HiveModel {
     required this.cells,
     required this.rooms,
     required this.events,
+    this.seatCells = const {},
     this.away = const {},
   });
 
@@ -741,12 +757,16 @@ class HiveModel {
   /// Cells by id: the person's first, then device by device.
   final Map<String, HiveCell> cells;
 
+  /// Un-woken room seats on reachable devices: distinct per room and seat so
+  /// multiple instances of the same backend never collide before waking.
+  final Map<String, HiveCell> seatCells;
+
   /// Members of rooms whose device cannot be reached now. They are nowhere on the map, but
   /// what they said stays.
   final Map<String, HiveCell> away;
 
-  /// Whoever [id] is, here or away.
-  HiveCell? who(String? id) => cells[id] ?? away[id];
+  /// Whoever [id] is: on the map, an un-woken room seat, or away.
+  HiveCell? who(String? id) => cells[id] ?? seatCells[id] ?? away[id];
 
   /// The name of the device [cell] is on; null when that cannot be reached.
   String? placeOf(HiveCell cell) => cell.device < 0 ? null : devices[cell.device].name;
@@ -805,13 +825,25 @@ class HiveModel {
     for (final device in devices) {
       device.source.view.rooms.forEach((id, log) => (copies[id] ??= []).add((device, log)));
     }
-    final held = <String, ({RoomTask task, String room})>{}, away = <String, HiveCell>{};
+    final held = <String, ({RoomTask task, String room})>{},
+        seatCells = <String, HiveCell>{},
+        away = <String, HiveCell>{};
     // A cell that is a member's session goes by that member's name.
     final named = <String, String>{};
-    final seatModes = <(String, String), String>{};
-    String absent(RoomSeat seat, {String? key}) {
-      final id = key ?? 'away:${seat.node}/${seat.agent}';
-      away[id] = HiveCell(id: id, device: -1, agent: seat.agent, name: hiveSeatName(seat), mode: seat.mode);
+    final roomSeats = <(String, String), RoomSeat>{};
+    String absent(String roomId, RoomSeat seat, {String? key}) {
+      final id = key ?? 'away:${seat.node}/$roomId/${seat.id}';
+      away[id] = HiveCell(
+        id: id,
+        device: -1,
+        agent: seat.agent,
+        name: hiveSeatName(seat),
+        room: roomId,
+        mode: seat.mode,
+        model: seat.model,
+        effort: seat.effort,
+        cwd: seat.cwd,
+      );
       return id;
     }
 
@@ -829,11 +861,11 @@ class HiveModel {
       final homes = {for (final seat in shown.seats.values) seat.id: deviceOf(seat.node)};
       final seats = {
         roomYou: HiveCell.you,
-        for (final seat in shown.seats.values) seat.id: homes[seat.id]?.cellOfSeat(id, seat) ?? absent(seat),
+        for (final seat in shown.seats.values) seat.id: homes[seat.id]?.cellOfSeat(id, seat) ?? absent(id, seat),
       };
       final eventCells = {
         ...seats,
-        for (final seat in shown.formerSeats.values) seat.id: absent(seat, key: 'former:$id/${seat.id}'),
+        for (final seat in shown.formerSeats.values) seat.id: absent(id, seat, key: 'former:$id/${seat.id}'),
       };
       // Prefer a directly watched Host holding a copy of this room; a room seen only on a
       // remote mesh neighbour is kept read-only so RPCs are not sent to the wrong Host.
@@ -866,9 +898,28 @@ class HiveModel {
       );
       for (final seat in shown.seats.values) {
         final cellId = seats[seat.id]!;
-        if (shown.held(seat.id) case final task?) held[cellId] = (task: task, room: id);
-        if (seat.name.isNotEmpty && (homes[seat.id]?.sits(id, seat) ?? false)) named[cellId] = seat.name;
-        if (seat.mode case final mode?) seatModes[(id, cellId)] = mode;
+        final task = shown.held(seat.id);
+        final home = homes[seat.id];
+        if (home != null && !home.found.containsKey(cellId)) {
+          seatCells[cellId] = HiveCell(
+            id: cellId,
+            device: home.index,
+            agent: seat.agent,
+            name: hiveSeatName(seat),
+            busy: until != null && task?.state == RoomTaskState.doing,
+            waiting: task?.state == RoomTaskState.need,
+            task: task,
+            room: id,
+            mode: seat.mode ?? home.source.defaultModes[seat.agent],
+            model: seat.model,
+            effort: seat.effort,
+            cwd: seat.cwd,
+          );
+        } else {
+          if (task != null) held[cellId] = (task: task, room: id);
+          if (seat.name.isNotEmpty && (home?.sits(id, seat) ?? false)) named[cellId] = seat.name;
+          roomSeats[(id, cellId)] = seat;
+        }
       }
       events.addAll(_eventsOf(id, shown, eventCells));
     });
@@ -913,7 +964,8 @@ class HiveModel {
         final (:task, :room) = held[id] ?? (task: null, room: cell.session?.room);
         // An earlier moment is known by what was in hand, not by what ran.
         final now = until == null, session = now ? cell.session : null;
-        final seatMode = room == null ? null : seatModes[(room, id)];
+        final seat = room == null ? null : roomSeats[(room, id)];
+        final sessionCwd = session?.cwd;
         cells[id] = HiveCell(
           id: id,
           device: device.index,
@@ -928,16 +980,22 @@ class HiveModel {
           doing: session?.doing,
           still: session?.still,
           asks: device.source.direct ? (session?.asks ?? const []) : const [],
-          mode: session?.mode ?? seatMode ?? device.source.defaultModes[cell.agent],
+          mode: session?.mode ?? seat?.mode ?? device.source.defaultModes[cell.agent],
+          model: session?.model ?? seat?.model,
+          effort: session?.effort ?? seat?.effort,
+          cwd: (sessionCwd != null && sessionCwd.isNotEmpty) ? sessionCwd : seat?.cwd,
           syntheticBypass: session?.syntheticBypass ?? false,
         );
       });
     }
     rooms.sort((a, b) => b.last - a.last);
     events
-      ..removeWhere((event) => !cells.containsKey(event.from) && !away.containsKey(event.from))
+      ..removeWhere(
+        (event) =>
+            !cells.containsKey(event.from) && !seatCells.containsKey(event.from) && !away.containsKey(event.from),
+      )
       ..sort((a, b) => a.time - b.time);
-    return HiveModel(devices: sources, cells: cells, rooms: rooms, events: events, away: away);
+    return HiveModel(devices: sources, cells: cells, rooms: rooms, events: events, seatCells: seatCells, away: away);
   }
 
   static Iterable<HiveEvent> _eventsOf(String room, RoomView view, Map<String, String> cells) sync* {
@@ -1046,7 +1104,7 @@ class _Device {
 
   String cellOfSeat(String room, RoomSeat seat) {
     final session = source.view.sessions.where((s) => s.room == room && s.seat == seat.id).firstOrNull;
-    return session == null ? '$at/${seat.agent}' : cellOf(session.key);
+    return session == null ? '$at/room/$room/${seat.id}' : cellOf(session.key);
   }
 }
 
@@ -1194,6 +1252,80 @@ final hiveProvider = Provider.autoDispose<HiveModel>((ref) {
   return model;
 });
 
+/// Opens a Hive room on [source] with structured multi-instance [members] (or legacy [agents]).
+Future<String> openHiveRoom(
+  HiveSource source, {
+  required String text,
+  List<RoomMemberSpec>? members,
+  List<String> agents = const [],
+  String? title,
+  String? cwd,
+  Map<String, String> folders = const {},
+  Map<String, String> modes = const {},
+  bool each = false,
+  List<String> first = const [],
+}) async {
+  final watch = source.watch;
+  if (watch == null) throw const DshClosedException('room host is not connected');
+  return watch.openRoom(
+    text: text,
+    members: members,
+    agents: agents,
+    title: title,
+    cwd: cwd,
+    folders: folders,
+    modes: modes,
+    each: each,
+    first: first,
+  );
+}
+
+/// Adds one or more member seats to an existing [room] and returns the created seats.
+Future<List<RoomSeat>> addHiveSeat(HiveRoom room, List<RoomMemberSpec> members) async {
+  final watch = room.source.watch;
+  if (watch == null) throw const DshClosedException('room host is not connected');
+  return watch.addSeat(room.id, members);
+}
+
+/// Updates [seatId]'s configuration in [room] (name, model, effort, cwd, mode, agent, session, reset).
+Future<HiveSeatConfigResult> configureHiveSeat(
+  HiveRoom room,
+  String seatId, {
+  String? name,
+  bool clearName = false,
+  String? model,
+  bool clearModel = false,
+  String? effort,
+  bool clearEffort = false,
+  String? cwd,
+  bool clearCwd = false,
+  String? mode,
+  bool clearMode = false,
+  String? agent,
+  String? session,
+  bool? reset,
+}) async {
+  final watch = room.source.watch;
+  if (watch == null) throw const DshClosedException('room host is not connected');
+  return watch.configureSeat(
+    room.id,
+    seatId,
+    name: name,
+    clearName: clearName,
+    model: model,
+    clearModel: clearModel,
+    effort: effort,
+    clearEffort: clearEffort,
+    cwd: cwd,
+    clearCwd: clearCwd,
+    mode: mode,
+    clearMode: clearMode,
+    agent: agent,
+    session: session,
+    reset: reset,
+  );
+}
+
 /// Changes [seatId]'s permission mode in [room] (persisted in the room log and
 /// applied to its live session). Throws when the room's Host is unreachable.
 Future<void> setHiveSeatMode(HiveRoom room, String seatId, String mode) async {
@@ -1222,12 +1354,33 @@ Future<void> rebindHiveSeat(
   String seatId, {
   String? agent,
   String? session,
+  String? name,
+  bool clearName = false,
   String? cwd,
   String? mode,
+  String? model,
+  bool clearModel = false,
+  String? effort,
+  bool clearEffort = false,
+  bool? reset,
 }) async {
   final watch = room.source.watch;
   if (watch == null) throw const DshClosedException('room host is not connected');
-  await watch.rebindSeat(room.id, seatId, agent: agent, session: session, cwd: cwd, mode: mode);
+  await watch.rebindSeat(
+    room.id,
+    seatId,
+    agent: agent,
+    session: session,
+    name: name,
+    clearName: clearName,
+    cwd: cwd,
+    mode: mode,
+    model: model,
+    clearModel: clearModel,
+    effort: effort,
+    clearEffort: clearEffort,
+    reset: reset,
+  );
 }
 
 /// Permanently deletes [room] on its Host and stops active work in it.
@@ -1259,6 +1412,30 @@ String? hiveSeatEffectiveMode(HiveRoom room, RoomSeat seat, HiveCell? cell) {
     return cell.mode;
   }
   return seat.mode ?? cell?.mode;
+}
+
+/// Effective model id of [seat] in [room]: live session model wins over configured [seat.model].
+String? hiveSeatEffectiveModel(HiveRoom room, RoomSeat seat, HiveCell? cell) {
+  if (cell != null && cell.session != null && cell.room == room.id && cell.model != null) {
+    return cell.model;
+  }
+  return seat.model ?? cell?.model;
+}
+
+/// Effective reasoning effort of [seat] in [room]: live session effort wins over configured [seat.effort].
+String? hiveSeatEffectiveEffort(HiveRoom room, RoomSeat seat, HiveCell? cell) {
+  if (cell != null && cell.session != null && cell.room == room.id && cell.effort != null) {
+    return cell.effort;
+  }
+  return seat.effort ?? cell?.effort;
+}
+
+/// Effective working directory of [seat] in [room]: live session cwd wins over configured [seat.cwd].
+String? hiveSeatEffectiveCwd(HiveRoom room, RoomSeat seat, HiveCell? cell) {
+  if (cell != null && cell.session != null && cell.room == room.id && cell.cwd != null && cell.cwd!.isNotEmpty) {
+    return cell.cwd;
+  }
+  return seat.cwd ?? cell?.cwd;
 }
 
 /// Whether [cell] is running Host-side synthetic bypass specifically for [room].

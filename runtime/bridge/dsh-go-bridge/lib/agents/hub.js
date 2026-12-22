@@ -57,6 +57,7 @@ import { DEFAULT_MODE_OPTION, isAutoApprovablePermission, isBypassMode, SessionM
 import { SessionSettings } from './session-settings.js';
 import { FileUploads } from './file-upload.js';
 import { readInstructionFile, writeInstructionFile } from './instruction-files.js';
+import { normalizeCatalogRows } from './catalog-filter.js';
 import { newId } from '../hive/feed.js';
 import { Node } from '../hive/node.js';
 
@@ -217,6 +218,7 @@ export class AgentHub {
   #mcpKeys = new Map(); // hub key -> the MCP key its reopened sessions keep
   #channels;
   #channelOps = Promise.resolve(); // one channel change at a time: each reads, then writes, several stores
+  #prefsOps = new Map(); // backendId -> tail promise serializing non-ephemeral backend prefs preservation
   #disposed = false;
   #peers; // how its sessions talk to each other, when the host lets them
   #peerServer;
@@ -1181,17 +1183,11 @@ export class AgentHub {
         await this.#channelOp(channels =>
           channels.syncGatewayForBackend(backendId, target => this.#ensureGateway(target)));
       }
-      const query = backend.catalog.list(cwd ? { cwd } : { allProjects: true });
+      const query = backend.catalog.list(cwd ? { cwd } : { allProjects: true })
+        .then(raw => normalizeCatalogRows(raw, { backendId, cwd }));
       const querying = query.catch(() => {}).finally(() => this.#querying.delete(querying));
       this.#querying.add(querying);
-      const rows = (await query).map(row => ({
-        id: row.id,
-        title: row.title?.text ?? '',
-        cwd: row.cwd,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        model: row.model,
-      }));
+      const rows = await query;
       if (current() && sequence > entry.committed) {
         entry.rows = rows;
         entry.committed = sequence;
@@ -1249,11 +1245,11 @@ export class AgentHub {
     }
   }
 
-  async #start({ backendId, target, locale, mode, waitForSlot = false, requesterKey }) {
+  async #start({ backendId, target, locale, mode, waitForSlot = false, requesterKey, persistPrefs = true }) {
     // Removing a registration only prevents future processes, not reattachment.
     const requestedKey = target.kind === 'resume' ? `${backendId}/${target.sessionId}` : undefined;
     if (this.#live.has(requestedKey)) {
-      if (mode) await this.#applyStartMode(requestedKey, mode, true);
+      if (mode) await this.#applyStartMode(requestedKey, mode, true, { persistPrefs });
       return requestedKey;
     }
     await this.settings();
@@ -1328,15 +1324,21 @@ export class AgentHub {
       endLeases();
       throw new AgentError('disposed', 'agent hub is closed');
     }
+    const ephemeralPrefs = persistPrefs === false && backendId === 'codex'
+      ? this.#sessionOnlyCodexPrefs(backendId)
+      : undefined;
     let session;
-    try { session = await backend.open(target, this.#host(backendId, cwd, locale, servers, { envSnapshot })); }
+    try {
+      const host = this.#host(backendId, cwd, locale, servers, { envSnapshot });
+      session = ephemeralPrefs ? await backend.open(target, host, { prefs: ephemeralPrefs }) : await backend.open(target, host);
+    }
     catch (error) { endLeases(); throw error; }
     const key = `${backendId}/${session.ref.sessionId}`;
     if (this.#live.has(key)) {
       endLeases();
       // The backend resolved the target to a session that is already live.
       await this.#disposeSession(key, session);
-      if (mode) await this.#applyStartMode(key, mode, true);
+      if (mode) await this.#applyStartMode(key, mode, true, { persistPrefs });
       return key;
     }
     lent?.bind(key);
@@ -1344,11 +1346,11 @@ export class AgentHub {
     const startedAt = Date.now();
     const live = {
       // Reserve one feed slot for the single compacted host.state entry so logOf(live) still retains MAX_LOG events.
-      key, backendId, label: backend.descriptor?.label ?? backendId, session, viaGateway, feed: this.node.feed(`s/${key}`, { maxEntries: MAX_LOG + 1 }), awaited: 0, claiming: Boolean(waitForSlot), settled: new Map(), lent, leases, endLeases, images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
+      key, backendId, label: backend.descriptor?.label ?? backendId, session, viaGateway, ephemeralPrefs: Boolean(ephemeralPrefs), feed: this.node.feed(`s/${key}`, { maxEntries: MAX_LOG + 1 }), awaited: 0, claiming: Boolean(waitForSlot), settled: new Map(), lent, leases, endLeases, images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
       staged: new StagedImages(), inputImages: new Map(), cost: new SessionCost(), asks: new Asks(() => this.#peers?.asking()),
       instructionFiles: new Map(),
       queue: [], // ACP only: inputs waiting for the turn to end, oldest first ({input, staged, sent})
-      model: null, title: null,
+      model: null, effort: undefined, title: null,
       desiredMode: undefined, autoApprove: false, syntheticBypass: false, autoApprovedIds: new Set(), pendingPermissions: new Map(), modeEvents: 0,
       instanceId: randomUUID(), turnToken: 0, activeTurn: null, openTurns: new Map(), cancellation: undefined,
       tellsContext: false, contextReads: 0,
@@ -1389,14 +1391,16 @@ export class AgentHub {
     this.#readContext(live);
     const savedMode = mode === undefined && target.kind === 'resume' ? await this.#sessionModes.get(key) : undefined;
     const targetMode = mode ?? savedMode;
-    if (targetMode) await this.#applyStartMode(key, targetMode, mode !== undefined);
+    if (targetMode) await this.#applyStartMode(key, targetMode, mode !== undefined, { persistPrefs });
     if (this.#idleMs === 0) this.#reap();
     return key;
   }
 
-  async #applyStartMode(key, mode, explicit) {
-    try { await this.setMode(key, mode); }
-    catch (error) {
+  async #applyStartMode(key, mode, explicit, { persistPrefs = true } = {}) {
+    try {
+      const apply = () => this.setMode(key, mode);
+      await (persistPrefs ? apply() : this.#preservingPrefs(key, apply));
+    } catch (error) {
       this.#logger?.warn?.(`agents: ${key} did not take ${explicit ? 'initial' : 'saved'} mode ${mode} (${cleanAgentDiagnostic(error?.message ?? error)})`);
     }
   }
@@ -1714,7 +1718,22 @@ export class AgentHub {
   }
 
   async setModel(key, model) {
-    return this.#capability(key, 'models', 'cannot switch models').set({ model });
+    if (!this.#live.has(key) && key.startsWith('dsh/') && this.#peers?.describe(key)) {
+      const result = await this.#peers.setModel(key, model);
+      if (result !== undefined) return result;
+      throw new AgentError('unsupported', 'cannot switch models');
+    }
+    const live = this.#require(key);
+    const prevModel = live.model;
+    const result = await this.#capability(key, 'models', 'cannot switch models').set({ model });
+    if (this.#live.get(key) === live) {
+      if (live.model === prevModel) {
+        const current = live.session.capabilities.models?.current?.()?.model;
+        live.model = current && current !== prevModel ? current : model;
+      }
+      this.#peers?.asking();
+    }
+    return result;
   }
 
   async setMode(key, mode) {
@@ -1787,7 +1806,19 @@ export class AgentHub {
   }
 
   async setEffort(key, effort) {
-    return this.#capability(key, 'effort', 'has no effort levels').set(effort);
+    if (!this.#live.has(key) && key.startsWith('dsh/') && this.#peers?.describe(key)) {
+      const result = await this.#peers.setEffort(key, effort);
+      if (result !== undefined) return result;
+      throw new AgentError('unsupported', 'has no effort levels');
+    }
+    const live = this.#require(key);
+    const prevEffort = live.effort;
+    const result = await this.#capability(key, 'effort', 'has no effort levels').set(effort);
+    if (this.#live.get(key) === live) {
+      if (live.effort === prevEffort) live.effort = effort ?? null;
+      this.#peers?.asking();
+    }
+    return result;
   }
 
   async compact(key) {
@@ -1951,7 +1982,7 @@ export class AgentHub {
           new Promise(resolve => { probeTimer = setTimeout(resolve, 5_000); probeTimer.unref?.(); }),
         ]).finally(() => clearTimeout(probeTimer))
       : undefined;
-    await Promise.all([this.#opening, this.#channelOps, this.#settings.pending, this.#cliPaths.pending, this.#sessionModes.pending, this.#peerDefaults?.pending, probeGrace, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
+    await Promise.all([this.#opening, this.#channelOps, ...this.#prefsOps.values(), this.#settings.pending, this.#cliPaths.pending, this.#sessionModes.pending, this.#peerDefaults?.pending, probeGrace, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
     await Promise.all(this.#closing);
     await this.#gateway?.close().catch(() => {});
     await this.#peerServer?.close();
@@ -2258,12 +2289,16 @@ export class AgentHub {
       return rows.filter(row => row.installed && row.auth !== 'missing').map(({ id, label }) => ({ id, label }));
     };
     const resting = ({ session, activeTurn, queue, cancellation }) => session.status === 'idle' && !activeTurn && queue.length === 0 && !cancellation;
-    const describe = ({ key, backendId, label, title, session, asks, desiredMode, syntheticBypass }) => {
+    const describe = ({ key, backendId, label, title, model, effort, session, asks, desiredMode, syntheticBypass }) => {
       const asked = asks.list();
       const mode = desiredMode ?? session.capabilities.modes?.current?.();
+      const currentModel = model ?? session.capabilities.models?.current?.()?.model;
+      const currentEffort = effort !== undefined ? effort : session.capabilities.effort?.current?.();
       return {
         key, agent: backendId, label, title, cwd: session.cwd, busy: session.status !== 'idle',
         ...(mode ? { mode } : {}),
+        ...(currentModel ? { model: currentModel } : {}),
+        ...(currentEffort ? { effort: currentEffort } : {}),
         ...(syntheticBypass ? { syntheticBypass: true } : {}),
         ...(session.status === 'requires-action' || asked.length > 0 ? { waiting: true } : {}),
         ...(asked.length > 0 ? { asks: asked } : {}),
@@ -2278,18 +2313,31 @@ export class AgentHub {
     return {
       owns: key => !key.startsWith('dsh/'),
       agents,
-      open: async (backendId, cwd, sessionId, { mode, requesterKey } = {}) => {
+      open: async (backendId, cwd, sessionId, { mode, model, effort, requesterKey } = {}) => {
         const key = await this.start({
           backendId,
           target: { kind: sessionId ? 'resume' : 'create', cwd: cwd ?? process.cwd(), ...(sessionId ? { sessionId } : {}) },
           ...(mode ? { mode } : {}),
           waitForSlot: true,
           requesterKey,
+          persistPrefs: false,
         });
         try {
           if (!sessionId) {
             const defaults = await this.#peerDefaults.of(backendId);
-            await this.#setUp(key, mode ? { model: defaults.model, effort: defaults.effort } : defaults);
+            const targetModel = model ?? defaults.model;
+            const targetEffort = effort ?? defaults.effort;
+            await this.#setUp(key, {
+              ...(targetModel ? { model: targetModel } : {}),
+              ...(!mode && defaults.mode ? { mode: defaults.mode } : {}),
+              ...(targetEffort ? { effort: targetEffort } : {}),
+            });
+          } else if (model || effort) {
+            const current = live(key) ? describe(live(key)) : undefined;
+            await this.#setUp(key, {
+              ...(model && current?.model !== model ? { model } : {}),
+              ...(effort && current?.effort !== effort ? { effort } : {}),
+            });
           }
           return key;
         } finally {
@@ -2304,7 +2352,7 @@ export class AgentHub {
         if (!(await agents()).some(({ id }) => id === backendId)) return undefined;
         const targetCwd = folder ?? this.#closedLogs.get(key)?.cwd ?? fallbackCwd ?? process.cwd();
         try {
-          const resumed = await this.start({ backendId, target: { kind: 'resume', sessionId, cwd: targetCwd }, waitForSlot: true, requesterKey });
+          const resumed = await this.start({ backendId, target: { kind: 'resume', sessionId, cwd: targetCwd }, waitForSlot: true, requesterKey, persistPrefs: false });
           setImmediate(() => unclaim(resumed));
           return resumed;
         } catch (error) {
@@ -2314,7 +2362,9 @@ export class AgentHub {
       },
       unclaim,
       waitingChanged: () => this.#notifySlot(),
-      setMode: (key, mode) => this.setMode(key, mode),
+      setMode: (key, mode) => this.#preservingPrefs(key, () => this.setMode(key, mode)),
+      setModel: (key, model) => this.#preservingPrefs(key, () => this.setModel(key, model)),
+      setEffort: (key, effort) => this.#preservingPrefs(key, () => this.setEffort(key, effort)),
       deliver: (key, clientMessageId, text, pictures = []) => {
         const images = this.#seen(live(key), pictures);
         return this.submit(key, { text, clientMessageId, ...(images.length > 0 ? { images } : {}) }, 'followup');
@@ -2345,9 +2395,69 @@ export class AgentHub {
     return images;
   }
 
+  /**
+   * Session-isolated Codex prefs store for Hive/peer seats: reads the host's real defaults,
+   * but drops per-session model/effort/mode/plan/lastSession writes so one seat's override
+   * never mutates the host's shared Codex defaults.
+   */
+  #sessionOnlyCodexPrefs(backendId) {
+    if (typeof this.#vendor?.fileCodexPrefs !== 'function') return undefined;
+    const shared = this.#vendor.fileCodexPrefs(this.#dataDir(backendId), this.#debug);
+    return {
+      read: () => shared.read(),
+      write: patch => {
+        if (!patch || typeof patch !== 'object') return;
+        const { model: _model, effort: _effort, mode: _mode, plan: _plan, lastSession: _lastSession, ...rest } = patch;
+        if (Object.keys(rest).length > 0) shared.write(rest);
+      },
+      touch: id => shared.touch(id),
+      forget: id => shared.forget(id),
+    };
+  }
+
+  /**
+   * Guard Hive/peer setting changes on sessions backed by shared prefs files (e.g. Claude seats
+   * or pre-existing Codex chat sessions bound to a seat) so per-seat overrides do not persist
+   * into the host's shared backend prefs.json.
+   */
+  async #preservingPrefs(key, fn) {
+    const live = this.#live.get(key);
+    if (!live || live.ephemeralPrefs) return fn();
+    const factory = live.backendId === 'codex'
+      ? this.#vendor?.fileCodexPrefs
+      : live.backendId === 'claude'
+      ? this.#vendor?.fileClaudePrefs
+      : undefined;
+    if (typeof factory !== 'function') return fn();
+    const backendId = live.backendId;
+    const prev = this.#prefsOps.get(backendId) ?? Promise.resolve();
+    const op = prev.catch(() => {}).then(async () => {
+      const store = factory(this.#dataDir(backendId), this.#debug);
+      const before = store.read();
+      try {
+        return await fn();
+      } finally {
+        const after = store.read();
+        const restore = {};
+        for (const field of ['model', 'effort', 'mode', 'plan', 'permissionMode']) {
+          if (after[field] !== before[field]) restore[field] = before[field] ?? null;
+        }
+        if (Object.keys(restore).length > 0) store.write(restore);
+      }
+    });
+    const tail = op.catch(() => {});
+    this.#prefsOps.set(backendId, tail);
+    tail.finally(() => { if (this.#prefsOps.get(backendId) === tail) this.#prefsOps.delete(backendId); });
+    return op;
+  }
+
   /** A session another agent opened starts as the person's own new ones do; what it cannot take is left. */
   async #setUp(key, { model, mode, effort } = {}) {
-    for (const [what, value, set] of [['model', model, () => this.setModel(key, model)], ['mode', mode, () => this.setMode(key, mode)], ['effort', effort, () => this.setEffort(key, effort)]]) {
+    for (const [what, value, set] of [
+      ['model', model, () => this.#preservingPrefs(key, () => this.setModel(key, model))],
+      ['mode', mode, () => this.#preservingPrefs(key, () => this.setMode(key, mode))],
+      ['effort', effort, () => this.#preservingPrefs(key, () => this.setEffort(key, effort))],
+    ]) {
       if (value) await Promise.resolve().then(set).catch(error => this.#logger?.warn?.(`agents: ${key} did not take its usual ${what} (${cleanAgentDiagnostic(error.message)})`));
     }
   }
@@ -2386,7 +2496,18 @@ export class AgentHub {
 
   #updateMetadata(live, batch) {
     for (const event of batch) {
-      if ((event.type === 'session.ready' || event.type === 'model.changed') && event.model !== undefined) live.model = event.model;
+      if ((event.type === 'session.ready' || event.type === 'model.changed') && event.model !== undefined) {
+        const changed = live.model !== event.model;
+        live.model = event.model;
+        if (changed) this.#peers?.asking();
+      }
+      if (event.type === 'effort.changed') {
+        const nextEffort = event.effort !== undefined ? event.effort : event.level;
+        if (nextEffort !== undefined && live.effort !== nextEffort) {
+          live.effort = nextEffort;
+          this.#peers?.asking();
+        }
+      }
       if ((event.type === 'session.ready' || event.type === 'session.title') && event.title !== undefined) live.title = event.title;
     }
   }

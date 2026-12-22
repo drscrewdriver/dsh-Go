@@ -95,6 +95,7 @@ abstract interface class CompanionAgentModelTransport implements CompanionMemory
     required List<CompanionAgentTool> tools,
     required bool Function() isCurrent,
     required void Function(String) onText,
+    void Function(String)? onThinking,
     required void Function() onDispatchUncertain,
     required void Function() onSent,
     required void Function(Map<String, Object?>) onUsage,
@@ -135,6 +136,7 @@ class CompanionLightMemoryTransport implements CompanionAgentModelTransport {
     required List<CompanionAgentTool> tools,
     required bool Function() isCurrent,
     required void Function(String) onText,
+    void Function(String)? onThinking,
     required void Function() onDispatchUncertain,
     required void Function() onSent,
     required void Function(Map<String, Object?>) onUsage,
@@ -148,6 +150,7 @@ class CompanionLightMemoryTransport implements CompanionAgentModelTransport {
     tools: tools,
     isCurrent: isCurrent,
     onText: onText,
+    onThinking: onThinking,
     onSent: () {
       // Light invokes this before client.send; keep its dispatch gate here.
       if (!isCurrent()) throw const DshClosedException('Companion turn changed');

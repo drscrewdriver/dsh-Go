@@ -5,6 +5,8 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'hive_compose.dart';
+
 /// A way along the gaps, as points with how far each is from the start.
 class HivePath {
   HivePath._(this.points, this.links) : _at = [0] {
@@ -58,8 +60,14 @@ class HivePath {
   }
 }
 
-/// A cell nobody is in; [fade] is how much of it shows this far from anybody.
-typedef HiveGhost = ({Offset at, double fade, double edge});
+/// A cell nobody is in: how much of it shows this far from anybody ([fade]), how near the edge
+/// of the map it is ([edge]: 0 there, 1 well inside), and how much it belongs to the hive
+/// itself, for lying beside a cell or along a way between devices ([wax]).
+typedef HiveGhost = ({Offset at, double fade, double edge, double wax});
+
+/// Where a device's name stands: round [at] (0), from there on (1) or up to there (-1), and
+/// how wide it may be.
+typedef HiveName = ({Offset at, int lean, double room});
 
 /// One corner of the honeycomb.
 class _Corner {
@@ -69,19 +77,26 @@ class _Corner {
   final devices = <int>{};
 }
 
-class HiveLayout {
-  HiveLayout._(this.size, this.radius, [this._spread = 1]);
+/// From one cell to the next, in units of a cell's radius.
+const hiveRingWidth = hiveRoot3;
 
-  final double _spread;
+class HiveLayout {
+  HiveLayout._(this.size, this.radius, this._origin);
 
   final Size size;
 
   /// From a cell's middle to its corners.
   final double radius;
+
+  /// Where the lattice begins: set so that the whole figure is in the middle.
+  final Offset _origin;
   final cells = <String, Offset>{};
 
   /// Where each device's name goes.
-  final names = <Offset>[];
+  final names = <HiveName>[];
+
+  /// The middle of the lowest row of each, on the line its name stands on.
+  final _feet = <Offset>[];
   final links = <HivePath>[];
   final ghosts = <HiveGhost>[];
 
@@ -91,74 +106,71 @@ class HiveLayout {
   final _linkOf = <(int, int), int>{};
   final _routes = <(String, String), HivePath>{};
 
-  static final _sqrt3 = sqrt(3);
+  /// How far beyond the map the honeycomb goes on, for the pages it lies on.
+  static const bleed = 46.0;
 
-  /// Where devices go, by how many there are, as parts of the map.
-  static const _places = [
-    [Offset(0.5, 0.44)],
-    [Offset(0.3, 0.74), Offset(0.64, 0.26)],
-    [Offset(0.24, 0.76), Offset(0.34, 0.3), Offset(0.78, 0.5)],
-    [Offset(0.22, 0.8), Offset(0.32, 0.38), Offset(0.8, 0.56), Offset(0.72, 0.1)],
-    [Offset(0.2, 0.82), Offset(0.3, 0.42), Offset(0.8, 0.66), Offset(0.78, 0.22), Offset(0.36, 0.06)],
-    [
-      Offset(0.18, 0.84),
-      Offset(0.26, 0.46),
-      Offset(0.62, 0.86),
-      Offset(0.8, 0.5),
-      Offset(0.72, 0.1),
-      Offset(0.26, 0.08),
-    ],
-  ];
+  /// What a name takes under the lowest cells.
+  static const nameRoom = 30.0;
 
-  /// A device's cells round its first one, as steps along the honeycomb.
-  static const _comb = [(0, 0), (1, 0), (0, 1), (1, 1), (-1, 1), (2, 0), (1, -1), (0, -1), (2, -1), (-1, 0)];
-  static const most = 10;
+  /// The middle of all cells, and how far the farthest is from it: the hive opens from there.
+  late final Offset heart = cells.isEmpty
+      ? size.center(Offset.zero)
+      : cells.values.reduce((a, b) => a + b) / cells.length.toDouble();
+  late final double reach = cells.values.fold(0, (far, at) => max(far, (at - heart).distance));
 
-  /// [devices]: the cells of each, in order. [joined]: which devices are linked.
-  ///
-  /// [largest]: the biggest a cell gets; [spread]: how much of the map the devices are
-  /// placed over, round its middle (a wide window keeps them together); [across]: how many
-  /// cells' radii the map is wide, fewer for a hive of few cells so they are drawn larger.
-  factory HiveLayout.of(
-    Size size,
-    List<List<String>> devices,
-    List<(int, int)> joined, {
-    double largest = 31,
-    double spread = 1,
-    double across = 15.2,
-  }) {
-    // A crowded hive has smaller cells.
-    final most = min(size.width / across, largest > 31 ? size.height / 10 : double.infinity).clamp(22.0, largest);
-    late HiveLayout layout;
-    for (var part = 1.0; part > 0.5; part -= 0.08) {
-      layout = HiveLayout._(size, most * part, spread).._grid();
-      if (layout._place(devices)) break;
-    }
-    layout
-      .._haunt()
-      .._join(joined);
-    return layout;
+  /// [devices]: the cells of each, in order. [joined]: which devices are linked. [largest]: the
+  /// biggest a cell gets.
+  factory HiveLayout.of(Size size, List<List<String>> devices, List<(int, int)> joined, {double largest = 46}) {
+    const side = 14.0, top = 6.0;
+    final room = Size(max(40, size.width - side * 2), max(40, size.height - top * 2));
+    final figure = composeHive([for (final ids in devices) ids.length], room, largest: largest);
+    final cells = figure.devices.expand((each) => each).map(hiveStepAt).toList();
+    final box = cells
+        .map((at) => Rect.fromCenter(center: at, width: hiveRoot3, height: 2))
+        .reduce((a, b) => a.expandToInclude(b));
+    final radius = [
+      largest,
+      room.width / max(box.width, figure.bounds.width),
+      // The lowest name is as high however small the cells are.
+      (room.height - nameRoom) / box.height,
+    ].reduce(min);
+    final origin = Offset(
+      size.width / 2 - box.center.dx * radius,
+      (size.height - nameRoom) / 2 - box.center.dy * radius + 1,
+    );
+    return HiveLayout._(size, radius, origin)
+      .._grid()
+      .._place(devices, figure)
+      .._join(joined)
+      .._name()
+      .._haunt();
   }
 
-  Offset _cell(int q, int r) => Offset(_sqrt3 * radius * (q + r / 2), 1.5 * radius * r);
+  Offset _at(HiveStep step) => _origin + hiveStepAt(step) * radius;
 
-  Offset _corner(Offset cell, int k) => cell + Offset.fromDirection(pi / 180 * (60 * k - 90), radius);
+  /// The corners of the honeycomb lie on a lattice of their own, half a cell wide and half a
+  /// radius high: a corner's place on it is its name, whichever cell it is asked of.
+  int _key(HiveStep cell, int k) {
+    const across = [0, 1, 1, 0, -1, -1], down = [-2, -1, 1, 2, 1, -1];
+    final x = 2 * cell.$1 + cell.$2 + across[k], y = 3 * cell.$2 + down[k];
+    return (x + 5000) * 100000 + y + 5000;
+  }
 
-  /// Two names for the same corner never differ by more than a rounding.
-  int _key(Offset at) => (at.dx + 0.013).round() * 100000 + (at.dy + 0.013).round();
+  Offset _corner(HiveStep cell, int k) => _at(cell) + Offset.fromDirection(pi / 180 * (60 * k - 90), radius);
 
   final _grounds = <Offset>[];
 
   void _grid() {
-    final rows = (size.height / (1.5 * radius)).ceil() + 1;
-    for (var r = -1; r <= rows; r++) {
-      final shift = (r / 2).floor(), across = (size.width / (_sqrt3 * radius)).ceil() + 1;
-      for (var c = -1; c <= across; c++) {
-        final at = _cell(c - shift, r);
-        _grounds.add(at);
-        final keys = [for (var k = 0; k < 6; k++) _key(_corner(at, k))];
+    final from = ((-bleed - _origin.dy) / (1.5 * radius)).floor(),
+        to = ((size.height + bleed - _origin.dy) / (1.5 * radius)).ceil();
+    for (var r = from; r <= to; r++) {
+      final left = ((-radius - _origin.dx) / (hiveRoot3 * radius) - r / 2).floor(),
+          right = ((size.width + radius - _origin.dx) / (hiveRoot3 * radius) - r / 2).ceil();
+      for (var q = left; q <= right; q++) {
+        final cell = (q, r), keys = [for (var k = 0; k < 6; k++) _key(cell, k)];
+        _grounds.add(_at(cell));
         for (var k = 0; k < 6; k++) {
-          (_corners[keys[k]] ??= _Corner(_corner(at, k))).next
+          (_corners[keys[k]] ??= _Corner(_corner(cell, k))).next
             ..add(keys[(k + 1) % 6])
             ..add(keys[(k + 5) % 6]);
         }
@@ -166,62 +178,86 @@ class HiveLayout {
     }
   }
 
-  /// False when somebody had to be put where there was no room.
-  bool _place(List<List<String>> devices) {
-    final places = _places[min(devices.length, _places.length) - 1];
-    final taken = <Offset>[];
-    var fits = true;
-    for (final (index, ids) in devices.indexed) {
-      final steps = _comb.take(min(ids.length, most)).map((step) => _cell(step.$1, step.$2)).toList();
-      final middle = steps.reduce((a, b) => a + b) / steps.length.toDouble();
-      final place = places[index % places.length];
-      final aim =
-          Offset((0.5 + (place.dx - 0.5) * _spread) * size.width, (0.5 + (place.dy - 0.5) * _spread) * size.height) -
-          middle;
-      bool inside(Offset at) =>
-          at.dx > radius + 4 &&
-          at.dx < size.width - radius - 4 &&
-          at.dy > radius + 2 &&
-          at.dy < size.height - radius - 30;
-      bool free(Offset at) => taken.every((other) {
-        final apart = at - other;
-        // Room for a name under whatever is above.
-        return apart.distance > radius * 2.6 && (apart.dy.abs() > radius * 2.5 || apart.dx.abs() > radius * 3);
-      });
-      final order = [..._grounds]..sort((a, b) => (a - aim).distanceSquared.compareTo((b - aim).distanceSquared));
-      Offset? pick(bool Function(Offset) suits) =>
-          order.where((at) => steps.every((step) => suits(at + step))).firstOrNull;
-      final fit = pick((each) => inside(each) && free(each)), at = fit ?? pick(inside) ?? order.first;
-      if (fit == null) fits = false;
-      final own = [for (final step in steps) at + step];
-      for (final (n, id) in ids.take(most).indexed) {
+  void _place(List<List<String>> devices, HiveFigure figure) {
+    for (final (index, steps) in figure.devices.indexed) {
+      final own = [for (final step in steps) _at(step)];
+      for (final (n, id) in devices[index].take(hiveMostCells).indexed) {
         cells[id] = own[n];
         _deviceOf[id] = index;
-        _cornersOf[id] = [for (var k = 0; k < 6; k++) _key(_corner(own[n], k))];
+        _cornersOf[id] = [for (var k = 0; k < 6; k++) _key(steps[n], k)];
         for (final key in _cornersOf[id]!) {
           _corners[key]?.devices.add(index);
         }
       }
-      taken.addAll(own);
       final low = own.map((each) => each.dy).reduce(max), bottom = own.where((each) => each.dy > low - 1);
-      names.add(Offset(bottom.map((each) => each.dx).reduce((a, b) => a + b) / bottom.length, low + radius + 14));
+      _feet.add(Offset(bottom.map((each) => each.dx).reduce((a, b) => a + b) / bottom.length, low + radius + 14));
     }
-    return fits;
   }
 
   void _haunt() {
+    final ways = [for (final link in links) ...link.points];
     for (final at in _grounds) {
       final near = cells.values.map((cell) => (cell - at).distance).fold(double.infinity, min);
       if (near < 1) continue;
-      final edge = ((at.dy + 6) / 60).clamp(0.0, 1.0) * ((size.height + 4 - at.dy) / 60).clamp(0.0, 1.0);
-      ghosts.add((at: at, fade: max(0.0, 1 - near / (radius * 6)) * edge, edge: edge));
+      final way = ways.map((point) => (point - at).distance).fold(double.infinity, min);
+      final edge = ((at.dy + bleed) / 80).clamp(0.0, 1.0) * ((size.height + bleed - at.dy) / 80).clamp(0.0, 1.0);
+      ghosts.add((
+        at: at,
+        fade: pow(max(0.0, 1 - near / (radius * 7.5)), 1.4) * edge,
+        edge: edge,
+        wax: max(near < radius * 1.9 ? 0.55 : 0.0, way < radius * 1.02 ? 1.0 : 0.0) * edge,
+      ));
     }
   }
 
-  bool _named(Offset a, Offset b) => [0.0, 0.25, 0.5, 0.75, 1.0].any((t) {
+  bool _footed(Offset a, Offset b) => [0.0, 0.5, 1.0].any((t) {
     final at = Offset.lerp(a, b, t)!;
-    return names.any((name) => (at.dx - name.dx).abs() < 42 && (at.dy - name.dy).abs() < 9);
+    return _feet.any((foot) => (at.dx - foot.dx).abs() < radius / 2 && (at.dy - foot.dy).abs() < 9);
   });
+
+  /// Names stand under the middle of their cells, or beside what comes down there: a way to
+  /// another device, its cells, its name.
+  void _name() {
+    // Most names, with the picture before them, are no wider than this.
+    const need = 80.0, high = 10.0, inset = 12.0;
+    for (final (index, foot) in _feet.indexed) {
+      final taken = <(double, double)>[(double.negativeInfinity, 6), (size.width - 6, double.infinity)];
+      for (final cell in cells.values) {
+        if ((cell.dy - foot.dy).abs() < radius + 6) taken.add((cell.dx - radius * 0.9 - 4, cell.dx + radius * 0.9 + 4));
+      }
+      for (final link in links) {
+        for (var at = 0.0; at <= link.length; at += 3) {
+          final spot = link.at(at);
+          if ((spot.dy - foot.dy).abs() < high) taken.add((spot.dx - 8, spot.dx + 8));
+        }
+      }
+      for (final (other, where) in _feet.indexed) {
+        if (other == index || (where.dy - foot.dy).abs() > high * 2) continue;
+        final middle = other < index ? names[other].at.dx + names[other].lean * (inset + need / 2) : where.dx;
+        taken.add((middle - need / 2, middle + need / 2));
+      }
+      taken.sort((a, b) => a.$1.compareTo(b.$1));
+      HiveName? name;
+      var least = double.infinity, left = 6.0;
+      for (final (from, to) in taken) {
+        final wide = from - left;
+        if (wide > 36) {
+          final half = min(need, wide) / 2, middle = foot.dx.clamp(left + half, from - half);
+          final lost = (middle - foot.dx).abs() + (need / 2 - half) * 4;
+          if (lost < least) {
+            least = lost;
+            name = middle == foot.dx
+                ? (at: foot, lean: 0, room: min(220, 2 * min(foot.dx - left, from - foot.dx) + inset * 2))
+                : middle > foot.dx
+                ? (at: Offset(left - inset, foot.dy), lean: 1, room: min(220, wide + inset * 2))
+                : (at: Offset(from + inset, foot.dy), lean: -1, room: min(220, wide + inset * 2));
+          }
+        }
+        left = max(left, to);
+      }
+      names.add(name ?? (at: foot, lean: 0, room: need + inset * 2));
+    }
+  }
 
   void _join(List<(int, int)> joined) {
     Offset middle(int device) {
@@ -243,10 +279,10 @@ class HiveLayout {
         final off = (line.dx * at.dy - line.dy * at.dx).abs() / max(1, line.distance);
         return 1 +
             off * 0.03 +
-            (_named(_corners[v]!.at, corner.at) ? 30 : 0) +
+            (_footed(_corners[v]!.at, corner.at) ? 2 : 0) +
             (_linkOf.containsKey(_edge(v, w)) ? 3 : 0) +
             (corner.devices.any((device) => device != a && device != b) ? 5 : 0) +
-            (corner.at.dx < 6 || corner.at.dx > size.width - 6 || corner.at.dy < 2 || corner.at.dy > size.height - 2
+            (corner.at.dx < 6 || corner.at.dx > size.width - 6 || corner.at.dy < -6 || corner.at.dy > size.height - 2
                 ? 20
                 : 0);
       });
@@ -271,7 +307,8 @@ class HiveLayout {
           ? 0.25
           : _corners[v]!.devices.isNotEmpty && _corners[w]!.devices.isNotEmpty
           ? 1
-          : 7,
+          // Across the open only when nothing leads there: what two computers say goes by the phone.
+          : 40,
     );
     return HivePath._through(
       [for (final key in way) _corners[key]!.at],

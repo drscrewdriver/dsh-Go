@@ -1286,6 +1286,7 @@ void main() {
     final background = CompanionLightMemoryTransport(mind: const CompanionMind.deepseek());
     late final CompanionAgent agent;
     var modelCalls = 0;
+    final bodies = <String>[];
     final container = ProviderContainer(
       overrides: [
         activeHostProvider.overrideWith(_Host.new),
@@ -1300,7 +1301,8 @@ void main() {
             memoryTransport: () => background,
             host: () => null,
             mind: () => const CompanionMind.deepseek(apiKey: 'controlled-float-key'),
-            client: () => MockClient((_) async {
+            client: () => MockClient((request) async {
+              bodies.add(request.body);
               if (++modelCalls == 1) return _reply(text: '$mark$answer');
               // Anything else she notifies while looking at the screen.
               agent.notifyListeners();
@@ -1364,18 +1366,46 @@ void main() {
       // Opening her floating chat again: the screen line is part of the conversation.
       final callsBeforeOpening = modelCalls;
       final requestIdsBeforeOpening = memory.store.requests().map((row) => row['id']).toSet();
-      final opened = Completer<Object?>();
-      await messenger.handlePlatformMessage(
-        overlayChannel.name,
-        overlayChannel.codec.encodeMethodCall(const MethodCall('companionAskTarget')),
-        (data) => opened.complete(data == null ? null : overlayChannel.codec.decodeEnvelope(data)),
-      );
-      final target = await opened.future.timeout(const Duration(seconds: 5));
+      Future<Object?> fromOverlay(MethodCall call) async {
+        final answered = Completer<Object?>();
+        await messenger.handlePlatformMessage(
+          overlayChannel.name,
+          overlayChannel.codec.encodeMethodCall(call),
+          (data) => answered.complete(data == null ? null : overlayChannel.codec.decodeEnvelope(data)),
+        );
+        return answered.future.timeout(const Duration(seconds: 5));
+      }
+
+      final target = await fromOverlay(const MethodCall('companionAskTarget'));
       final recent = [for (final row in (target! as Map)['recent']! as List) ((row as Map)['role'], row['text'])];
       expect(recent, [('user', '你在吗'), ('assistant', answer), ('assistant', _line)]);
       expect(recent[1].$2, firstShown.text);
       expect(modelCalls, callsBeforeOpening);
       expect(memory.store.requests().map((row) => row['id']).toSet(), requestIdsBeforeOpening);
+
+      // She says a word about the screen; the person taps it and answers. What they answered, and
+      // what she saw then, are both in front of her.
+      const quip = '这盏灯塔画得真细。', saw = '灯塔和船锚', back = '哪里细了';
+      expect(
+        await agent.presentScreenQuip(
+          text: quip, emotion: 'calm', observedAtMs: _at, app: '画板', saw: saw,
+          source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
+        ),
+        isTrue,
+      );
+      final tapped = (await fromOverlay(const MethodCall('companionAskTarget')))! as Map;
+      final shown = (tapped['recent']! as List).last as Map;
+      expect(shown['text'], quip);
+      expect(shown['note'], matches(RegExp(r'^画板 · (\d+/\d+ )?\d\d:\d\d$')));
+      expect((tapped['recent']! as List).first, isNot(contains('note')));
+      final asked = bodies.length;
+      expect(await fromOverlay(const MethodCall('companionAsk', {'text': back})), {'sent': true});
+      for (var i = 0; i < 200 && (bodies.length == asked || agent.running); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      final messages = jsonEncode((jsonDecode(bodies[asked]) as Map)['messages']);
+      expect(messages, contains(saw));
+      expect(messages.indexOf(quip), inInclusiveRange(0, messages.lastIndexOf(back)));
     } finally {
       agent.removeListener(onFinished);
       owner.close();

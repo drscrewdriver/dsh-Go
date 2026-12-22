@@ -154,9 +154,27 @@ List<MediaServiceConfig> withoutMediaService(List<MediaServiceConfig> services, 
 MediaServiceConfig? mediaServiceById(Iterable<MediaServiceConfig> services, String id) =>
     services.where((row) => row.id == id).firstOrNull;
 
-/// The provider template [service] came from: same profile and kind, else
-/// same profile (a catalogue may serve two kinds on one protocol).
+/// The provider template [service] came from: exact profile + provider + origin,
+/// then profile + provider (preferring model overlap), then profile + model
+/// overlap, and finally profile alone.
 MediaPreset? mediaPresetForService(Iterable<MediaPreset> presets, MediaServiceConfig service) {
+  for (final preset in presets) {
+    if (preset.profile == service.profile &&
+        preset.provider == service.provider &&
+        !mediaTargetOriginChanged(preset.baseUrl, service.baseUrl)) {
+      return preset;
+    }
+  }
+  for (final preset in presets) {
+    if (preset.profile == service.profile &&
+        preset.provider == service.provider &&
+        preset.models.any(service.models.contains)) {
+      return preset;
+    }
+  }
+  for (final preset in presets) {
+    if (preset.profile == service.profile && preset.provider == service.provider) return preset;
+  }
   for (final preset in presets) {
     if (preset.profile == service.profile && preset.models.any(service.models.contains)) return preset;
   }
@@ -252,6 +270,9 @@ MediaUrlIssue? mediaBaseUrlIssue(String value, String profile) {
         'ark-video',
         'ali-wan-image',
         'ali-video',
+        'zhipu-image',
+        'minimax-image',
+        'xai-image',
         'silicon-image',
         'silicon-video',
       }.contains(profile) &&

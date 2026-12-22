@@ -43,6 +43,8 @@
 
 - 复用同一 Android 桌宠悬浮窗与本地服务，切换展示 Live2D 角色；复用宠物状态映射表（`idle→calm`、`thinking→confused/tilt`、`working/juggling/sweeping→calm/nodSmall`、`attention→happy/nod`、`notification→worried/lookUp`、`error→sad/shake`、`sleeping→sleepy/yawn`、`waking→calm/stretch`）。
 - 舞台命令：变淡时 `dim`（降到每秒 12 帧，不暂停）；贴边缩进去时 `edge {side, peek}`，她把头和肩靠在那条边上，探头时转过来朝屏幕看。规则见 [pets.md](pets.md) §2.7 的交互表。
+- **App 外和她说话**（`CompanionTalk.kt`）：点她或点她的气泡，对话从那句话原地展开，没有面板：她的话在她那一侧，对方的话在另一侧，下面一条输入框，空着按住说话，有字就是发送。底边是固定的一边，话多了只往上长；键盘起来时对话和她一起升到键盘上方。先只露出正在聊的这几句，往上拉才展开更早的，较早的看屏吐槽标出在哪儿、几点说的。点别处、再点她或返回键收起，没发出的字留作草稿；连点两下她去小屋。窗口用 `IslandStage` 铺满屏幕，只有气泡和输入框接触摸，其余照常落到下面的 App。
+- **接得上、记得住**：看屏吐槽在显示时就写进她的对话，连同当时看到的内容；对方从悬浮窗回话时，这两样都在请求里。聊着的时候 `companionLineVisible` 为真，看屏先停下，已经在路上的吐槽也不插进来。被接话的吐槽和后面聊开的内容一起交给记忆整理，可以记成共同回忆（受「看屏时的事也记住」控制）。
 
 ## 6. 替你在蜂巢里传话
 

@@ -258,6 +258,42 @@ object Proto {
     /** Positive raw description check, emitted only from a complete single window without secrets. */
     const val FLAG_DISMISS_DESCRIPTION_SAFE = 1 shl 8
     const val FLAG_SEARCH_FIELD = 1 shl 9
+
+    // Skydive real-time H.264 stream & low-latency privileged input (bypassing OwnerScopes).
+    const val SKYDIVE_VERSION = "skydiveVersion"
+    const val OP_SKYDIVE_START = "skydiveStart"
+    const val OP_SKYDIVE_STOP = "skydiveStop"
+    const val OP_SKYDIVE_INJECT = "skydiveInject"
+    const val OP_SKYDIVE_LAUNCH = "skydiveLaunch"
+    const val OP_SKYDIVE_REQUEST_IDR = "skydiveRequestIdr"
+    const val OP_SKYDIVE_SET_BITRATE = "skydiveSetBitrate"
+    const val OP_SKYDIVE_HANDOFF = "skydiveHandoff"
+    const val OP_SKYDIVE_STATUS = "skydiveStatus"
+    const val SKYDIVE_MODE = "skydiveMode"
+    const val SKYDIVE_WIDTH = "skydiveWidth"
+    const val SKYDIVE_HEIGHT = "skydiveHeight"
+    const val SKYDIVE_DPI = "skydiveDpi"
+    const val SKYDIVE_FPS = "skydiveFps"
+    const val SKYDIVE_BITRATE = "skydiveBitrate"
+    const val SKYDIVE_INITIAL_PKG = "skydiveInitialPkg"
+    const val SKYDIVE_SOCKET_NAME = "skydiveSocketName"
+    const val SKYDIVE_TCP_PORT = "skydiveTcpPort"
+    const val SKYDIVE_TOKEN = "skydiveToken"
+    const val SKYDIVE_ACTION = "skydiveAction"
+    const val SKYDIVE_KEY_CODE = "skydiveKeyCode"
+    const val SKYDIVE_EASE_OUT = "skydiveEaseOut"
+    const val SKYDIVE_SETTLE_HOLD_MS = "skydiveSettleHoldMs"
+    const val SKYDIVE_CX = "skydiveCx"
+    const val SKYDIVE_CY = "skydiveCy"
+    const val SKYDIVE_START_SPAN = "skydiveStartSpan"
+    const val SKYDIVE_END_SPAN = "skydiveEndSpan"
+    const val SKYDIVE_APP_QUERY = "skydiveAppQuery"
+    const val SKYDIVE_APP_CANDIDATES = "skydiveAppCandidates"
+    const val SKYDIVE_DENY_PACKAGES = "skydiveDenyPackages"
+    const val SKYDIVE_TOP_PKG = "skydiveTopPkg"
+    const val SKYDIVE_LOCKED = "skydiveLocked"
+    const val SKYDIVE_ACTIVE = "skydiveActive"
+    const val SKYDIVE_HANDOFF_MOVED = "skydiveHandoffMoved"
 }
 
 /** Stable reason codes → one short Chinese sentence for the model (after Phase's set). */

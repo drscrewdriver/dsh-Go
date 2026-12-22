@@ -1,5 +1,6 @@
 // Her watch over the rooms: each thing told once, also over a restart; not at night, not when
 // asked to keep quiet, not over the page that shows it; and her tools.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_app/companion/companion_hive_tools.dart';
@@ -332,5 +333,57 @@ void main() {
       final offered = [for (final tool in (jsonDecode(her.requests.single) as Map)['tools'] as List) (tool as Map)['name']];
       expect(offered, containsAll(companionHiveTools));
     });
+  });
+
+  test('deleting a room while _agent.tell is in flight never re-sets card to the deleted room', () async {
+    final her = await watching();
+    final tellStarted = Completer<void>();
+    final releaseTell = Completer<void>();
+    her.ui.beforeTell = () async {
+      if (!tellStarted.isCompleted) tellStarted.complete();
+      await releaseTell.future;
+    };
+    ask();
+    her.devices(devices());
+    await her.hive.check();
+    TestCompanion.now = TestCompanion.now.add(const Duration(seconds: 2));
+    await her.hive.check();
+    await tellStarted.future;
+
+    her.hive.deleted('r1');
+    expect(her.state.room('r1'), isNull);
+    expect(her.state.card, isNull);
+
+    releaseTell.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(her.state.room('r1'), isNull);
+    expect(her.state.card, isNull);
+  });
+
+  test('deleting a room while _word is in flight skips announcing and never re-sets card', () async {
+    final her = await watching();
+    her.words.reply = '那边问你密钥选哪把呀？';
+    final wordStarted = Completer<void>();
+    final releaseWord = Completer<void>();
+    her.words.beforeReply = () async {
+      if (!wordStarted.isCompleted) wordStarted.complete();
+      await releaseWord.future;
+    };
+    ask();
+    her.devices(devices());
+    await her.hive.check();
+    TestCompanion.now = TestCompanion.now.add(const Duration(seconds: 2));
+    await her.hive.check();
+    await wordStarted.future;
+
+    her.hive.deleted('r1');
+    expect(her.state.room('r1'), isNull);
+    expect(her.state.card, isNull);
+
+    releaseWord.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(her.ui.told, isEmpty);
+    expect(her.state.room('r1'), isNull);
+    expect(her.state.card, isNull);
   });
 }

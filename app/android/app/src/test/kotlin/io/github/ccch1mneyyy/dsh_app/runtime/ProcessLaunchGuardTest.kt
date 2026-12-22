@@ -130,6 +130,7 @@ class ProcessLaunchGuardTest {
     private val allowedDesktopDart = setOf(
         "app/lib/desktop/local_computer.dart",
         "app/lib/desktop/native/files_channel.dart",
+        "app/lib/desktop/window.dart",
     )
 
     private fun nativeCalls(source: String, language: String): List<Token> {

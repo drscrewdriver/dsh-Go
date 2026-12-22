@@ -6,10 +6,9 @@ import 'package:dsh_app/state/companion_appearance_state.dart';
 import 'package:dsh_app/ui/companion/companion_appearance_sheet.dart';
 import 'package:dsh_app/ui/companion/companion_backdrop.dart';
 import 'package:dsh_app/ui/companion/companion_chrome.dart';
-import 'package:dsh_app/ui/companion/companion_page.dart';
-import 'package:dsh_app/ui/companion/companion_room_panel.dart';
+import 'package:dsh_app/ui/companion/companion_tab_layer.dart';
+import 'package:dsh_app/ui/companion/companion_section_nav.dart';
 import 'package:dsh_app/ui/companion/companion_stage.dart';
-import 'package:dsh_app/ui/fx/gooey/gooey.dart';
 import 'package:dsh_app/ui/shell/page_frame.dart';
 import 'package:dsh_app/ui/theme/accent.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
@@ -122,7 +121,7 @@ void main() {
     }
   });
 
-  testWidgets('CompanionSectionNav preserves Liquid state and animates across overNativeView toggle', (tester) async {
+  testWidgets('CompanionSectionNav slides its highlight there and back', (tester) async {
     var selected = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -133,19 +132,14 @@ void main() {
             builder: (context, setState) => Scaffold(
               body: Align(
                 alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: CompanionSectionNav(
-                    selected: selected,
-                    overNativeView: selected == 0,
-                    onSelect: (i) => setState(() => selected = i),
-                    items: const [
-                      (icon: AppIcons.home, activeIcon: null, label: '小屋'),
-                      (icon: AppIcons.bookmark, activeIcon: AppIcons.bookmarkActive, label: '记忆'),
-                      (icon: AppIcons.reminder, activeIcon: null, label: '交代的事'),
-                      (icon: AppIcons.postLike, activeIcon: AppIcons.postLikeActive, label: '她'),
-                    ],
-                  ),
+                child: CompanionSectionNav(
+                  selected: selected,
+                  onSelect: (i) => setState(() => selected = i),
+                  items: const [
+                    (icon: AppIcons.home, activeIcon: null, label: '小屋'),
+                    (icon: AppIcons.bookmark, activeIcon: AppIcons.bookmarkActive, label: '记忆'),
+                    (icon: AppIcons.postLike, activeIcon: AppIcons.postLikeActive, label: '她'),
+                  ],
                 ),
               ),
             ),
@@ -154,55 +148,22 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    Rect highlight() => tester.getRect(find.byKey(const ValueKey('companion-section-highlight')));
 
-    BackdropFilter navFilter() => tester.widget<BackdropFilter>(
-      find.descendant(of: find.byType(CompanionSectionNav), matching: find.byType(BackdropFilter)),
-    );
-    double pillLeft() => tester.getTopLeft(find.byType(LiquidItem)).dx;
-
-    expect(navFilter().enabled, isFalse, reason: 'over native WebView on room tab: backdrop filter stays unsampled');
-    final liquidElement = tester.element(find.byType(Liquid));
-    final slot0Left = pillLeft();
-
-    // Switch from room (overNativeView: true) to memory (overNativeView: false).
+    final home = highlight();
     await tester.tap(find.text('记忆'));
     await tester.pump();
-    expect(navFilter().enabled, isTrue, reason: 'blur resumes on Flutter subpages');
-    expect(
-      identical(tester.element(find.byType(Liquid)), liquidElement),
-      isTrue,
-      reason: 'Liquid group must not remount when leaving the room tab',
-    );
-
-    // Mid-flight frames: pill slides between slot 0 and slot 1 with active liquid ticks.
-    for (var i = 0; i < 4; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    final midToMemory = pillLeft();
-    expect(SchedulerBinding.instance.transientCallbackCount, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 80));
+    // Its front leaves first: on the way it is longer than it is at rest.
+    expect(highlight().right, greaterThan(home.right));
+    expect(highlight().width, greaterThan(home.width));
     await tester.pumpAndSettle();
-    final slot1Left = pillLeft();
-    expect(slot1Left, greaterThan(slot0Left + 20));
-    expect(midToMemory, greaterThan(slot0Left));
-    expect(midToMemory, lessThan(slot1Left));
+    expect(highlight().width, moreOrLessEquals(home.width, epsilon: 0.01));
+    expect(highlight().left, greaterThan(home.right));
 
-    // Switch back from memory (overNativeView: false) to room (overNativeView: true).
     await tester.tap(find.text('小屋'));
-    await tester.pump();
-    expect(navFilter().enabled, isFalse);
-    expect(
-      identical(tester.element(find.byType(Liquid)), liquidElement),
-      isTrue,
-      reason: 'Liquid group must not remount when returning to the room tab',
-    );
-    for (var i = 0; i < 4; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    final midBackToRoom = pillLeft();
-    expect(midBackToRoom, lessThan(slot1Left));
-    expect(midBackToRoom, greaterThan(slot0Left));
     await tester.pumpAndSettle();
-    expect(pillLeft(), closeTo(slot0Left, 0.5));
+    expect(highlight(), home);
   });
 
   testWidgets('CompanionAppearanceSheet updates backdrop, accent, and brightness live', (tester) async {
@@ -251,6 +212,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(companionAppearanceProvider).backdrop, CompanionBackdropKind.scene);
 
+    await tester.ensureVisible(find.text('暖屿暮霞'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('暖屿暮霞'));
     await tester.pumpAndSettle();
     expect(container.read(companionAppearanceProvider).scene, CompanionScenePreset.sunset);
@@ -282,17 +245,12 @@ void main() {
         home: const Scaffold(
           body: Align(
             alignment: Alignment.bottomCenter,
-            child: CompanionSpeech(
-              speakerName: '小鲸',
-              activity: CompanionActivity.speaking,
-              text: '今天辛苦啦，要不要泡杯热茶休息一下？',
-            ),
+            child: CompanionSpeech(text: '今天辛苦啦，要不要泡杯热茶休息一下？'),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('小鲸'), findsOneWidget);
     expect(find.text('今天辛苦啦，要不要泡杯热茶休息一下？'), findsOneWidget);
 
     // Also verifies custom image fallback does not throw when file is missing.
@@ -507,58 +465,29 @@ void main() {
     }
   });
 
-  testWidgets('CompanionSectionNav uses 4.9 liquid blur and popCurve icon scale only in fluid tier', (tester) async {
-    Future<void> pumpNav({required bool fluid, bool disableAnimations = false}) async {
-      await tester.pumpWidget(
-        MediaQuery(
-          data: MediaQueryData(disableAnimations: disableAnimations),
-          child: MaterialApp(
-            theme: buildDarkTheme(fluid: fluid),
-            home: AppMotionScope(
-              fluid: fluid,
-              child: Scaffold(
-                body: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: CompanionSectionNav(
-                    selected: 1,
-                    onSelect: (_) {},
-                    items: const [
-                      (icon: AppIcons.home, activeIcon: null, label: '小屋'),
-                      (icon: AppIcons.bookmark, activeIcon: AppIcons.bookmarkActive, label: '记忆'),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+  testWidgets('CompanionSectionNav is there at once under reduced motion', (tester) async {
+    Widget nav(int selected) => MediaQuery(
+      data: const MediaQueryData(disableAnimations: true),
+      child: MaterialApp(
+        theme: buildDarkTheme(),
+        home: Scaffold(
+          body: CompanionSectionNav(
+            selected: selected,
+            onSelect: (_) {},
+            items: const [
+              (icon: AppIcons.home, activeIcon: null, label: '小屋'),
+              (icon: AppIcons.bookmark, activeIcon: AppIcons.bookmarkActive, label: '记忆'),
+            ],
           ),
         ),
-      );
-      await tester.pumpAndSettle();
-    }
-
-    await pumpNav(fluid: true);
-    expect(tester.widget<Liquid>(find.byType(Liquid)).blur, 4.9);
-    final fluidScale = tester.widget<AnimatedScale>(
-      find.descendant(of: find.byType(CompanionSectionNav), matching: find.byType(AnimatedScale)).first,
+      ),
     );
-    expect(fluidScale.curve, AppMotion.popCurve);
-    expect(fluidScale.duration, AppMotion.popCurve.duration);
-
-    await pumpNav(fluid: false);
-    expect(find.byType(Liquid), findsNothing);
-    final standardScale = tester.widget<AnimatedScale>(
-      find.descendant(of: find.byType(CompanionSectionNav), matching: find.byType(AnimatedScale)).first,
-    );
-    expect(standardScale.curve, AppMotion.enter);
-    expect(standardScale.duration, AppMotion.quick);
-
-    await pumpNav(fluid: true, disableAnimations: true);
-    expect(find.byType(Liquid), findsNothing);
-    final reducedScale = tester.widget<AnimatedScale>(
-      find.descendant(of: find.byType(CompanionSectionNav), matching: find.byType(AnimatedScale)).first,
-    );
-    expect(reducedScale.curve, AppMotion.enter);
-    expect(reducedScale.duration, Duration.zero);
+    await tester.pumpWidget(nav(0));
+    await tester.pump();
+    final home = tester.getRect(find.byKey(const ValueKey('companion-section-highlight')));
+    await tester.pumpWidget(nav(1));
+    await tester.pump();
+    expect(tester.getRect(find.byKey(const ValueKey('companion-section-highlight'))).left, greaterThan(home.right));
   });
 
   testWidgets('CompanionTabLayer links horizontal slide direction in fluid tier and falls back cleanly', (

@@ -363,6 +363,7 @@ Stream<String> streamCompanionReply({
   MemorySelection? memory,
   CompanionScreenImage? image,
   int maxTokens = 800,
+  void Function(String delta)? onThinking,
   void Function()? onSent,
   void Function(CompanionUsage usage)? onUsage,
   void Function(Map<String, Object?> usage, {required bool partial})? onUsageSettled,
@@ -380,6 +381,7 @@ Stream<String> streamCompanionReply({
       image: image,
     ),
     maxTokens: maxTokens,
+    onThinking: onThinking,
     onSent: onSent,
     onUsage: onUsage,
     onUsageSettled: onUsageSettled,
@@ -397,6 +399,7 @@ Stream<String> streamCompanionAgentReply({
   required List<CompanionAgentTool> tools,
   required void Function(CompanionAgentMessage) onMessage,
   int maxTokens = 800,
+  void Function(String delta)? onThinking,
   void Function()? onSent,
   void Function(CompanionUsage usage)? onUsage,
   void Function(Map<String, Object?> usage, {required bool partial})? onUsageSettled,
@@ -412,6 +415,7 @@ Stream<String> streamCompanionAgentReply({
     collector: _CompanionAgentMessageBuilder(),
     onMessage: onMessage,
     maxTokens: maxTokens,
+    onThinking: onThinking,
     onSent: onSent,
     onUsage: onUsage,
     onUsageSettled: onUsageSettled,
@@ -571,6 +575,7 @@ Stream<String> _streamCompanionMessage({
   _CompanionAgentMessageBuilder? collector,
   void Function(CompanionAgentMessage)? onMessage,
   int maxTokens = 800,
+  void Function(String delta)? onThinking,
   void Function()? onSent,
   void Function(CompanionUsage usage)? onUsage,
   void Function(Map<String, Object?> usage, {required bool partial})? onUsageSettled,
@@ -690,11 +695,21 @@ Stream<String> _streamCompanionMessage({
                 block['text'] is String &&
                 (block['text'] as String).isNotEmpty) {
               yield block['text'] as String;
+            } else if (block is Map &&
+                block['type'] == 'thinking' &&
+                block['thinking'] is String &&
+                (block['thinking'] as String).isNotEmpty) {
+              onThinking?.call(block['thinking'] as String);
             }
           case 'content_block_delta':
             final delta = event['delta'];
             if (delta is Map && delta['type'] == 'text_delta' && delta['text'] is String) {
               yield delta['text'] as String;
+            } else if (delta is Map &&
+                delta['type'] == 'thinking_delta' &&
+                delta['thinking'] is String &&
+                (delta['thinking'] as String).isNotEmpty) {
+              onThinking?.call(delta['thinking'] as String);
             }
           case 'message_start':
             final message = event['message'];
@@ -841,8 +856,10 @@ class _CompanionAgentMessageBuilder {
           final block = _blocks.putIfAbsent(index, () => {'type': 'text', 'text': StringBuffer()});
           if (block['type'] != 'text') throw const FormatException('Text in a tool block');
           (block['text']! as StringBuffer).write(delta['text']);
-        } else if (delta['type'] == 'thinking_delta') {
-          (_blocks[index]!['thinking']! as StringBuffer).write(delta['thinking']);
+        } else if (delta['type'] == 'thinking_delta' && delta['thinking'] is String) {
+          final block = _blocks.putIfAbsent(index, () => {'type': 'thinking', 'thinking': StringBuffer()});
+          if (block['type'] != 'thinking') throw const FormatException('Thinking in a non-thinking block');
+          (block['thinking']! as StringBuffer).write(delta['thinking']);
         } else if (delta['type'] == 'signature_delta') {
           _blocks[index]!['signature'] = delta['signature'];
         } else if (delta['type'] == 'input_json_delta') {

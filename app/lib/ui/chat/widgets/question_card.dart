@@ -51,8 +51,8 @@ class _QuestionCardState extends State<QuestionCard> {
     final draft = PageStorage.maybeOf(context)?.readState(context, identifier: _draftId);
     if (draft case (List<Set<int>> picked, List<String> texts, List<bool> open)) {
       for (var i = 0; i < _picked.length; i++) {
-        // 带补充条件的旧草稿不能去掉文字后直接当成授权选择。
-        if (_isScheduleAuthorization(i) && open[i] && texts[i].trim().isNotEmpty) continue;
+        // 带补充条件的旧草稿不能去掉文字后直接当成授权/审批选择。
+        if ((_isScheduleAuthorization(i) || _isApprovalIntent(i)) && open[i] && texts[i].trim().isNotEmpty) continue;
         _picked[i].addAll(picked[i]);
         _custom[i].text = texts[i];
         _customOpen[i] = open[i];
@@ -82,8 +82,10 @@ class _QuestionCardState extends State<QuestionCard> {
       widget.request.raw['purpose'] == 'schedule-authorization' &&
       widget.request.questions[i].id.startsWith('dsh-go-schedule-authorization-');
 
-  // 计划授权只接受明确选择;即使草稿里有自填内容,也不能让它启用提交或随选择发出。
-  bool _customActive(int i) => _customOpen[i] && !_isScheduleAuthorization(i);
+  bool _isApprovalIntent(int i) => widget.request.questions[i].intent?['kind'] == 'approval';
+
+  // 计划授权与显式审批（如 CUA / 媒体费用确认）只接受明确选择;即使草稿里有自填内容,也不能让它启用提交或随选择发出。
+  bool _customActive(int i) => _customOpen[i] && !_isScheduleAuthorization(i) && !_isApprovalIntent(i);
 
   String? _customAnswer(int i) {
     if (!_customActive(i)) return null;
@@ -184,6 +186,7 @@ class _QuestionCardState extends State<QuestionCard> {
                 _QuestionBlock(
                   question: questions[i],
                   scheduleAuthorization: _isScheduleAuthorization(i),
+                  allowCustom: !_isScheduleAuthorization(i) && !_isApprovalIntent(i),
                   index: questions.length > 1 ? i + 1 : null,
                   picked: _picked[i],
                   controller: _custom[i],
@@ -239,6 +242,7 @@ class _QuestionBlock extends StatelessWidget {
   const _QuestionBlock({
     required this.question,
     required this.scheduleAuthorization,
+    required this.allowCustom,
     required this.index,
     required this.picked,
     required this.controller,
@@ -251,6 +255,7 @@ class _QuestionBlock extends StatelessWidget {
 
   final UserQuestion question;
   final bool scheduleAuthorization;
+  final bool allowCustom;
   final int? index;
   final Set<int> picked;
   final TextEditingController controller;
@@ -304,7 +309,7 @@ class _QuestionBlock extends StatelessWidget {
             enabled: enabled,
             onTap: () => onToggle(i),
           ),
-        if (!scheduleAuthorization && question.options.isNotEmpty)
+        if (allowCustom && question.options.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Align(

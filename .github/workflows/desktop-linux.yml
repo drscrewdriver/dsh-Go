@@ -1,0 +1,279 @@
+# Builds and verifies the Linux x64 desktop release AppImage and portable tar.gz on Ubuntu 22.04
+# (glibc 2.35 baseline for broad Ubuntu 22.04/24.04, Debian 12+, Mint, Fedora, and Arch compatibility).
+# External PRs are closed by pr-gate.yml and spend no runner here.
+name: Desktop Linux
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/linux/**'
+      - 'app/lib/desktop/**'
+      - 'app/pubspec.*'
+      - 'tooling/build-desktop-linux.sh'
+      - 'tooling/desktop/**'
+      - '.github/workflows/desktop-linux.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/linux/**'
+      - 'app/lib/desktop/**'
+      - 'app/pubspec.*'
+      - 'tooling/build-desktop-linux.sh'
+      - 'tooling/desktop/**'
+      - '.github/workflows/desktop-linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-linux-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FLUTTER_VERSION: 3.47.7
+  NODE_LINUX_VERSION: 22.24.0
+  NODE_LINUX_SHA256: d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+  APPIMAGE_RUNTIME_VERSION: 20251108
+  APPIMAGE_RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    name: Linux x64 desktop bundle
+    if: >
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.draft == false)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Dependencies verified against Flutter 3.47.7 Linux toolchain and every native plugin's
+      # linux/CMakeLists.txt in app/pubspec.lock:
+      # - clang, cmake, ninja-build, pkg-config, libgtk-3-dev, liblzma-dev: Flutter GTK3 core
+      #   + file_selector_linux, screen_retriever_linux, url_launcher_linux, window_manager
+      # - libayatana-appindicator3-dev: tray_manager (ayatana-appindicator3-0.1)
+      # - libsecret-1-dev: flutter_secure_storage_linux 3.0.3 (uses vendored nlohmann/json)
+      # - libpulse-dev: flutter_webrtc (libpulse + libpulse-simple loopback audio capture)
+      # - patchelf, squashfs-tools, desktop-file-utils: $ORIGIN RPATH cleanup & Type 2 AppImage assembly
+      - name: Install Linux desktop build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev \
+            liblzma-dev \
+            libayatana-appindicator3-dev \
+            libsecret-1-dev \
+            libpulse-dev \
+            patchelf \
+            squashfs-tools \
+            desktop-file-utils
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Cache pub packages and native hooks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.pub-cache
+            app/.dart_tool/hooks_runner/shared
+          key: desktop-linux-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('app/pubspec.lock', 'packages/*/pubspec.lock') }}
+          restore-keys: |
+            desktop-linux-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-
+
+      - name: Cache pinned Node tarball and AppImage runtime
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tooling/.node-cache/node-v22.24.0-linux-x64.tar.xz
+            tooling/.node-cache/runtime-x86_64-20251108
+          key: desktop-linux-runtime-${{ env.NODE_LINUX_VERSION }}-${{ env.NODE_LINUX_SHA256 }}-${{ env.APPIMAGE_RUNTIME_VERSION }}-${{ env.APPIMAGE_RUNTIME_SHA256 }}
+
+      - name: Verify lockfile and script modes
+        run: |
+          test -x tooling/build-desktop-linux.sh
+          test -x tooling/desktop/install-linux.sh
+          test -x tooling/desktop/AppRun
+          (cd app && flutter pub get --enforce-lockfile)
+
+      - name: Build Linux x64 AppImage and tarball
+        run: tooling/build-desktop-linux.sh --out dist --format all
+
+      - name: Verify AppImage and archive contents
+        run: |
+          shopt -s nullglob
+          archives=(dist/dsh-go-linux-x64-*.tar.gz)
+          appimages=(dist/dsh-go-linux-x64-*.AppImage)
+          test "${#archives[@]}" -eq 1
+          test "${#appimages[@]}" -eq 1
+          archive="${archives[0]}"
+          appimage="${appimages[0]}"
+          test -x "$appimage"
+
+          listing="$RUNNER_TEMP/bundle-files.txt"
+          verbose="$RUNNER_TEMP/bundle-ls.txt"
+          tar -tzf "$archive" > "$listing"
+          tar -tvzf "$archive" > "$verbose"
+          root_dir=$(head -n 1 "$listing" | cut -d/ -f1)
+          test -n "$root_dir"
+
+          for rel in \
+            dsh_go \
+            lib/libapp.so \
+            lib/libflutter_linux_gtk.so \
+            lib/libsqlite3.so \
+            lib/libwebrtc.so \
+            lib/libsherpa-onnx-c-api.so \
+            lib/libonnxruntime.so \
+            lib/libayatana-appindicator3.so.1 \
+            lib/libayatana-indicator3.so.7 \
+            lib/libayatana-ido3-0.4.so.0 \
+            lib/libdbusmenu-glib.so.4 \
+            lib/libdbusmenu-gtk3.so.4 \
+            lib/libsecret-1.so.0 \
+            data/icudtl.dat \
+            data/node/node \
+            data/node/VERSION \
+            data/flutter_assets/NativeAssetsManifest.json \
+            data/flutter_assets/desktop/app_icon.png \
+            dsh-go.desktop \
+            install-linux.sh; do
+            grep -qxF "${root_dir}/${rel}" "$listing" || {
+              echo "::error::missing expected archive entry: ${root_dir}/${rel}"
+              exit 1
+            }
+          done
+
+          for rel in dsh_go data/node/node install-linux.sh; do
+            awk -v target="${root_dir}/${rel}" '$1 ~ /^-..x..x..x$/ && $NF == target { found=1 } END { exit !found }' "$verbose" || {
+              echo "::error::expected executable mode on archive entry: ${root_dir}/${rel}"
+              exit 1
+            }
+          done
+
+          for rel in \
+            native_assets.json \
+            lib/native_assets.json \
+            data/flutter_assets/native_assets.json \
+            data/flutter_assets/kernel_blob.bin \
+            data/flutter_assets/isolate_snapshot_data \
+            data/flutter_assets/vm_snapshot_data; do
+            if grep -qxF "${root_dir}/${rel}" "$listing"; then
+              echo "::error::unexpected non-release entry in archive: ${root_dir}/${rel}"
+              exit 1
+            fi
+          done
+
+          # Extract real AppImage via its embedded runtime and verify structure, self-contained
+          # $ORIGIN library resolution (without libayatana-* installed on the host), GLIBC <= 2.35,
+          # and AppRun persistent Node staging.
+          extract_work="$RUNNER_TEMP/appimage-verify"
+          rm -rf "$extract_work"
+          mkdir -p "$extract_work"
+          (cd "$extract_work" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null)
+          appdir="$extract_work/squashfs-root"
+          test -x "$appdir/AppRun"
+          test -f "$appdir/io.github.ccch1mneyyy.dsh_go.desktop"
+          test -f "$appdir/io.github.ccch1mneyyy.dsh_go.png"
+          test -L "$appdir/.DirIcon"
+          desktop-file-validate "$appdir/io.github.ccch1mneyyy.dsh_go.desktop"
+
+          # Purge host libayatana-* / libdbusmenu-* to prove bundled $ORIGIN libs work standalone.
+          sudo apt-get purge -y \
+            libayatana-appindicator3-dev \
+            libayatana-appindicator3-1 \
+            libayatana-indicator3-7 \
+            libayatana-ido3-0.4-0 \
+            libdbusmenu-gtk3-4 \
+            libdbusmenu-glib4 >/dev/null
+
+          # Verify every bundled plugin & system library resolves with zero missing libs and picks
+          # bundled copies from inside AppDir/usr/bin/lib (not host /usr/lib) without LD_LIBRARY_PATH.
+          for bin in "$appdir/usr/bin/dsh_go" "$appdir/usr/bin/lib"/*.so*; do
+            [[ -f "$bin" ]] || continue
+            base=$(basename "$bin")
+            case "$base" in
+              libapp.so | libdartjni.so) continue ;;
+            esac
+            ldd_out=$(ldd "$bin")
+            if printf '%s\n' "$ldd_out" | grep -q 'not found'; then
+              echo "::error::unresolved library in $base:"
+              printf '%s\n' "$ldd_out"
+              exit 1
+            fi
+            if readelf -d "$bin" | grep -E 'RPATH|RUNPATH' | grep -q '/home/runner'; then
+              echo "::error::build-host RUNPATH leaked into $base"
+              exit 1
+            fi
+          done
+
+          ldd "$appdir/usr/bin/lib/libtray_manager_plugin.so" | grep -F "$appdir/usr/bin/lib/libayatana-appindicator3.so.1"
+          ldd "$appdir/usr/bin/lib/libflutter_secure_storage_linux_plugin.so" | grep -F "$appdir/usr/bin/lib/libsecret-1.so.0"
+
+          # Verify GLIBC requirement stays <= 2.35 for Ubuntu 22.04/24.04 & Debian 12 compatibility.
+          python3 - "$appdir/usr/bin" <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          targets = [root / "dsh_go", root / "data/node/node", *sorted((root / "lib").glob("*.so*"))]
+          for p in targets:
+            if not p.is_file() or p.name in ("libapp.so", "libdartjni.so"):
+              continue
+            vers = [tuple(int(x) for x in m.decode().split(".")) for m in re.findall(rb"GLIBC_(\d+\.\d+(?:\.\d+)?)", p.read_bytes())]
+            mx = max(vers) if vers else (0, 0)
+            print(f"glibc {p.name}: {'.'.join(map(str, mx))}")
+            assert mx <= (2, 35, 99), f"{p.name} requires GLIBC {mx} > 2.35"
+          PY
+
+          # Smoke-test real AppRun persistent Node staging using a throwaway copy with stubbed dsh_go.
+          apprun_work="$RUNNER_TEMP/apprun-smoke"
+          rm -rf "$apprun_work"
+          mkdir -p "$apprun_work/AppDir/usr/bin/data/node" "$apprun_work/home"
+          cp "$appdir/AppRun" "$apprun_work/AppDir/AppRun"
+          cp "$appdir/usr/bin/data/node/node" "$apprun_work/AppDir/usr/bin/data/node/node"
+          cp "$appdir/usr/bin/data/node/VERSION" "$apprun_work/AppDir/usr/bin/data/node/VERSION"
+          cat > "$apprun_work/AppDir/usr/bin/dsh_go" <<'STUB'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          printf 'NODE=%s\n' "${DSH_BUNDLED_NODE:-}"
+          "$DSH_BUNDLED_NODE" --version
+          PATH="$(dirname "$DSH_BUNDLED_NODE")" node --version
+          STUB
+          chmod 0755 "$apprun_work/AppDir/usr/bin/dsh_go"
+          smoke_out=$(HOME="$apprun_work/home" APPIMAGE="/tmp/dsh-go-test.AppImage" "$apprun_work/AppDir/AppRun")
+          printf '%s\n' "$smoke_out"
+          printf '%s\n' "$smoke_out" | grep -qxF "NODE=$apprun_work/home/.dsh-go/runtime/node-${NODE_LINUX_VERSION}/node"
+          test "$(printf '%s\n' "$smoke_out" | grep -cxF "v${NODE_LINUX_VERSION}")" -eq 2
+
+          printf '%s: %s bytes\n' "$(basename "$appimage")" "$(wc -c < "$appimage")" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s: %s bytes\n' "$(basename "$archive")" "$(wc -c < "$archive")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Linux x64 desktop AppImage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dsh-go-linux-x64-appimage
+          path: dist/dsh-go-linux-x64-*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload Linux x64 desktop tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dsh-go-linux-x64
+          path: dist/dsh-go-linux-x64-*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

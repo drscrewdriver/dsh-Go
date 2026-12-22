@@ -58,6 +58,7 @@ class MediaModel {
     required this.label,
     required this.kind,
     this.profile,
+    this.hosts,
     this.ratios = const [],
     this.qualities = const [],
     this.maxN = 1,
@@ -76,6 +77,9 @@ class MediaModel {
 
   /// The request protocol a service must speak to serve it.
   final String? profile;
+
+  /// Optional host whitelist restricting which origins of [profile] serve it.
+  final List<String>? hosts;
 
   /// `1:1`, `3:2`… Empty: the aspect is the host's to choose.
   final List<String> ratios;
@@ -97,6 +101,21 @@ class MediaModel {
   final bool edit;
   final MediaPrice? price;
 
+  /// Whether this model is permitted on [baseUrl]'s host.
+  bool allowedOnBaseUrl(String baseUrl) {
+    final allowed = hosts;
+    if (allowed == null || allowed.isEmpty) return true;
+    final host = Uri.tryParse(baseUrl.trim())?.host ?? '';
+    if (host.isEmpty) return false;
+    if (allowed.contains(host)) return true;
+    const suffix = '.cn-beijing.maas.aliyuncs.com';
+    if (allowed.contains('dashscope.aliyuncs.com') && host.endsWith(suffix)) {
+      final prefix = host.substring(0, host.length - suffix.length);
+      return RegExp(r'^[a-zA-Z0-9-]+$').hasMatch(prefix);
+    }
+    return false;
+  }
+
   MediaModel _limitedTo(int? limit) => limit == null || limit >= maxN
       ? this
       : MediaModel(
@@ -104,6 +123,7 @@ class MediaModel {
           label: label,
           kind: kind,
           profile: profile,
+          hosts: hosts,
           ratios: ratios,
           qualities: qualities,
           maxN: limit < 1 ? 1 : limit,
@@ -730,12 +750,19 @@ class _Catalog {
     if (frames != null && frames is! Map) throw _Broken();
     final profile = m['profile'];
     if (profile != null && profile is! String) throw _Broken();
+    final rawHosts = m['hosts'];
+    List<String>? hosts;
+    if (rawHosts != null) {
+      if (rawHosts is! List || rawHosts.any((e) => e is! String || e.isEmpty)) throw _Broken();
+      hosts = List.unmodifiable(rawHosts.cast<String>());
+    }
     final maxN = integer('maxN') ?? 1;
     return MediaModel(
       id: id,
       label: label,
       kind: kind,
       profile: profile as String?,
+      hosts: hosts,
       ratios: strings('ratios', _aspect),
       qualities: strings('qualities', _quality),
       maxN: maxN.clamp(1, 4),
@@ -797,12 +824,21 @@ class _Catalog {
         provider: s['provider'] is String ? s['provider'] as String : null,
       );
       final profile = s['profile'] is String ? s['profile'] as String : null;
+      final baseUrl = s['baseUrl'] is String ? s['baseUrl'] as String : null;
       final taken = <String>{};
       for (final raw in listed) {
         final modelId = raw.trim();
-        final model = models[modelId];
-        if (model == null || !taken.add(modelId) || !kinds.contains(model.kind)) continue;
+        if (modelId.isEmpty || !taken.add(modelId)) continue;
+        var model = models[modelId];
+        if (model == null &&
+            profile == 'openai-compatible' &&
+            GenerateModelTag.markable(id, modelId) &&
+            GenerateModelTag.expressible(modelId)) {
+          model = MediaModel(id: modelId, label: modelId, kind: GenerateKind.image, profile: 'openai-compatible');
+        }
+        if (model == null || !kinds.contains(model.kind)) continue;
         if (model.profile != null && profile != null && model.profile != profile) continue;
+        if (baseUrl != null && !model.allowedOnBaseUrl(baseUrl)) continue;
         // Only what a header can name exactly (§4.6.5).
         if (!GenerateModelTag.markable(id, model.id) || !GenerateModelTag.expressible(model.label)) continue;
         final limits = [?maxN, ?hostLimit];

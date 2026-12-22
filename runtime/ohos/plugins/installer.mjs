@@ -62,9 +62,29 @@ async function download(node, path, options, budget) {
   }
 }
 
+function normalizeBinPath(value) {
+  return typeof value === 'string' ? value.replace(/^(?:\.\/)+/, '') : value;
+}
+
+function normalizeBin(name, bin) {
+  if (typeof bin === 'string') {
+    if (typeof name !== 'string' || !name) return bin;
+    const command = name.startsWith('@') && name.includes('/') ? name.slice(name.indexOf('/') + 1) : name;
+    return { [command]: normalizeBinPath(bin) };
+  }
+  if (bin && typeof bin === 'object' && !Array.isArray(bin)) {
+    const entries = Object.entries(bin);
+    if (entries.length === 0) return undefined;
+    return Object.fromEntries(entries.map(([key, value]) => [key, normalizeBinPath(value)]));
+  }
+  return bin;
+}
+
 function checkManifest(expected, actual) {
   for (const field of manifestFields) {
-    if (!isDeepStrictEqual(expected[field], actual[field]))
+    const left = field === 'bin' ? normalizeBin(expected.name, expected.bin) : expected[field];
+    const right = field === 'bin' ? normalizeBin(actual.name, actual.bin) : actual[field];
+    if (!isDeepStrictEqual(left, right))
       throw registryError(`${expected.name}: archive manifest differs from locked ${field}`);
   }
 }

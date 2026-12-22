@@ -12,8 +12,8 @@ import 'package:dsh_app/ui/chat/tool_view.dart';
 import 'package:dsh_app/ui/common/fluid_bits.dart';
 import 'package:dsh_app/ui/common/text_scramble.dart';
 import 'package:dsh_app/ui/common/text_shimmer.dart';
-import 'package:dsh_app/ui/common/typing_indicator.dart';
 import 'package:dsh_app/ui/companion/companion_chrome.dart';
+import 'package:dsh_app/ui/companion/companion_water.dart' show CompanionPondering;
 import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_client/dsh_client.dart';
@@ -421,18 +421,16 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('CompanionSpeech keeps TypingIndicator alone without TextShimmer', (tester) async {
+    testWidgets('CompanionSpeech thinks as water, without TextShimmer', (tester) async {
       await tester.pumpWidget(
         _motionApp(
-          const Scaffold(
-            body: Center(child: CompanionSpeech(speakerName: '小鲸', thinking: true)),
-          ),
+          const Scaffold(body: Center(child: CompanionSpeech(thinking: true))),
           textShimmer: true,
           textScramble: true,
         ),
       );
       await _advance(tester, const Duration(milliseconds: 700));
-      expect(find.byType(TypingIndicator), findsOneWidget);
+      expect(find.byType(CompanionPondering), findsOneWidget);
       expect(find.byType(TextShimmer), findsNothing);
       expect(find.descendant(of: find.byType(CompanionSpeech), matching: find.byType(ShaderMask)), findsNothing);
 

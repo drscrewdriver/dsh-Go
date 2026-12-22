@@ -48,6 +48,7 @@ import 'desktop_title_bar.dart';
 import 'devices_page.dart';
 import 'first_run.dart';
 import 'right_click.dart';
+import 'window_controls.dart' show windowControlsProvider;
 
 class DesktopFrame extends ConsumerStatefulWidget {
   const DesktopFrame({super.key, required this.chat, required this.panel});
@@ -224,6 +225,7 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
     _syncFold(layout);
     final theme = Theme.of(context);
     _syncThemes(theme);
+    if (isDesktop) unawaited(DesktopWindow.instance.syncBrightness(theme.brightness));
     return _FrameContent(
       chat: widget.chat,
       panel: widget.panel,
@@ -260,34 +262,36 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
                 removeBottom: true,
                 removeLeft: true,
                 removeRight: true,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    RepaintBoundary(
-                      child: DesktopTitleBar(
-                        folded: layout.folded,
-                        bare: firstRun,
-                        onFold: _toggleFold,
-                        onSearch: _search,
-                        searchKeys: commandKeys('K'),
+                child: _LinuxWindowChrome(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      RepaintBoundary(
+                        child: DesktopTitleBar(
+                          folded: layout.folded,
+                          bare: firstRun,
+                          onFold: _toggleFold,
+                          onSearch: _search,
+                          searchKeys: commandKeys('K'),
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: AnimatedSwitcher(
-                        duration: AppMotion.of(context, AppMotion.slow),
-                        switchInCurve: AppMotion.enter,
-                        child: firstRun
-                            ? DesktopFirstRun(
-                                key: const ValueKey('first-run'),
-                                onDone: () => unawaited(ref.read(desktopFirstRunDoneProvider.notifier).finish()),
-                              )
-                            : KeyedSubtree(
-                                key: const ValueKey('frame'),
-                                child: _columns(context, layout, section),
-                              ),
+                      Expanded(
+                        child: AnimatedSwitcher(
+                          duration: AppMotion.of(context, AppMotion.slow),
+                          switchInCurve: AppMotion.enter,
+                          child: firstRun
+                              ? DesktopFirstRun(
+                                  key: const ValueKey('first-run'),
+                                  onDone: () => unawaited(ref.read(desktopFirstRunDoneProvider.notifier).finish()),
+                                )
+                              : KeyedSubtree(
+                                  key: const ValueKey('frame'),
+                                  child: _columns(context, layout, section),
+                                ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -396,6 +400,54 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
             },
           ),
       ],
+    );
+  }
+}
+
+/// Frameless Linux windows lack compositor borders and thick-frame grips on non-GNOME X11
+/// (KDE/Xfce/LXQt/i3): provide 5px edge/corner resize strips and an inset 1px hairline while
+/// unmaximized, keeping maximized windows flush with screen edges and preserving child state.
+class _LinuxWindowChrome extends ConsumerWidget {
+  const _LinuxWindowChrome({required this.child});
+
+  static const resizeEdgeSize = 5.0;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!isDesktop || !DesktopWindow.instance.isLinux) return child;
+    final window = ref.watch(windowControlsProvider);
+    final hairline =
+        DshSurfaces.maybeOf(context)?.chrome.hairline ??
+        (Theme.of(context).brightness == Brightness.dark
+            ? Colors.white.withValues(alpha: 0.11)
+            : Colors.black.withValues(alpha: 0.12));
+    return ValueListenableBuilder<bool>(
+      valueListenable: window.maximized,
+      child: child,
+      builder: (context, maximized, body) => Stack(
+        fit: StackFit.expand,
+        children: [
+          body!,
+          if (!maximized) ...[
+            Positioned.fill(
+              child: DesktopWindow.instance.resizeArea(
+                resizeEdgeSize: resizeEdgeSize,
+                child: const SizedBox.shrink(),
+              ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  key: const ValueKey('linux-window-hairline'),
+                  decoration: BoxDecoration(border: Border.all(color: hairline, width: 1)),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

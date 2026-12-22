@@ -1,6 +1,6 @@
 // Provider wire protocols. Every endpoint and model whitelist lives in the catalog.
 // No retry of creation: a lost response can already be a charged operation.
-import { CATALOG } from './config.js';
+import { CATALOG, modelAllowedOnUrl } from './config.js';
 import { prepareHttpRequest, parseMediaUrl } from './http.js';
 import { checkAbort, fail } from './errors.js';
 
@@ -26,9 +26,11 @@ export function providerEndpoint(service, suffix) {
 export function createDescriptor(request, refs = []) {
   const { service, model, prompt, n = 1, aspect, quality, seconds, resolution } = request;
   const profile = service.profile;
+  if (!modelAllowedOnUrl(model, service.baseUrl)) fail('invalid_request');
   const size = request.size ?? model.aspectSizes?.[aspect];
   const spec = CATALOG.profiles[profile];
-  const path = spec?.path ?? (refs.length ? '/images/edits' : '/images/generations');
+  const path = (refs.length && spec?.editPath) ? spec.editPath
+    : spec?.path ?? (refs.length ? '/images/edits' : '/images/generations');
   let body;
   const headers = {};
   if (profile.startsWith('openai-')) {
@@ -41,8 +43,22 @@ export function createDescriptor(request, refs = []) {
   } else if (profile === 'ark-image') {
     body = { model: model.id, prompt, size: size ?? model.sizes[0], response_format: 'url', ...(refs.length ? { image: refs[0] } : {}) };
   } else if (profile === 'ali-wan-image') {
+    const parameters = { n, size: (size ?? model.sizes[0]).replace('x', '*') };
+    if (/^wan/iu.test(model.id)) parameters.enable_sequential = false;
     body = { model: model.id, input: { messages: [{ role: 'user', content: [...refs.map(image => ({ image })), { text: prompt }] }] },
-      parameters: { n, size: (size ?? model.sizes[0]).replace('x', '*'), enable_sequential: false } };
+      parameters };
+  } else if (profile === 'zhipu-image') {
+    body = { model: model.id, prompt, size: size ?? model.sizes[0], ...(quality ? { quality } : {}) };
+  } else if (profile === 'minimax-image') {
+    body = { model: model.id, prompt, n, response_format: 'url',
+      ...(aspect ? { aspect_ratio: aspect } : {}),
+      ...(quality ? { area: quality.toUpperCase() } : {}),
+      ...(refs.length ? { images: refs.map(image_url => ({ image_url })) } : {}) };
+  } else if (profile === 'xai-image') {
+    body = { model: model.id, prompt, n, response_format: 'url',
+      ...(aspect ? { aspect_ratio: aspect } : {}),
+      ...(quality ? { resolution: quality } : {}),
+      ...(refs.length ? { image: { url: refs[0], type: 'image_url' } } : {}) };
   } else if (profile === 'silicon-image') {
     body = { model: model.id, prompt, ...(size ? { image_size: size } : model.sizes[0] ? { image_size: model.sizes[0] } : {}), ...(refs.length ? { image: refs[0] } : {}) };
   } else if (profile === 'ark-video') {
@@ -50,9 +66,31 @@ export function createDescriptor(request, refs = []) {
       duration: seconds ?? model.durations[0], resolution: resolution ?? model.resolutions[0], ratio: refs.length ? 'adaptive' : aspect ?? '16:9' };
   } else if (profile === 'ali-video') {
     headers['X-DashScope-Async'] = 'enable';
-    body = { model: model.id, input: { prompt, ...(refs.length ? { media: [{ type: 'first_frame', url: refs[0] }] } : {}) },
-      parameters: { duration: seconds ?? model.durations[0], resolution: (resolution ?? model.resolutions[0]).toUpperCase(),
-        ...(!refs.length ? { ratio: aspect ?? '16:9' } : {}), prompt_extend: false } };
+    const isHappyHorse = model.id.startsWith('happyhorse-');
+    const isHappyHorseR2v = isHappyHorse && model.id.endsWith('-r2v');
+    const isHappyWan = model.id === 'happywan' || model.id.startsWith('happywan-');
+    const isWan3 = model.id.startsWith('wan3.');
+    const mediaType = isHappyHorseR2v ? 'reference_image' : 'first_frame';
+    const parameters = {
+      duration: seconds ?? model.durations[0],
+      resolution: (resolution ?? model.resolutions[0]).toUpperCase(),
+    };
+    if (isHappyWan) {
+      parameters.reference_task_type = 'auto';
+      parameters.ratio = aspect ?? (refs.length ? 'adaptive' : '16:9');
+      parameters.watermark = false;
+    } else if (isWan3) {
+      parameters.ratio = aspect ?? (refs.length ? 'adaptive' : '16:9');
+      parameters.prompt_extend = false;
+    } else if (isHappyHorse) {
+      if (isHappyHorseR2v || !refs.length) parameters.ratio = aspect ?? '16:9';
+      parameters.watermark = false;
+    } else {
+      if (!refs.length) parameters.ratio = aspect ?? '16:9';
+      parameters.prompt_extend = false;
+    }
+    body = { model: model.id, input: { prompt, ...(refs.length ? { media: [{ type: mediaType, url: refs[0] }] } : {}) },
+      parameters };
   } else if (profile === 'silicon-video') {
     body = { model: model.id, prompt, image_size: model.videoSizes[aspect] ?? model.defaultSize, ...(refs.length ? { image: refs[0] } : {}) };
   } else fail('invalid_request');
@@ -62,7 +100,8 @@ export function createDescriptor(request, refs = []) {
 function errorStatus(status, value, failedTaskReceipt = false) {
   if (status === 401 || status === 403) fail('authentication');
   if (status === 429) fail('rate_limit');
-  if (['DataInspectionFailed', 'InputTextSensitiveContentDetected', 'InputImageSensitiveContentDetected', 'OutputImageSensitiveContentDetected', 'OutputVideoSensitiveContentDetected', 'content_policy_violation', 'moderation_blocked'].includes(value?.code ?? value?.error?.code)) fail('policy');
+  const code = String(value?.code ?? value?.error?.code ?? '');
+  if (['DataInspectionFailed', 'InputTextSensitiveContentDetected', 'InputImageSensitiveContentDetected', 'OutputImageSensitiveContentDetected', 'OutputVideoSensitiveContentDetected', 'content_policy_violation', 'moderation_blocked', '1026', '1027', '1301'].includes(code)) fail('policy');
   if (status < 200 || status >= 300 || (value?.error && !failedTaskReceipt) || value?.code) fail('provider');
 }
 export function normalizeImages(profile, value, n) {

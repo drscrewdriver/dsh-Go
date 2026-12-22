@@ -36,7 +36,9 @@ import 'package:http/testing.dart';
 import 'package:dsh_app/l10n/gen/app_localizations.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/ui/companion/companion_chrome.dart';
+import 'package:dsh_app/ui/companion/companion_composer.dart';
 import 'package:dsh_app/ui/companion/companion_log.dart';
+import 'package:dsh_app/ui/companion/companion_log_rows.dart' show CompanionYourWords;
 import 'package:dsh_app/ui/companion/companion_memory_page.dart';
 import 'package:dsh_app/ui/companion/companion_page.dart';
 import 'package:dsh_app/ui/companion/companion_room_panel.dart';
@@ -2172,8 +2174,8 @@ void main() {
       await tester.pump(const Duration(seconds: 8));
       await tester.tap(find.byIcon(AppIcons.more));
       await tester.pumpAndSettle();
-      expect(find.text('你们的关系'), findsOneWidget);
       expect(find.text('熟悉'), findsOneWidget);
+      expect(find.bySemanticsLabel('你们的关系 熟悉'), findsOneWidget);
       expect(hops(), hasLength(1));
 
       await tester.pumpWidget(const SizedBox());
@@ -8677,9 +8679,9 @@ void main() {
         expect(find.descendant(of: log, matching: find.text(firstText)), findsOneWidget);
         expect(find.descendant(of: log, matching: find.text(secondText)), findsOneWidget);
         expect(
-          find.descendant(of: log, matching: find.text('你')),
-          findsOneWidget,
-          reason: 'the real Log groups names while keeping two separately rendered originals',
+          tester.widgetList<CompanionYourWords>(find.byType(CompanionYourWords)).map((w) => (w.text, w.follows)),
+          unorderedEquals([(firstText, false), (secondText, true)]),
+          reason: 'the real Log groups them while keeping two separately rendered originals',
         );
         expect(find.descendant(of: log, matching: find.text('$firstText\n$secondText')), findsNothing);
         await tester.binding.handlePopRoute();

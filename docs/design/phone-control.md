@@ -6,7 +6,7 @@
 
 | 模块 | 路径 |
 |---|---|
-| Android 无障碍、悬浮岛、特权服务与核心 | `app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/`（`a11y/ControlOverlay.kt`, `EdgeBeam.kt`, `OverlayPrefs.kt`, `OverlayScreen.kt`, `PhoneCore.kt`, `PhoneSkillDrafter.kt`） |
+| Android 无障碍、悬浮岛、特权服务与核心 | `app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/`（`a11y/ControlOverlay.kt`, `EdgeBeam.kt`, `IslandStage.kt`, `OverlayPrefs.kt`, `OverlayScreen.kt`, `PhoneCore.kt`, `PhoneSkillDrafter.kt`） |
 | Dart 通道、状态与页面 | `app/lib/phone/phone_channel.dart`、`app/lib/state/phone_{state,skills_state,thought}.dart`、`app/lib/ui/phone/` |
 | 技能起草提示词与评测夹具 | `app/android/app/src/main/assets/phone/skill_draft.md`、`docs/phone-eval/` |
 
@@ -14,7 +14,7 @@
 
 - **三档形态与几何**：
   - **胶囊**：高 48dp，宽随两行文字自适应（`[120, min(屏宽-24, 400)]` 按 8dp 取整），默认顶部居中、距状态栏/导航栏/键盘/确认卡 ≥12dp；含应用图标、两行进度、暂停与返回键。
-  - **卡片**（点胶囊文字展开）：同胶囊最大宽，屏幕上半部向下长、下半部向上长（头部原地不动），展示免确认状态、思考摘要、最近步骤、插话框与停止键；超高度时内容区滚动。
+  - **卡片**（点胶囊文字展开）：同胶囊最大宽，先从停靠点往两边撑到最大宽，再在屏幕上半部向下长、下半部向上长（头部原地不动），收起时反过来先收高再收窄，展示免确认状态、思考摘要、最近步骤、插话框与停止键；超高度时内容区滚动。
   - **小球**（直径 48dp + 四周 10dp 阴影）：顶部收起停中上，侧边贴边停靠且闲置 3s 后半藏出屏边，记住用户拖放侧与高度。
 - **避让**：任何应用的键盘或底部确认卡弹出时，胶囊以 240ms 平移至其上方 12dp（不越过状态栏下 12dp），收起后归位。
 

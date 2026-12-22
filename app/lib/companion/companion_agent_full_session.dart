@@ -421,6 +421,8 @@ class _CompanionFullSession {
       }
       final parts = <String>[];
       var ourInputIsLatest = true;
+      var sawTrailingTool = false;
+      AssistantChatItem? activeReasoningItem;
       for (final item in state.items.reversed) {
         if (item is UserChatItem) {
           if (item.seq == inputSeq) break;
@@ -428,12 +430,27 @@ class _CompanionFullSession {
           // A later person also spoke in this session. Their reply and
           // pending controls do not belong to this room input.
           ourInputIsLatest = false;
+          sawTrailingTool = false;
           parts.clear();
+          activeReasoningItem = null;
+        } else if (item is ToolChatItem) {
+          if (ourInputIsLatest && activeReasoningItem == null) {
+            sawTrailingTool = true;
+          }
         } else if (item is AssistantChatItem &&
             item.rowKey?.startsWith('m${trace.turn}.') == true &&
-            !previousSteps!.contains(item.rowKey) &&
-            item.text.isNotEmpty) {
-          parts.add(item.text);
+            !previousSteps!.contains(item.rowKey)) {
+          if (ourInputIsLatest &&
+              !sawTrailingTool &&
+              activeReasoningItem == null &&
+              item.streaming &&
+              item.reasoning.trim().isNotEmpty &&
+              item.text.trim().isEmpty) {
+            activeReasoningItem = item;
+          }
+          if (item.text.isNotEmpty) {
+            parts.add(item.text);
+          }
         }
       }
       final text = parts.reversed.join('\n');
@@ -442,7 +459,8 @@ class _CompanionFullSession {
         saveReply(req, text, confirmed: true);
         return;
       }
-      final waiting = ourInputIsLatest && trace.running && (state.openApproval != null || state.questions.isNotEmpty);
+      final sessionWaiting =
+          ourInputIsLatest && trace.running && (state.openApproval != null || state.questions.isNotEmpty);
       final activity = switch ((ourInputIsLatest && trace.running, state.openApproval, trace.current)) {
         (false, _, _) => null,
         (true, _?, _) => appL10n.stateAlertPublicApproval,
@@ -450,10 +468,70 @@ class _CompanionFullSession {
         (_, _, TraceSpan(kind: TraceKind.tool, toolName: final name?)) => appL10n.companionSessionUsingTool(name),
         _ => text.isEmpty ? appL10n.companionStatusThinking : null,
       };
-      final changed = text != run.text || activity != run.sessionActivity;
+      CompanionLiveTool? hostLive;
+      if (ourInputIsLatest && trace.running) {
+        if (trace.current case TraceSpan(
+          kind: TraceKind.tool,
+          toolName: final name?,
+          :final start,
+          :final arguments,
+          :final callId,
+        )) {
+          String? rawArgs = arguments;
+          if (rawArgs == null && callId != null) {
+            for (final item in state.items.reversed) {
+              if (item is ToolChatItem && item.callId == callId) {
+                rawArgs = item.arguments;
+                break;
+              }
+            }
+          }
+          Map<String, Object?>? parsedArgs;
+          if (rawArgs != null && rawArgs.trimRight().endsWith('}')) {
+            try {
+              final decoded = jsonDecode(rawArgs);
+              if (decoded is Map<String, Object?>) parsedArgs = Map<String, Object?>.unmodifiable(decoded);
+            } on FormatException {
+              // Arguments still streaming.
+            }
+          }
+          final canonical = companionCanonicalToolName(name);
+          hostLive = CompanionLiveTool(
+            name: canonical,
+            target: companionLiveToolTarget(canonical, parsedArgs),
+            args: parsedArgs,
+            startedAt: start,
+          );
+        }
+      }
+      CompanionLiveThinking? hostThinking;
+      String? hostThinkingItemId;
+      if (ourInputIsLatest &&
+          trace.running &&
+          trace.endSeq == null &&
+          hostLive == null &&
+          activeReasoningItem != null) {
+        final startedAt =
+            run.hostLiveThinkingItemId == activeReasoningItem.id && run.hostLiveThinking != null
+            ? run.hostLiveThinking!.startedAt
+            : DateTime.now();
+        hostThinking = CompanionLiveThinking(text: activeReasoningItem.reasoning, startedAt: startedAt);
+        hostThinkingItemId = activeReasoningItem.id;
+      }
+      final previousLive = run.effectiveLiveTool;
+      final previousThinking = run.effectiveLiveThinking;
+      run.hostLiveTool = hostLive;
+      run.hostLiveThinking = hostThinking;
+      run.hostLiveThinkingItemId = hostThinkingItemId;
+      final changed =
+          text != run.text ||
+          activity != run.sessionActivity ||
+          run.effectiveLiveTool != previousLive ||
+          run.effectiveLiveThinking != previousThinking;
       run.text = text;
       run.sessionActivity = activity;
-      run.waitingForOwner = waiting;
+      run.sessionWaitingForOwner = sessionWaiting;
+      run.waitingForOwner = sessionWaiting || run.pendingHiveApproval != null;
       if (trace.spans.any((s) => s.kind == TraceKind.tool && s.seq > inputSeq)) run.toolDispatchStarted = true;
       if (trace.endSeq != null) {
         if (prepared?.requestId == req) {
@@ -552,18 +630,23 @@ class _CompanionFullSession {
             requestId: req,
             tools: [
               for (final binding in visit.agent._bindings(run))
-                if (cap?.hive == true || !companionHiveTools.contains(binding.definition.name))
-                (
-                  definition: binding.definition,
-                  execute: (call) {
-                    run.toolDispatchStarted = true;
-                    return binding.execute(call);
-                  },
-                ),
+                if (companionHiveToolAllowedForBridge(
+                  binding.definition.name,
+                  hive: cap?.hive == true,
+                  hiveAdmin: cap?.hiveAdmin == true,
+                ))
+                  (
+                    definition: binding.definition,
+                    execute: (call) {
+                      run.toolDispatchStarted = true;
+                      return binding.execute(call);
+                    },
+                  ),
             ],
             local: visit.boundHost == HostRef.local,
             stopPhone: run.onStop,
             isCurrent: current,
+            onCancelCall: (callId) => visit.agent._cancelToolCall(run, callId),
           ).onError<CompanionHostError>((error, stack) {
             prepareError = error;
             Error.throwWithStackTrace(error, stack); // Let ChatController reconcile an already delivered retry.
@@ -581,6 +664,9 @@ class _CompanionFullSession {
       await ended.future;
     } finally {
       if (identical(observe, listener)) observe = null;
+      run.hostLiveTool = null;
+      run.hostLiveThinking = null;
+      run.hostLiveThinkingItemId = null;
       endInteraction();
       run.stopSession = null;
       devices?.close();

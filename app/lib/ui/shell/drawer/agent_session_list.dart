@@ -158,7 +158,10 @@ class AgentSessionsController extends Notifier<AgentSessionsState> {
     try {
       final listed = await client.agentBackendSessions(backend, cwd: cwd, lang: lang);
       if (!ref.mounted || id != _id) return;
-      final sessions = [...listed]..sort((a, b) => (b.updatedAt ?? DateTime(0)).compareTo(a.updatedAt ?? DateTime(0)));
+      final sessions = [...listed]
+        ..sort(
+          (a, b) => (_validUpdatedAt(b.updatedAt) ?? DateTime(0)).compareTo(_validUpdatedAt(a.updatedAt) ?? DateTime(0)),
+        );
       _memory[id] = sessions;
       // Stamp freshness only after a completed fetch so a cancelled or disposed request never
       // suppresses the next mount's load and leaves the skeleton stuck.
@@ -187,7 +190,7 @@ class AgentSessionsController extends Notifier<AgentSessionsState> {
               'id': session.id,
               'title': session.title,
               'cwd': session.cwd,
-              'updatedAt': ?session.updatedAt?.millisecondsSinceEpoch,
+              'updatedAt': ?_validUpdatedAt(session.updatedAt)?.millisecondsSinceEpoch,
               'model': ?session.model,
             },
         ],
@@ -209,6 +212,8 @@ final agentSessionsProvider = NotifierProvider.autoDispose.family<AgentSessionsC
 typedef AgentSessionRow = ({AgentSessionSummary session, bool running, bool current});
 
 String _folder(String? path) => (path ?? '').replaceAll(RegExp(r'[/\\]+$'), '');
+
+DateTime? _validUpdatedAt(DateTime? at) => at != null && at.millisecondsSinceEpoch > 0 ? at : null;
 
 /// [agentSessionsProvider]'s list as it reads now: with the conversation on
 /// screen as the chat has it (its title, its last turn, whether it runs; a
@@ -243,17 +248,19 @@ final agentSessionRowsProvider = Provider.autoDispose.family<List<AgentSessionRo
     final at = sessions.indexWhere((s) => s.id == current);
     final listed = at < 0 ? null : sessions[at];
     if (listed != null || cwd == null || _folder(view.cwd) == _folder(cwd)) {
-      final seen = listed?.updatedAt;
+      final seen = _validUpdatedAt(listed?.updatedAt);
+      final turnAt = _validUpdatedAt(view.at);
       final now = AgentSessionSummary(
         id: current,
         title: view.title.isNotEmpty ? view.title : listed?.title ?? '',
         cwd: listed?.cwd ?? view.cwd ?? '',
-        updatedAt: view.at != null && (seen == null || view.at!.isAfter(seen)) ? view.at : seen,
+        updatedAt: turnAt != null && (seen == null || turnAt.isAfter(seen)) ? turnAt : seen,
         model: listed?.model,
       );
       listed == null ? sessions.add(now) : sessions[at] = now;
       // One that has not had a turn yet is the newest there is.
-      DateTime when(AgentSessionSummary s) => s.updatedAt ?? (s.id == current ? DateTime(9999) : DateTime(0));
+      DateTime when(AgentSessionSummary s) =>
+          _validUpdatedAt(s.updatedAt) ?? (s.id == current ? DateTime(9999) : DateTime(0));
       sessions.sort((a, b) => when(b).compareTo(when(a)));
     }
   }
@@ -358,11 +365,30 @@ class _AgentSessionDrawerListState extends ConsumerState<AgentSessionDrawerList>
   }
 }
 
+String _localizeWorkspaceName(String name) => name == 'default-workspace' ? defaultWorkspaceTitle : name;
+
+String? _sessionFolderLabel(String cwd) => switch (folderLabel(cwd)) {
+  final label? => _localizeWorkspaceName(label),
+  null => null,
+};
+
+/// Display title of [session]: localized for `default-workspace`, else [empty]
+/// (defaulting to `commonNewChat`) when blank.
+String agentSessionTitle(AgentSessionSummary session, {String? empty}) {
+  final title = session.title.trim();
+  if (title.isEmpty) return empty ?? appL10n.commonNewChat;
+  return _localizeWorkspaceName(title);
+}
+
 /// [AgentSessionSummary]'s second line: when it last moved, and where it runs.
-String agentSessionDetail(AgentSessionSummary session, {bool folder = true, bool path = false}) => [
-  if (session.updatedAt != null) formatWhen(session.updatedAt!),
-  if (folder && session.cwd.isNotEmpty) ?(path ? session.cwd : folderLabel(session.cwd)),
-].join(' · ');
+String agentSessionDetail(AgentSessionSummary session, {bool folder = true, bool path = false}) {
+  final updatedAt = _validUpdatedAt(session.updatedAt);
+  final rawLocation = folder && session.cwd.isNotEmpty ? (path ? session.cwd : _sessionFolderLabel(session.cwd)) : null;
+  final title = session.title.trim();
+  final displayTitle = title.isEmpty ? null : _localizeWorkspaceName(title);
+  final location = rawLocation != null && rawLocation != displayTitle ? rawLocation : null;
+  return [if (updatedAt != null) formatWhen(updatedAt), ?location].join(' · ');
+}
 
 /// One of an agent's sessions in the drawer: [SessionTile]'s row with a quiet
 /// line under the title (时间 · 文件夹).
@@ -383,7 +409,7 @@ class AgentSessionTile extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final shape = Squircle.border(AppShape.md);
-    final title = row.session.title.isEmpty ? l10n.commonNewChat : row.session.title;
+    final title = agentSessionTitle(row.session, empty: l10n.commonNewChat);
     final detail = agentSessionDetail(row.session, folder: folder);
     final tap = feelTap(onTap);
     final desktop = isDesktop;

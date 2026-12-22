@@ -56,8 +56,29 @@ export const PEER_TOOLS = [
       type: 'object',
       properties: {
         room: { type: 'string', description: 'room/…, when you are in several.' },
+        full: { type: 'boolean', description: 'Include the whole task list after a change. Without changes, work already shows the full list.' },
         title: { type: 'string', description: 'Open a room for this.' },
         with: { type: 'array', items: { type: 'string' }, description: 'Agent names or addresses to have in it.' },
+        invite: {
+          type: 'array',
+          description: 'Invite more agents into this room: agent names from peers, or {agent, name?, model?, effort?, cwd?}.',
+          items: {
+            oneOf: [
+              { type: 'string', description: 'An agent name or agent@host from peers.' },
+              {
+                type: 'object',
+                properties: {
+                  agent: { type: 'string', description: 'An agent name or agent@host from peers.' },
+                  name: { type: 'string', description: 'Optional display name for the new member.' },
+                  model: { type: 'string', description: 'Optional model override for the new member.' },
+                  effort: { type: 'string', description: 'Optional reasoning effort override.' },
+                  cwd: { type: 'string', description: 'Optional working folder for the new member.' },
+                },
+                required: ['agent'],
+              },
+            ],
+          },
+        },
         add: {
           type: 'array',
           items: {
@@ -75,6 +96,20 @@ export const PEER_TOOLS = [
         take: { type: 'string', description: 'The id of a free task: it is yours until done or drop.' },
         step: { type: 'number', description: 'How many steps of your task are done.' },
         done: { type: 'string', description: 'Your task is finished. First line: what came of it, one short sentence for people. Below: what the others need to know.' },
+        report: {
+          type: 'object',
+          description: 'Optional handoff with done. These are your claims. Use made for actual output files.',
+          properties: {
+            summary: { type: 'string' },
+            changed: { type: 'array', items: { type: 'string' } },
+            checks: { type: 'array', items: {
+              type: 'object',
+              properties: { name: { type: 'string' }, state: { type: 'string', enum: ['passed', 'failed', 'skipped'] } },
+              required: ['name', 'state'],
+            } },
+            remaining: { type: 'array', items: { type: 'string' } },
+          },
+        },
         made: { type: 'array', items: { type: 'string' }, description: 'With done: up to 12 files you created or changed as the result of this task, not every file you touched. Paths from your working folder, or absolute.' },
         drop: { type: 'string', description: 'Give your task back, and why.' },
         ask: { type: 'string', description: 'A decision on your task only the person can make; give `options` if there are some.' },

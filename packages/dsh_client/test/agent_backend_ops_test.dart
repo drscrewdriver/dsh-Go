@@ -961,6 +961,56 @@ void main() {
       {'op': 'channel-models', 'channelId': 'relay', 'endpoints': {'openai': 'https://override.example.com/v1'}},
     ]);
   });
+
+  test('AgentSessionSummary and AgentLiveSession treat non-positive epoch timestamps as null', () async {
+    const validMs = 1760000000000;
+    for (final raw in <Object?>[null, 0, -1, 0.0, -500.0, '0']) {
+      final summary = AgentSessionSummary.fromJson({'id': 's', 'title': 't', 'cwd': '/w', 'updatedAt': raw});
+      expect(summary.updatedAt, isNull, reason: 'updatedAt=$raw should parse as null');
+    }
+
+    final validSummary = AgentSessionSummary.fromJson({
+      'id': 's-ok',
+      'title': 't',
+      'cwd': '/w',
+      'updatedAt': validMs,
+    });
+    expect(validSummary.updatedAt, DateTime.fromMillisecondsSinceEpoch(validMs));
+
+    final live = AgentLiveSession.fromJson({
+      'key': 'acp:dsh/s1',
+      'backendId': 'acp:dsh',
+      'sessionId': 's1',
+      'cwd': '/w',
+      'status': 'idle',
+      'startedAt': 0,
+      'lastActive': validMs,
+    });
+    expect(live.startedAt, isNull);
+    expect(live.lastActive, DateTime.fromMillisecondsSinceEpoch(validMs));
+
+    final carrier = _RemoteCarrier((endpoint, args) {
+      expect(endpoint, agentBackendsCallEndpoint);
+      return {
+        'ok': true,
+        'result': {
+          'sessions': [
+            {'id': 'zero', 'title': 'default-workspace', 'cwd': '/w/default-workspace', 'updatedAt': 0},
+            {'id': 'neg', 'title': 'old', 'cwd': '/w/old', 'updatedAt': -10},
+            {'id': 'ok', 'title': 'real', 'cwd': '/w/real', 'updatedAt': validMs},
+          ],
+        },
+      };
+    });
+    final client = DshClient.withCarrier(carrier);
+    addTearDown(client.close);
+    final sessions = await client.agentBackendSessions('acp:dsh');
+    expect(sessions.map((s) => (s.id, s.updatedAt)), [
+      ('zero', null),
+      ('neg', null),
+      ('ok', DateTime.fromMillisecondsSinceEpoch(validMs)),
+    ]);
+  });
 }
 
 class _RemoteCarrier extends DshCarrier {

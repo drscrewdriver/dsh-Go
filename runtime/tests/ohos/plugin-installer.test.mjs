@@ -210,3 +210,35 @@ test('tampered download and cancellation mid-download restore the entire attempt
     tx.finish(false);
   }
 });
+
+test('accepts npm-normalized bin object against string or ./-prefixed archive bin while rejecting drift (#1441)', async t => {
+  const dir = await fixture(t);
+  const goodFetch = packages({
+    'image-size': {
+      '2.0.2': {
+        manifest: { bin: { 'image-size': 'bin/image-size.js' } },
+        archiveManifest: { name: 'image-size', version: '2.0.2', bin: './bin/image-size.js' },
+        files: { 'index.js': 'module.exports = 202;', 'bin/image-size.js': '#!/usr/bin/env node\n' },
+      },
+    },
+  });
+  let tx = beginTransaction(dir);
+  const ok = await runProfileOperation({ dir }, ['add', 'image-size@2.0.2'], opts(goodFetch));
+  assert.equal(ok.exitCode, 0, ok.output);
+  tx.finish(true);
+
+  const badFetch = packages({
+    'tampered-bin': {
+      '1.0.0': {
+        manifest: { bin: { 'tampered-bin': 'bin/good.js' } },
+        archiveManifest: { name: 'tampered-bin', version: '1.0.0', bin: 'bin/evil.js' },
+        files: { 'index.js': 'module.exports = 1;' },
+      },
+    },
+  });
+  tx = beginTransaction(dir);
+  const bad = await runProfileOperation({ dir }, ['add', 'tampered-bin@1.0.0'], opts(badFetch));
+  assert.equal(bad.exitCode, 1);
+  assert.match(bad.output, /manifest.*bin/);
+  tx.finish(false);
+});

@@ -8,17 +8,17 @@ import 'package:flutter/material.dart';
 import '../../desktop/platform.dart';
 import '../../desktop/ui/desktop_paste.dart';
 import '../wallpaper/wallpaper_backdrop.dart';
-
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hive_state.dart';
 import '../chat/agent/agent_mark.dart';
-import '../chat/empty_actions.dart' show quietCardRim;
+import '../common/expand_reveal.dart';
+import '../common/fluid_bits.dart';
 import '../common/pressable.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'hive_doing.dart';
-import 'hive_map.dart' show HiveTint;
+import 'hive_tint.dart';
 
 /// How long ago [time] was at [now], both in milliseconds.
 String hiveAgo(L10n l10n, int time, int now) {
@@ -51,6 +51,7 @@ bool hiveEventListed(HiveEvent event) => event.kind != HiveEventKind.step;
 String hiveSayTo(L10n l10n, String name) =>
     l10n.hiveSayTo(l10n.localeName.startsWith('zh') && RegExp(r'^[ -~]+$').hasMatch(name) ? ' $name ' : name);
 
+/// Who it is: its own mark on a tile a shade off what it lies on.
 class HiveMark extends StatelessWidget {
   const HiveMark(this.agent, {super.key, required this.name, this.size = 22});
 
@@ -61,9 +62,39 @@ class HiveMark extends StatelessWidget {
   final double size;
 
   @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ExcludeSemantics(
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: scheme.onSurface.withValues(alpha: 0.055),
+          shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(size * 0.32)),
+        ),
+        child: SizedBox.square(
+          dimension: size,
+          child: Center(
+            child: HiveGlyph(agent, name: name, size: size * 0.7),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The mark alone, for a line of text or a cell.
+class HiveGlyph extends StatelessWidget {
+  const HiveGlyph(this.agent, {super.key, required this.name, this.size = 18});
+
+  HiveGlyph.of(HiveCell? cell, {super.key, this.size = 18}) : agent = cell?.agent ?? '', name = cell?.name ?? '';
+
+  final String agent;
+  final String name;
+  final double size;
+
+  @override
   Widget build(BuildContext context) => agent == HiveCell.you
-      ? AgentMark.icon(AppIcons.account, size: size, quiet: true)
-      : AgentMark(id: agent, label: name, size: size, quiet: true);
+      ? Icon(AppIcons.account, size: size, color: Theme.of(context).colorScheme.onSurfaceVariant)
+      : AgentGlyph(id: agent, label: name, size: size);
 }
 
 /// Marks, each a little over the one before.
@@ -87,7 +118,7 @@ class HiveMarkStack extends StatelessWidget {
             Positioned(
               left: step * index,
               child: DecoratedBox(
-                decoration: BoxDecoration(color: page, borderRadius: BorderRadius.circular(size * 0.3 + 1)),
+                decoration: BoxDecoration(color: page, borderRadius: BorderRadius.circular(size * 0.32 + 1)),
                 child: Padding(
                   padding: const EdgeInsets.all(1),
                   child: HiveMark(mark.agent, name: mark.name, size: size),
@@ -101,8 +132,8 @@ class HiveMarkStack extends StatelessWidget {
 }
 
 /// How far a room is, a piece a task, in the four states a task has: done is honey, the one
-/// being worked on fills as it goes and a light runs over it, the one that waits for the
-/// person is theirs in colour, and what nobody has is left pale.
+/// being worked on fills as it goes, the one that waits for the person is theirs in colour,
+/// and what nobody has is left pale. When something moves on a light runs over it, once.
 class HiveSegments extends StatefulWidget {
   HiveSegments(RoomView view, {super.key, this.height = 4})
     : parts = [for (final task in view.tasks.values) (part: task.progress, state: task.state)];
@@ -116,31 +147,27 @@ class HiveSegments extends StatefulWidget {
 }
 
 class _HiveSegmentsState extends State<HiveSegments> with SingleTickerProviderStateMixin {
-  late final _light = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600));
+  late final _light = AnimationController(vsync: this, duration: const Duration(milliseconds: 900), value: 1);
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _run();
-  }
+  /// Those that moved on, by place.
+  var _moved = const <int>{};
 
   @override
   void didUpdateWidget(HiveSegments old) {
     super.didUpdateWidget(old);
-    _run();
+    final moved = {
+      for (final (index, each) in widget.parts.indexed)
+        if (index >= old.parts.length || each.part > old.parts[index].part) index,
+    };
+    if (moved.isEmpty || AppMotion.reduced(context)) return;
+    _moved = moved;
+    unawaited(_light.forward(from: 0));
   }
 
   @override
   void dispose() {
     _light.dispose();
     super.dispose();
-  }
-
-  /// The light runs only while something is being worked on.
-  void _run() {
-    final alive = !AppMotion.reduced(context) && widget.parts.any((each) => each.state == RoomTaskState.doing);
-    if (alive == _light.isAnimating) return;
-    alive ? _light.repeat() : _light.stop();
   }
 
   @override
@@ -152,44 +179,47 @@ class _HiveSegmentsState extends State<HiveSegments> with SingleTickerProviderSt
         child: Row(
           spacing: 3,
           children: [
-            for (final (:part, :state) in widget.parts)
+            for (final (index, (:part, :state)) in widget.parts.indexed)
               Expanded(
                 child: ClipRRect(
                   borderRadius: round,
                   child: AnimatedContainer(
                     duration: AppMotion.of(context, AppMotion.standard),
                     color: state == RoomTaskState.need
-                        ? tint.accent.withValues(alpha: 0.9)
-                        : tint.ghost.withValues(alpha: state == RoomTaskState.doing ? 0.26 : 0.2),
+                        ? tint.accent.withValues(alpha: 0.85)
+                        : tint.ghost.withValues(alpha: tint.dark ? 0.16 : 0.13),
                     child: state == RoomTaskState.need
                         ? const SizedBox.expand()
                         : TweenAnimationBuilder<double>(
-                            tween: Tween(end: part.clamp(0, 1)),
+                            // Taken and not a step done yet: a sliver, so it reads as begun.
+                            tween: Tween(
+                              end: state == RoomTaskState.doing ? part.clamp(0.12, 1.0) : part.clamp(0.0, 1.0),
+                            ),
                             duration: AppMotion.of(context, AppMotion.slow),
                             curve: AppMotion.glide,
                             builder: (context, value, _) => FractionallySizedBox(
                               alignment: AlignmentDirectional.centerStart,
-                              // Taken and not a step done yet: a sliver, so it reads as begun.
-                              widthFactor: state == RoomTaskState.doing ? value.clamp(0.12, 1.0) : value,
-                              child: state != RoomTaskState.doing
-                                  ? ColoredBox(color: tint.honey, child: const SizedBox.expand())
-                                  : AnimatedBuilder(
-                                      animation: _light,
-                                      builder: (context, _) => DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          gradient: LinearGradient(
-                                            begin: Alignment(-3 + _light.value * 6, 0),
-                                            end: Alignment(-1 + _light.value * 6, 0),
+                              widthFactor: value,
+                              child: AnimatedBuilder(
+                                animation: _light,
+                                builder: (context, _) => DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: tint.honey,
+                                    gradient: !_moved.contains(index) || _light.value >= 1
+                                        ? null
+                                        : LinearGradient(
+                                            begin: Alignment(-3 + _light.value * 4, 0),
+                                            end: Alignment(-1 + _light.value * 4, 0),
                                             colors: [
-                                              tint.honey.withValues(alpha: 0.78),
-                                              Color.lerp(tint.honey, Colors.white, 0.55)!,
-                                              tint.honey.withValues(alpha: 0.78),
+                                              tint.honey,
+                                              Color.lerp(tint.honey, Colors.white, 0.7)!,
+                                              tint.honey,
                                             ],
                                           ),
-                                        ),
-                                        child: const SizedBox.expand(),
-                                      ),
-                                    ),
+                                  ),
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
                             ),
                           ),
                   ),
@@ -223,16 +253,20 @@ class HivePane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context), tint = HiveTint.of(context), tap = onTap == null ? null : feelTap(onTap!);
-    final shape = RoundedSuperellipseBorder(
-      borderRadius: BorderRadius.all(Radius.circular(radius)),
-      side: BorderSide(color: quietCardRim(theme), width: 0.5),
-    );
-    final pane = Material(
-      color: solid ? tint.solid : Colors.white.withValues(alpha: tint.dark ? 0.07 : 0.62),
-      shape: shape,
-      clipBehavior: Clip.antiAlias,
-      child: tap == null ? child : InkWell(onTap: tap, customBorder: shape, child: child),
+    final tint = HiveTint.of(context), tap = onTap == null ? null : feelTap(onTap!);
+    final shape = RoundedSuperellipseBorder(borderRadius: BorderRadius.all(Radius.circular(radius)));
+    final pane = DecoratedBox(
+      // It stands off the page by its shade and this, without a line round it.
+      decoration: ShapeDecoration(
+        shape: shape,
+        shadows: tint.lift(solid: solid),
+      ),
+      child: Material(
+        color: solid ? tint.solid : tint.pane,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: tap == null ? child : InkWell(onTap: tap, customBorder: shape, child: child),
+      ),
     );
     if (tap == null) return pane;
     return Semantics(
@@ -298,8 +332,8 @@ class _HiveInputState extends State<HiveInput> {
     if (!isDesktopPasteKeyEvent(event)) return KeyEventResult.ignored;
     if (!_pasting) {
       _pasting = true;
-      final editable =
-          (FocusManager.instance.primaryFocus ?? widget.focusNode)?.context?.findAncestorStateOfType<EditableTextState>();
+      final editable = (FocusManager.instance.primaryFocus ?? widget.focusNode)?.context
+          ?.findAncestorStateOfType<EditableTextState>();
       unawaited(
         performDesktopPaste(
           editable: editable,
@@ -332,10 +366,10 @@ class _HiveInputState extends State<HiveInput> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context), tint = HiveTint.of(context);
-    final rim = BorderSide(color: quietCardRim(theme), width: 0.5);
+    final well = theme.colorScheme.onSurface.withValues(alpha: tint.dark ? 0.07 : 0.05);
     final InputBorder border = widget.bare
         ? InputBorder.none
-        : OutlineInputBorder(borderRadius: BorderRadius.circular(widget.height / 2), borderSide: rim);
+        : OutlineInputBorder(borderRadius: BorderRadius.circular(widget.height / 2), borderSide: BorderSide.none);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       spacing: 8,
@@ -366,19 +400,19 @@ class _HiveInputState extends State<HiveInput> {
                 return AdaptiveTextSelectionToolbar.editableText(editableTextState: editableTextState);
               },
               style: theme.textTheme.bodyMedium,
-            decoration: InputDecoration(
-              hintText: widget.hint,
-              hintMaxLines: 1,
-              hintStyle: theme.textTheme.bodyMedium?.copyWith(color: DshColors.of(context).textTertiary),
-              isDense: true,
-              filled: !widget.bare,
-              fillColor: tint.solid.withValues(alpha: tint.dark ? 0.6 : 0.9),
-              contentPadding: EdgeInsets.symmetric(
-                horizontal: widget.bare ? 4 : 16,
-                vertical: (widget.height - 21) / 2,
-              ),
-              enabledBorder: border,
-              border: border,
+              decoration: InputDecoration(
+                hintText: widget.hint,
+                hintMaxLines: 1,
+                hintStyle: theme.textTheme.bodyMedium?.copyWith(color: DshColors.of(context).textTertiary),
+                isDense: true,
+                filled: !widget.bare,
+                fillColor: well,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: widget.bare ? 4 : 16,
+                  vertical: (widget.height - 21) / 2,
+                ),
+                enabledBorder: border,
+                border: border,
                 focusedBorder: widget.bare
                     ? border
                     : OutlineInputBorder(
@@ -408,10 +442,7 @@ class _HiveInputState extends State<HiveInput> {
                     child: AnimatedContainer(
                       duration: AppMotion.of(context, AppMotion.quick),
                       curve: AppMotion.std,
-                      decoration: ShapeDecoration(
-                        shape: CircleBorder(side: ready ? BorderSide.none : rim),
-                        color: ready ? scheme.primary : tint.solid.withValues(alpha: tint.dark ? 0.6 : 0.9),
-                      ),
+                      decoration: ShapeDecoration(shape: const CircleBorder(), color: ready ? scheme.primary : well),
                       child: Icon(
                         AppIcons.send,
                         size: widget.height * 0.44,
@@ -441,15 +472,14 @@ class HiveKey extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context), scheme = theme.colorScheme, tint = HiveTint.of(context);
-    final shape = StadiumBorder(side: on ? BorderSide.none : BorderSide(color: quietCardRim(theme), width: 0.5));
+    final theme = Theme.of(context), scheme = theme.colorScheme;
     return Semantics(
       selected: on,
       button: true,
       child: Pressable(
         child: Material(
-          color: on ? scheme.primary.withValues(alpha: 0.14) : Colors.white.withValues(alpha: tint.dark ? 0.07 : 0.62),
-          shape: shape,
+          color: on ? scheme.primary.withValues(alpha: 0.14) : scheme.onSurface.withValues(alpha: 0.055),
+          shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: feelTap(onTap),
@@ -485,52 +515,207 @@ class HiveKey extends StatelessWidget {
   }
 }
 
-/// The steps of a task: those done, the one it is at, those to come.
-class HiveSteps extends StatelessWidget {
+/// Something small that has a name: a file, a model, a folder. A tap opens it.
+class HiveChip extends StatelessWidget {
+  const HiveChip({super.key, required this.label, required this.onTap, this.icon, this.faint = false});
+
+  final String label;
+  final IconData? icon;
+
+  /// Known of, but out of reach.
+  final bool faint;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), scheme = theme.colorScheme, tap = onTap == null ? null : feelTap(onTap!);
+    return Semantics(
+      button: tap != null,
+      label: label,
+      excludeSemantics: true,
+      onTap: tap,
+      child: Pressable(
+        onTap: tap,
+        child: Opacity(
+          opacity: faint ? 0.6 : 1,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 220),
+            padding: EdgeInsets.fromLTRB(icon == null ? 10 : 8, 5, 10, 5),
+            decoration: ShapeDecoration(
+              shape: const RoundedSuperellipseBorder(borderRadius: AppShape.radiusSm),
+              color: scheme.onSurface.withValues(alpha: theme.brightness == Brightness.dark ? 0.08 : 0.05),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 5,
+              children: [
+                if (icon case final icon?) Icon(icon, size: 13, color: scheme.onSurfaceVariant),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurface.withValues(alpha: 0.82)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The steps of a task: a piece each, and the name of the one it is at. A tap names all of
+/// them, in the order they are taken.
+class HiveSteps extends StatefulWidget {
   const HiveSteps(this.task, {super.key});
 
   final RoomTask task;
 
   @override
+  State<HiveSteps> createState() => _HiveStepsState();
+}
+
+class _HiveStepsState extends State<HiveSteps> {
+  bool _open = false;
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context), tint = HiveTint.of(context), colors = DshColors.of(context);
-    if (task.steps.isEmpty) return const SizedBox.shrink();
-    final working = task.state == RoomTaskState.doing;
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final (index, step) in task.steps.indexed)
-          AnimatedContainer(
-            duration: AppMotion.of(context, AppMotion.standard),
-            curve: AppMotion.std,
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-            decoration: ShapeDecoration(
-              color: working && index == task.step
-                  ? tint.honey
-                  : index < task.step
-                  ? tint.ghost.withValues(alpha: 0)
-                  : tint.ghost.withValues(alpha: 0.13),
-              shape: StadiumBorder(
-                side: index < task.step
-                    ? BorderSide(color: tint.ghost.withValues(alpha: 0.2), width: 0.5)
-                    : BorderSide.none,
+    final theme = Theme.of(context), tint = HiveTint.of(context), colors = DshColors.of(context), task = widget.task;
+    final steps = task.steps, done = task.state == RoomTaskState.done;
+    if (steps.isEmpty) return const SizedBox.shrink();
+    final at = done ? steps.length : task.step.clamp(0, steps.length);
+    final now = at < steps.length ? steps[at] : steps.last;
+    return Semantics(
+      button: true,
+      expanded: _open,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: feelTap(() => setState(() => _open = !_open)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                spacing: 3,
+                children: [
+                  for (final (index, _) in steps.indexed)
+                    Expanded(
+                      child: TweenAnimationBuilder<double>(
+                        // The one it is at has begun.
+                        tween: Tween(
+                          end: index < at
+                              ? 1
+                              : index == at && task.state == RoomTaskState.doing
+                              ? 0.4
+                              : 0,
+                        ),
+                        duration: AppMotion.of(context, AppMotion.slow),
+                        curve: AppMotion.glide,
+                        builder: (context, value, _) => CustomPaint(
+                          size: const Size.fromHeight(4),
+                          painter: _Piece(value, tint.honey, tint.ghost.withValues(alpha: tint.dark ? 0.16 : 0.13)),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-            child: Text(
-              step,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: working && index == task.step
-                    ? (tint.dark ? const Color(0xFF2A1E05) : Colors.white)
-                    : index < task.step
-                    ? colors.textTertiary
-                    : theme.colorScheme.onSurfaceVariant,
+            ExpandReveal(
+              open: !_open,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FluidTextSwap(
+                      value: now,
+                      child: Text(
+                        now,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
+                    ),
+                  ),
+                  if (steps.length > 1) Icon(AppIcons.expand, size: 11, color: colors.textTertiary),
+                ],
               ),
             ),
-          ),
-      ],
+            ExpandReveal(
+              open: _open,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (index, step) in steps.indexed)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2.5),
+                      child: Row(
+                        spacing: 8,
+                        children: [
+                          SizedBox.square(
+                            dimension: 12,
+                            child: index < at
+                                ? Icon(AppIcons.done, size: 12, color: tint.honeyInk)
+                                : Center(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: index == at ? tint.honey : tint.ghost.withValues(alpha: 0.28),
+                                      ),
+                                      child: SizedBox.square(dimension: index == at ? 6 : 4),
+                                    ),
+                                  ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              step,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: index == at
+                                    ? theme.colorScheme.onSurface
+                                    : index < at
+                                    ? theme.colorScheme.onSurfaceVariant
+                                    : colors.textTertiary,
+                                fontWeight: index == at ? FontWeight.w600 : null,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
+}
+
+/// A piece of a bar, so far full.
+class _Piece extends CustomPainter {
+  _Piece(this.part, this.full, this.empty);
+
+  final double part;
+  final Color full;
+  final Color empty;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final piece = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(size.height / 2));
+    canvas
+      ..drawRRect(piece, Paint()..color = empty)
+      ..clipRRect(piece);
+    if (part > 0) canvas.drawRect(Rect.fromLTWH(0, 0, size.width * part, size.height), Paint()..color = full);
+  }
+
+  @override
+  bool shouldRepaint(_Piece old) => old.part != part || old.full != full || old.empty != empty;
 }
 
 /// Who sits in [room], as marks.
@@ -574,6 +759,27 @@ Future<bool> hiveTry(BuildContext context, Future<void> Function() ask) async {
     messenger?.showSnackBar(SnackBar(content: Text(l10n.roomFailed(error.message))));
     return false;
   }
+}
+
+/// What scrolls runs out softly at its ends, [top] and [bottom] high, instead of being cut.
+class HiveFade extends StatelessWidget {
+  const HiveFade({super.key, required this.top, required this.bottom, required this.child});
+
+  final double top;
+  final double bottom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    shaderCallback: (rect) => LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: const [Colors.transparent, Colors.black, Colors.black, Colors.transparent],
+      stops: [0, (top / rect.height).clamp(0.0, 0.5), 1 - (bottom / rect.height).clamp(0.0, 0.5), 1],
+    ).createShader(rect),
+    blendMode: BlendMode.dstIn,
+    child: child,
+  );
 }
 
 /// What the hive's pages stand on: the person's wallpaper, as the chat does. A computer's

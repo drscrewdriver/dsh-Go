@@ -218,7 +218,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     /** The phone's own island came or went (LiveActivity found out on its thread), or DSH said something new. */
     private val islandListener: () -> Unit = { main.post { if (pill != null) syncWindows() } }
-    private val thoughtListener: () -> Unit = { main.post { if (pill != null && !fold.folded) renderPill() } }
+    private val thoughtListener: () -> Unit = { main.post { if (pill != null) { if (fold.folded) beam.stir() else renderPill() } } }
 
     init {
         spot = OverlayPrefs.spot(overlayPrefs)
@@ -809,11 +809,12 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     /**
      * The edge beam: on while the control shows for a live task on the person's own screen (not on
      * the background screen, not once 已停止, not while the handoff card has the screen, never with
-     * 屏幕边缘光效 off), still and faint while paused, not drawn during a screenshot or an injected
+     * 屏幕边缘光效 off), one slow breath all round while a question waits, still and faint while
+     * paused or when nothing has happened for a while, not drawn during a screenshot or an injected
      * stroke.
      */
     private fun syncBeam() {
-        beam.set(on = edgeGlow && pill != null && !stoppedNote && handoffCard == null && !onBackground(), paused = paused)
+        beam.set(on = edgeGlow && pill != null && !stoppedNote && handoffCard == null && !onBackground(), paused = paused, asking = waiting())
         beam.setHidden(captureHidden || passThrough)
     }
 
@@ -1988,11 +1989,13 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     }
 
     private fun add(view: View, params: WindowManager.LayoutParams): Boolean = try {
-        wm.addView(view, params); true
+        if (view is IslandStage) view.attach(wm, params) else wm.addView(view, params)
+        true
     } catch (e: Exception) { Log.w(TAG, "overlay addView failed", e); false }
 
     private fun update(view: View, params: WindowManager.LayoutParams) {
-        try { if (view.isAttachedToWindow) wm.updateViewLayout(view, params) } catch (e: Exception) { Log.w(TAG, "overlay update failed", e) }
+        if (!view.isAttachedToWindow) return
+        try { if (view is IslandStage) view.update(params) else wm.updateViewLayout(view, params) } catch (e: Exception) { Log.w(TAG, "overlay update failed", e) }
     }
 
     private fun remove(view: View) {

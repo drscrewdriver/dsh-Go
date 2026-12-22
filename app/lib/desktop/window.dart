@@ -10,7 +10,7 @@
 // Nothing here runs off the desktop: [init] does nothing there.
 
 import 'dart:async';
-import 'dart:io' show File, Platform, exit;
+import 'dart:io' show File, PathNotFoundException, Platform, Process, exit;
 
 import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
 import 'package:flutter/widgets.dart';
@@ -39,11 +39,83 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
 
   static const minimumSize = Size(880, 600);
   static const _defaultSize = Size(1180, 760);
-  static const _trayIcon = 'desktop/app_icon.ico';
   static const _closeToTrayKey = 'desktop.close_to_tray';
   static const _boundsKey = 'desktop.window_bounds';
   static const _maximizedKey = 'desktop.window_maximized';
   static const _windowsChannel = windowsChannel;
+
+  /// Asset path under `data/flutter_assets/` passed to `tray_manager`.
+  @visibleForTesting
+  static String trayIconAsset({bool? isLinux}) =>
+      (isLinux ?? Platform.isLinux) ? 'desktop/app_icon.png' : 'desktop/app_icon.ico';
+
+  /// XDG autostart desktop-entry path (`$XDG_CONFIG_HOME/autostart/dsh-go.desktop`
+  /// or `$HOME/.config/autostart/dsh-go.desktop`), or null when neither is set.
+  @visibleForTesting
+  static String? linuxAutoStartPath({Map<String, String>? environment}) {
+    final env = environment ?? Platform.environment;
+    final xdg = env['XDG_CONFIG_HOME']?.trim();
+    final String configDir;
+    if (xdg != null && xdg.isNotEmpty) {
+      configDir = xdg.replaceFirst(RegExp(r'[\\/]+$'), '');
+    } else {
+      final home = env['HOME']?.trim();
+      if (home == null || home.isEmpty) return null;
+      configDir = '${home.replaceFirst(RegExp(r'[\\/]+$'), '')}/.config';
+    }
+    return '$configDir/autostart/dsh-go.desktop';
+  }
+
+  /// Executable path written into Linux XDG autostart. Inside an AppImage,
+  /// `Platform.resolvedExecutable` points at an ephemeral `/tmp/.mount_*` path
+  /// that disappears on exit, so prefer the persistent `APPIMAGE` file path.
+  @visibleForTesting
+  static String linuxAutoStartExecutable({String? resolvedExecutable, Map<String, String>? environment}) {
+    final env = environment ?? Platform.environment;
+    final appImage = env['APPIMAGE']?.trim();
+    if (appImage != null && appImage.isNotEmpty && !appImage.contains('\n') && !appImage.contains('\r')) {
+      return appImage;
+    }
+    return resolvedExecutable ?? Platform.resolvedExecutable;
+  }
+
+  /// Freedesktop `.desktop` file content for Linux login autostart.
+  @visibleForTesting
+  static String linuxAutoStartEntry(String executable) {
+    final trimmed = executable.trim();
+    if (trimmed.isEmpty || trimmed.contains('\n') || trimmed.contains('\r')) {
+      throw ArgumentError.value(executable, 'executable', 'must be a non-empty single-line path');
+    }
+    return '[Desktop Entry]\n'
+        'Type=Application\n'
+        'Version=1.0\n'
+        'Name=DSH Go\n'
+        'Exec=${_escapeDesktopExecArg(trimmed)} --minimized\n'
+        'Terminal=false\n'
+        'X-GNOME-Autostart-enabled=true\n';
+  }
+
+  static String _escapeDesktopExecArg(String value) {
+    final out = StringBuffer('"');
+    for (var i = 0; i < value.length; i++) {
+      switch (value[i]) {
+        case r'\':
+          out.write(r'\\\\');
+        case '"':
+          out.write(r'\\"');
+        case r'$':
+          out.write(r'\\$');
+        case '`':
+          out.write(r'\\`');
+        case '%':
+          out.write('%%');
+        default:
+          out.write(value[i]);
+      }
+    }
+    out.write('"');
+    return out.toString();
+  }
 
   final isMaximized = ValueNotifier(false);
 
@@ -56,7 +128,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   /// Closing the window hides it to the tray (设置). Off, closing quits.
   final closeToTray = ValueNotifier(true);
 
-  /// Launch minimized to the system tray on Windows sign-in (HKCU Run).
+  /// Launch minimized to the system tray on sign-in (Windows HKCU Run / Linux XDG autostart).
   final autoStart = ValueNotifier(false);
 
   final _pairRequests = StreamController<void>.broadcast();
@@ -68,6 +140,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   bool _softwareRender = false;
   bool _switchingRenderMode = false;
   Locale? _trayLocale;
+  Brightness? _syncedBrightness;
   bool _quitting = false;
   Timer? _saveBounds;
   SharedPreferences? _prefs;
@@ -92,6 +165,21 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
 
   @visibleForTesting
   bool? debugUseNativeWindowsTray;
+
+  @visibleForTesting
+  bool? debugIsWindows;
+
+  @visibleForTesting
+  bool? debugIsLinux;
+
+  @visibleForTesting
+  Map<String, String>? debugEnvironment;
+
+  @visibleForTesting
+  String? debugResolvedExecutable;
+
+  @visibleForTesting
+  Future<bool> Function()? debugLinuxTrayHostAvailable;
 
   /// The tray menu's 配对手机: the screens show the pairing page. The window is already in front.
   Stream<void> get onPairRequested => _pairRequests.stream;
@@ -161,39 +249,98 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     await _prefs?.setBool(_closeToTrayKey, value);
   }
 
+  bool get _isWindows => debugIsWindows ?? Platform.isWindows;
+  bool get _isLinux => debugIsLinux ?? Platform.isLinux;
+
+  /// Whether this window is running on Linux (overridable in tests via [debugIsLinux]).
+  bool get isLinux => _isLinux;
+
+  /// Matches native GTK3 chrome (AppIndicator tray menu, file chooser dialogs) to the app theme on Linux.
+  Future<void> syncBrightness(Brightness brightness) async {
+    if (!_isLinux || _syncedBrightness == brightness) return;
+    _syncedBrightness = brightness;
+    try {
+      await windowManager.setBrightness(brightness);
+    } on Object {
+      // Tests and older runners without setBrightness keep running silently.
+    }
+  }
+
   Future<bool> setAutoStart(bool value) async {
-    if (!Platform.isWindows) {
+    if (_isWindows) {
+      try {
+        final ok = await _windowsChannel.invokeMethod<bool>('setAutoStart', {'enabled': value});
+        if (ok == true) {
+          autoStart.value = value;
+          return true;
+        }
+      } on Object catch (e, s) {
+        debugPrint('Auto-start update failed: $e\n$s');
+      }
+      return false;
+    }
+    if (_isLinux) {
+      return _setLinuxAutoStart(value);
+    }
+    return false;
+  }
+
+  Future<bool> _setLinuxAutoStart(bool value) async {
+    final path = linuxAutoStartPath(environment: debugEnvironment);
+    if (path == null) return false;
+    final file = File(path);
+    try {
+      if (value) {
+        final executable = linuxAutoStartExecutable(
+          resolvedExecutable: debugResolvedExecutable,
+          environment: debugEnvironment,
+        );
+        final content = linuxAutoStartEntry(executable);
+        await file.parent.create(recursive: true);
+        await file.writeAsString(content);
+      } else {
+        try {
+          await file.delete();
+        } on PathNotFoundException {
+          // Already absent: disabling auto-start is idempotent.
+        }
+      }
       autoStart.value = value;
       return true;
-    }
-    try {
-      final ok = await _windowsChannel.invokeMethod<bool>('setAutoStart', {'enabled': value});
-      if (ok == true) {
-        autoStart.value = value;
-        return true;
-      }
     } on Object catch (e, s) {
-      debugPrint('Auto-start update failed: $e\n$s');
+      debugPrint('Linux auto-start update failed: $e\n$s');
     }
     return false;
   }
 
   Future<void> _syncAutoStart() async {
-    if (!Platform.isWindows) return;
-    try {
-      final enabled = await _windowsChannel.invokeMethod<bool>('getAutoStart');
-      if (enabled != null) {
-        autoStart.value = enabled;
+    if (_isWindows) {
+      try {
+        final enabled = await _windowsChannel.invokeMethod<bool>('getAutoStart');
+        if (enabled != null) {
+          autoStart.value = enabled;
+        }
+      } on Object {
+        // Older runners or tests without getAutoStart leave the default false.
       }
-    } on Object {
-      // Older runners or tests without getAutoStart leave the default false.
+      return;
+    }
+    if (_isLinux) {
+      final path = linuxAutoStartPath(environment: debugEnvironment);
+      if (path == null) return;
+      try {
+        autoStart.value = await File(path).exists();
+      } on Object {
+        // Unreadable autostart directory leaves the default false.
+      }
     }
   }
 
   Widget dragArea({required Widget child}) => isDesktop ? DragToMoveArea(child: child) : child;
 
   /// Edges and corners that resize a window drawn without a frame.
-  Widget resizeArea({required Widget child}) => isDesktop ? DragToResizeArea(child: child) : child;
+  Widget resizeArea({required Widget child, double resizeEdgeSize = 5}) =>
+      isDesktop ? DragToResizeArea(resizeEdgeSize: resizeEdgeSize, child: child) : child;
 
   @override
   void minimize() => unawaited(windowManager.minimize());
@@ -273,15 +420,19 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     final rect = Rect.fromLTWH(v[0]!, v[1]!, v[2]!, v[3]!);
     if (rect.width < minimumSize.width || rect.height < minimumSize.height) return null;
     // A window left on a screen that is gone would open out of reach.
-    final displays = await screenRetriever.getAllDisplays();
-    final visible = displays.any((d) {
-      final area = (d.visiblePosition ?? Offset.zero) & (d.visibleSize ?? d.size);
-      return reachable(rect, area);
-    });
-    return visible ? rect : null;
+    try {
+      final displays = await screenRetriever.getAllDisplays();
+      final visible = displays.any((d) {
+        final area = (d.visiblePosition ?? Offset.zero) & (d.visibleSize ?? d.size);
+        return reachable(rect, area);
+      });
+      return visible ? rect : null;
+    } on Object {
+      return null;
+    }
   }
 
-  bool get _useNativeWindowsTray => debugUseNativeWindowsTray ?? Platform.isWindows;
+  bool get _useNativeWindowsTray => debugUseNativeWindowsTray ?? _isWindows;
 
   List<Map<String, Object?>> _nativeMenuItems(L10n l10n) => [
     {'key': 'open', 'label': l10n.desktopWindowTrayOpen},
@@ -329,6 +480,34 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     return '$exeDir\\data\\flutter_assets\\desktop\\app_icon.ico';
   }
 
+  /// Probes whether an active freedesktop StatusNotifier tray host is running on Linux.
+  /// `tray_manager` 0.5.x reports success even when no panel displays AppIndicator icons
+  /// (e.g. stock GNOME Wayland without an AppIndicator extension), which would otherwise
+  /// hide the window with no tray to reopen it.
+  Future<bool> _linuxTrayHostAvailable() async {
+    final override = debugLinuxTrayHostAvailable;
+    if (override != null) return override();
+    try {
+      final result = await Process.run('gdbus', const [
+        'call',
+        '--session',
+        '--dest',
+        'org.kde.StatusNotifierWatcher',
+        '--object-path',
+        '/StatusNotifierWatcher',
+        '--method',
+        'org.freedesktop.DBus.Properties.Get',
+        'org.kde.StatusNotifierWatcher',
+        'IsStatusNotifierHostRegistered',
+      ]).timeout(const Duration(seconds: 2));
+      if (result.exitCode != 0) return false;
+      final out = result.stdout is String ? (result.stdout as String).toLowerCase() : '';
+      return out.contains('true');
+    } on Object {
+      return false;
+    }
+  }
+
   Future<void> _initTray() async {
     if (_useNativeWindowsTray) {
       try {
@@ -352,9 +531,17 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
       return;
     }
 
+    if (_isLinux && !await _linuxTrayHostAvailable()) {
+      debugPrint('Tray unavailable: no active StatusNotifier host detected');
+      return;
+    }
+
     try {
-      await trayManager.setIcon(_trayIcon);
-      await trayManager.setToolTip(appL10n.desktopWindowTrayTip);
+      await trayManager.setIcon(trayIconAsset(isLinux: _isLinux));
+      // tray_manager 0.5.x on Linux (AppIndicator) does not implement setToolTip and throws MissingPluginException.
+      if (!_isLinux) {
+        await trayManager.setToolTip(appL10n.desktopWindowTrayTip);
+      }
       await _setTrayMenu(appL10n);
       trayManager.addListener(this);
       _nativeWindowsTray = false;
@@ -388,7 +575,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
       items: [
         MenuItem(key: 'open', label: l10n.desktopWindowTrayOpen),
         MenuItem(key: 'pair', label: l10n.desktopWindowTrayPair),
-        MenuItem(key: 'check_update', label: l10n.desktopWindowTrayCheckUpdate),
+        if (!_isLinux) MenuItem(key: 'check_update', label: l10n.desktopWindowTrayCheckUpdate),
         MenuItem.separator(),
         MenuItem(key: 'quit', label: l10n.desktopWindowTrayQuit),
       ],
@@ -406,7 +593,9 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
           'items': _nativeMenuItems(l10n),
         });
       } else {
-        await trayManager.setToolTip(l10n.desktopWindowTrayTip);
+        if (!_isLinux) {
+          await trayManager.setToolTip(l10n.desktopWindowTrayTip);
+        }
         await _setTrayMenu(l10n);
       }
     } on Object {
@@ -450,6 +639,9 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   Future<void> debugInitTray() => _initTray();
 
   @visibleForTesting
+  Future<void> debugSyncAutoStart() => _syncAutoStart();
+
+  @visibleForTesting
   void debugReset() {
     _saveBounds?.cancel();
     _saveBounds = null;
@@ -461,12 +653,18 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     _softwareRender = false;
     _switchingRenderMode = false;
     _trayLocale = null;
+    _syncedBrightness = null;
     _quitting = false;
     closeToTray.value = true;
     autoStart.value = false;
     isMaximized.value = false;
     onBeforeQuit = null;
     debugUseNativeWindowsTray = null;
+    debugIsWindows = null;
+    debugIsLinux = null;
+    debugEnvironment = null;
+    debugResolvedExecutable = null;
+    debugLinuxTrayHostAvailable = null;
     debugExit = exit;
     debugQuitGrace = const Duration(seconds: 2);
     debugBeforeQuitTimeout = const Duration(milliseconds: 2500);

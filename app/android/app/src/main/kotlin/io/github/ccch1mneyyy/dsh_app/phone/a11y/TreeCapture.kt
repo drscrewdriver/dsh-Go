@@ -120,6 +120,23 @@ internal object TreeCapture {
         val rect = Rect()
     }
 
+    /** Read only the selected window. No active-window fallback or text from other event sources. */
+    fun readWindow(window: AccessibilityWindowInfo, deadline: Long, allowed: (String) -> Boolean): UiWindow? {
+        val root = window.root ?: return null
+        val st = State(deadline, null, null, null)
+        try {
+            val pkg = root.packageName?.toString() ?: return null
+            if (root.windowId != window.id || !allowed(pkg) || !root.isVisibleToUser) return null
+            window.getBoundsInScreen(st.rect)
+            val bounds = Box(st.rect.left, st.rect.top, st.rect.right, st.rect.bottom)
+            val tree = convert(root, 0, st) ?: return null
+            if (st.truncated || st.partial || SystemClock.uptimeMillis() > deadline) return null
+            return UiWindow(window.id, WindowKind.APP, pkg, window.title?.toString(), bounds, tree)
+        } finally {
+            if (st.natives.isEmpty()) release(root) else st.natives.forEach(::release)
+        }
+    }
+
     fun capture(service: AccessibilityService, screen: Box, ownPackage: String, budgetMs: Long, typedTransitions: Long? = null,
                 typedEvents: Long? = null, imageTransitions: Long? = null, driverGeneration: Long? = null): Capture {
         val st = State(SystemClock.uptimeMillis() + budgetMs, typedTransitions, typedEvents, (service as? PhoneA11yService)?.eventTexts)

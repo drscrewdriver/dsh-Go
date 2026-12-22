@@ -1,20 +1,17 @@
 // A room read at a glance and read back: at the side, first where it stands in three parts
 // (what got done, what is held up, what waits for the person), then its hours down a slim
 // axis as the chat's own timeline has them: a square for work, a ring for talk, the time
-// beside the mark and a card under it, a stretch with nothing in it folded to a dashed line.
+// beside the mark and what it was under it, a stretch with nothing in it folded to a dashed line.
 // All of it is worked out from the room's records; no model writes it.
 //
 // ```
-//  小结                      2/5 ▰▰▰▱▱
-//  · 找出重复提交  连点两次会发出两个请求
-//  ┌ 卡着 ───────────────────────────┐
-//  │ · DSH 在「改接口超时」上 6 分钟没动静 │
-//  └────────────────────────────────┘
+//  ● 时间解析要不要引一个小依赖？
+//  ✓ 找出重复提交  连点两次会发出两个请求
 //
 //  ■ 21:40
-//    ┌ Claude 做完了「给提交按钮上锁」 ┐
+//  │ ✳ 做完了「给提交按钮上锁」
 //  ┊ 休止 35 分钟
-//  ○ 21:02  · 3 句话
+//  ○ 21:02 · 3 句话
 // ```
 
 import 'package:dsh_client/dsh_client.dart';
@@ -24,110 +21,28 @@ import 'package:intl/intl.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hive_state.dart';
+import '../common/smooth_size.dart';
+import '../common/pressable.dart';
+import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'hive_ask.dart' show hiveAsksOf;
 import 'hive_bits.dart';
 import 'hive_doing.dart';
-import 'hive_map.dart' show HiveTint;
+import 'hive_tint.dart';
 import 'room_live.dart' show roomSpan;
 
-/// A small round mark and a line of words after it.
-class _Bullet extends StatelessWidget {
-  const _Bullet(this.text, {this.lead, this.mark});
+/// Where [room] stands: what waits for the person, what is held up, and what got done, the
+/// latest first. A line each, a mark in front that says which of the three it is.
+class RoomDigest extends StatefulWidget {
+  const RoomDigest._({required this.yours, required this.held, required this.done});
 
-  final String text;
+  final List<String> yours;
+  final List<String> held;
+  final List<RoomTask> done;
 
-  /// Said first, a little heavier: what the line is about.
-  final String? lead;
-  final Color? mark;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final style = theme.textTheme.bodySmall!.copyWith(color: theme.colorScheme.onSurface, height: 1.5);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 7, right: 8),
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              shape: const CircleBorder(),
-              color: mark ?? theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
-            ),
-            child: const SizedBox.square(dimension: 4),
-          ),
-        ),
-        Expanded(
-          child: Text.rich(
-            TextSpan(
-              children: [
-                if (lead case final lead?)
-                  TextSpan(
-                    text: text.isEmpty ? lead : '$lead  ',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                TextSpan(
-                  text: text,
-                  style: lead == null ? null : TextStyle(color: theme.colorScheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: style,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// A tinted block of lines under a word in its colour: what is held up, what waits for the person.
-class _Callout extends StatelessWidget {
-  const _Callout({required this.label, required this.lines, required this.color});
-
-  final String label;
-  final List<String> lines;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: ShapeDecoration(
-      color: color.withValues(alpha: 0.08),
-      shape: RoundedSuperellipseBorder(
-        borderRadius: AppShape.radiusSm,
-        side: BorderSide(color: color.withValues(alpha: 0.2), width: 0.6),
-      ),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(11, 8, 11, 9),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 4,
-        children: [
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall!.copyWith(color: color, fontWeight: FontWeight.w600),
-          ),
-          for (final line in lines) _Bullet(line, mark: color.withValues(alpha: 0.7)),
-        ],
-      ),
-    ),
-  );
-}
-
-/// Where [room] stands, in three parts. Nothing to say, nothing shown.
-class RoomDigest extends StatelessWidget {
-  const RoomDigest({super.key, required this.room, required this.model, required this.now});
-
-  final HiveRoom room;
-  final HiveModel model;
-  final int now;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n, theme = Theme.of(context), tint = HiveTint.of(context), view = room.view;
+  /// Null where there is nothing to say.
+  static RoomDigest? of(HiveRoom room, HiveModel model, L10n l10n, int now) {
+    final view = room.view;
     String nameOf(String? seat) => view.seats[seat] == null ? '' : hiveSeatName(view.seats[seat]!);
     final done = view.tasks.values.where((task) => task.state == RoomTaskState.done).toList()
       ..sort((a, b) => b.time.compareTo(a.time));
@@ -160,63 +75,107 @@ class RoomDigest extends StatelessWidget {
       for (final cell in model.heldUp(room))
         if (cell.asks.isEmpty) l10n.roomHeldUp(cell.name),
     ];
-    if (done.isEmpty && held.isEmpty && yours.isEmpty) return const SizedBox.shrink();
-    return HivePane(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 11, 14, 13),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [
-            Row(
-              spacing: 9,
-              children: [
-                Expanded(
+    if (done.isEmpty && held.isEmpty && yours.isEmpty) return null;
+    return RoomDigest._(yours: yours, held: held, done: done);
+  }
+
+  @override
+  State<RoomDigest> createState() => _RoomDigestState();
+}
+
+class _RoomDigestState extends State<RoomDigest> {
+  static const _few = 3;
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n, theme = Theme.of(context), tint = HiveTint.of(context), colors = DshColors.of(context);
+    final done = widget.done;
+    return SmoothSize(
+      duration: AppMotion.of(context, AppMotion.collapse),
+      curve: AppMotion.collapseCurve,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 7,
+        children: [
+          for (final line in widget.yours) _Line(line, mark: tint.accent, ink: tint.accent, says: l10n.roomDigestYours),
+          for (final line in widget.held) _Line(line, mark: colors.warning, says: l10n.roomDigestStuck),
+          // What it came to after its name.
+          for (final task in _all ? done : done.take(_few)) _Line(headlineOf(task.result ?? ''), lead: task.title),
+          if (!_all && done.length > _few)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 22),
+                child: Pressable(
+                  onTap: feelTap(() => setState(() => _all = true)),
+                  behavior: HitTestBehavior.opaque,
                   child: Text(
-                    l10n.roomDigestProgress,
-                    style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                    '+${done.length - _few}',
+                    style: AppType.tabular(
+                      theme.textTheme.labelLarge!.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    ),
                   ),
                 ),
-                if (view.tasks.isNotEmpty) ...[
-                  SizedBox(width: 72, child: HiveSegments(view)),
-                  Text(
-                    '${room.done}/${view.tasks.length}',
-                    style: AppType.tabular(
-                      theme.textTheme.labelMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                    ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A line of the digest: ticked off when it is [lead] that got done, else a dot in [mark].
+class _Line extends StatelessWidget {
+  const _Line(this.text, {this.lead, this.mark, this.ink, this.says});
+
+  final String text;
+
+  /// Said first, a little heavier: what the line is about.
+  final String? lead;
+  final Color? mark;
+  final Color? ink;
+
+  /// What [mark] says to whoever does not see it.
+  final String? says;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), scheme = theme.colorScheme, mark = this.mark;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        SizedBox(
+          width: 14,
+          height: 20,
+          child: Center(
+            child: mark == null
+                ? Icon(AppIcons.done, size: 13, color: HiveTint.of(context).honeyInk)
+                : DecoratedBox(
+                    decoration: ShapeDecoration(shape: const CircleBorder(), color: mark),
+                    child: const SizedBox.square(dimension: 6),
                   ),
-                ],
+          ),
+        ),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                if (lead case final lead?) TextSpan(text: text.isEmpty ? lead : '$lead  '),
+                TextSpan(
+                  text: text,
+                  style: lead == null ? null : TextStyle(color: scheme.onSurfaceVariant),
+                ),
               ],
             ),
-            if (done.isEmpty)
-              Text(
-                l10n.roomDigestNothing,
-                style: theme.textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
-              )
-            else
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 3,
-                children: [
-                  // The latest first; what it came to after its name.
-                  for (final task in done.take(3))
-                    _Bullet(headlineOf(task.result ?? ''), lead: task.title, mark: tint.honey),
-                  if (done.length > 3)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 12),
-                      child: Text(
-                        '+${done.length - 3}',
-                        style: theme.textTheme.labelSmall?.copyWith(color: DshColors.of(context).textTertiary),
-                      ),
-                    ),
-                ],
-              ),
-            if (yours.isNotEmpty) _Callout(label: l10n.roomDigestYours, lines: yours, color: tint.accent),
-            if (held.isNotEmpty)
-              _Callout(label: l10n.roomDigestStuck, lines: held, color: DshColors.of(context).warning),
-          ],
+            semanticsLabel: says == null ? null : '$says：$text',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(color: ink ?? scheme.onSurface, height: 1.5),
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -263,7 +222,7 @@ class _RoomChronicleState extends State<RoomChronicle> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n, theme = Theme.of(context), entries = _entries();
+    final l10n = context.l10n, entries = _entries();
     if (entries.isEmpty) return const SizedBox.shrink();
     final shown = _all ? entries : entries.take(RoomChronicle.first).toList();
     final clock = DateFormat.Hm(l10n.localeName), day = DateFormat.Md(l10n.localeName);
@@ -300,10 +259,10 @@ class _RoomChronicleState extends State<RoomChronicle> {
                   : null,
               above: index > 0,
               below: index < shown.length - 1 || shown.length < entries.length,
-              mark: entry.talk ? _Mark.ring(theme.colorScheme.tertiary) : _Mark.square(_colour(context, entry.events)),
-              child: entry.talk
-                  ? _Talk(entry.events, model: widget.model)
-                  : _Work(entry.events, model: widget.model, colour: _colour(context, entry.events)),
+              mark: entry.talk
+                  ? _Mark.ring(DshColors.of(context).textTertiary)
+                  : _Mark.square(_colour(context, entry.events)),
+              child: entry.talk ? _Talk(entry.events, model: widget.model) : _Work(entry.events, model: widget.model),
             ),
           if (index < shown.length - 1)
             if (entry.events.first.time - shown[index + 1].events.last.time case final gap
@@ -504,36 +463,12 @@ class _Axis extends CustomPainter {
       old.above != above || old.below != below || old.dashed != dashed || old.color != color;
 }
 
-/// The card under an entry: a breath of its colour in the fill and at the edge.
-class _Card extends StatelessWidget {
-  const _Card({required this.child, required this.tint});
-
-  final Widget child;
-  final Color tint;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: tint.withValues(alpha: dark ? 0.09 : 0.055),
-        shape: RoundedSuperellipseBorder(
-          borderRadius: AppShape.radiusMd,
-          side: BorderSide(color: tint.withValues(alpha: dark ? 0.22 : 0.16), width: 0.6),
-        ),
-      ),
-      child: Padding(padding: const EdgeInsets.fromLTRB(12, 9, 12, 10), child: child),
-    );
-  }
-}
-
 /// A burst of work: who took, finished, gave back or asked what; steps in between as a number.
 class _Work extends StatelessWidget {
-  const _Work(this.events, {required this.model, required this.colour});
+  const _Work(this.events, {required this.model});
 
   final List<HiveEvent> events;
   final HiveModel model;
-  final Color colour;
 
   @override
   Widget build(BuildContext context) {
@@ -550,54 +485,51 @@ class _Work extends StatelessWidget {
           if (event.kind != HiveEventKind.claim || !done.contains((event.from, event.task?.id))) event,
     ];
     final steps = events.where((event) => event.kind == HiveEventKind.step).length;
-    return _Card(
-      tint: colour,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 5,
-        children: [
-          for (final event in lines.take(4))
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 7,
-              children: [
-                Padding(padding: const EdgeInsets.only(top: 1.5), child: HiveMark.of(model.who(event.from), size: 15)),
-                Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      text: hiveEventText(l10n, event),
-                      children: [
-                        // What it came to, after that it is done.
-                        if (event.kind == HiveEventKind.done)
-                          if (headlineOf(event.task?.result ?? '') case final said when said.isNotEmpty)
-                            TextSpan(
-                              text: '  $said',
-                              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-                            ),
-                      ],
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      height: 1.45,
-                      color: switch (event.kind) {
-                        HiveEventKind.need => tint.accent,
-                        HiveEventKind.trouble || HiveEventKind.back => DshColors.of(context).warning,
-                        _ => theme.colorScheme.onSurface,
-                      },
-                      fontWeight: event.kind == HiveEventKind.done ? FontWeight.w600 : null,
-                    ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 5,
+      children: [
+        for (final event in lines.take(4))
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 7,
+            children: [
+              Padding(padding: const EdgeInsets.only(top: 2.5), child: HiveGlyph.of(model.who(event.from), size: 14)),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: hiveEventText(l10n, event),
+                    children: [
+                      // What it came to, after that it is done.
+                      if (event.kind == HiveEventKind.done)
+                        if (headlineOf(event.task?.result ?? '') case final said when said.isNotEmpty)
+                          TextSpan(
+                            text: '  $said',
+                            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                    ],
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    height: 1.45,
+                    color: switch (event.kind) {
+                      HiveEventKind.need => tint.accent,
+                      HiveEventKind.trouble || HiveEventKind.back => DshColors.of(context).warning,
+                      _ => theme.colorScheme.onSurface,
+                    },
+                    fontWeight: event.kind == HiveEventKind.done ? FontWeight.w600 : null,
                   ),
                 ),
-              ],
-            ),
-          if (lines.length > 4 || steps > 0)
-            Text(
-              [if (lines.length > 4) '+${lines.length - 4}', if (steps > 0) l10n.roomChronicleSteps(steps)].join(' · '),
-              style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(color: faint)),
-            ),
-        ],
-      ),
+              ),
+            ],
+          ),
+        if (lines.length > 4 || steps > 0)
+          Text(
+            [if (lines.length > 4) '+${lines.length - 4}', if (steps > 0) l10n.roomChronicleSteps(steps)].join(' · '),
+            style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(color: faint)),
+          ),
+      ],
     );
   }
 }
@@ -611,36 +543,33 @@ class _Talk extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context), colour = theme.colorScheme.tertiary;
-    return _Card(
-      tint: colour,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 5,
-        children: [
-          for (final event in events.reversed.take(3))
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 7,
-              children: [
-                Padding(padding: const EdgeInsets.only(top: 1.5), child: HiveMark.of(model.who(event.from), size: 15)),
-                Expanded(
-                  child: Text(
-                    event.headline,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(height: 1.45, color: theme.colorScheme.onSurface),
-                  ),
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 5,
+      children: [
+        for (final event in events.reversed.take(3))
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 7,
+            children: [
+              Padding(padding: const EdgeInsets.only(top: 2.5), child: HiveGlyph.of(model.who(event.from), size: 14)),
+              Expanded(
+                child: Text(
+                  event.headline,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(height: 1.45, color: theme.colorScheme.onSurface),
                 ),
-              ],
-            ),
-          if (events.length > 3)
-            Text(
-              '+${events.length - 3}',
-              style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(color: DshColors.of(context).textTertiary)),
-            ),
-        ],
-      ),
+              ),
+            ],
+          ),
+        if (events.length > 3)
+          Text(
+            '+${events.length - 3}',
+            style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(color: DshColors.of(context).textTertiary)),
+          ),
+      ],
     );
   }
 }

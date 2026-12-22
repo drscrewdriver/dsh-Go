@@ -71,6 +71,7 @@ class CompanionHiveRoom {
 
   CompanionHiveRoom copyWith({
     String? title,
+    List<({String agent, String name})>? agents,
     int? last,
     bool? watched,
     bool? finished,
@@ -81,7 +82,7 @@ class CompanionHiveRoom {
     host: host,
     device: device,
     title: title ?? this.title,
-    agents: agents,
+    agents: agents ?? this.agents,
     last: last ?? this.last,
     source: source,
     watched: watched ?? this.watched,
@@ -198,10 +199,14 @@ class CompanionHive extends Notifier<CompanionHiveState> {
     }
   }
 
-  void _set(List<CompanionHiveRoom> rooms, {String? card}) {
+  void _set(List<CompanionHiveRoom> rooms, {String? card, bool clearCard = false}) {
     state = CompanionHiveState(
       rooms: rooms.length > _most ? rooms.sublist(rooms.length - _most) : rooms,
-      card: card == null ? state.card : (room: card, at: _now.microsecondsSinceEpoch),
+      card: clearCard
+          ? null
+          : card == null
+          ? state.card
+          : (room: card, at: _now.microsecondsSinceEpoch),
     );
     final kept = jsonEncode([for (final room in state.rooms) room.toJson()]);
     unawaited(
@@ -209,8 +214,10 @@ class CompanionHive extends Notifier<CompanionHiveState> {
     );
   }
 
-  void _change(String id, CompanionHiveRoom Function(CompanionHiveRoom) change, {String? card}) =>
-      _set([for (final room in state.rooms) room.id == id ? change(room) : room], card: card);
+  void _change(String id, CompanionHiveRoom Function(CompanionHiveRoom) change, {String? card}) {
+    if (state.room(id) == null) return;
+    _set([for (final room in state.rooms) room.id == id ? change(room) : room], card: card);
+  }
 
   // ── following ──────────────────────────────────────────────────────────────
 
@@ -297,8 +304,12 @@ class CompanionHive extends Notifier<CompanionHiveState> {
                 for (final key in keys)
                   if (!room.told.contains(key)) key,
             ];
+            final agents = [
+              for (final seat in live.view.seats.values) (agent: seat.agent, name: hiveSeatName(seat)),
+            ];
             final next = room.copyWith(
               title: live.view.title,
+              agents: agents,
               last: live.last,
               finished: news.any((each) => each.kind == CompanionHiveNewsKind.done),
               told: told.length > 60 ? told.sublist(told.length - 60) : told,
@@ -308,6 +319,8 @@ class CompanionHive extends Notifier<CompanionHiveState> {
               ],
             );
             final same =
+                next.title == room.title &&
+                listEquals(next.agents, room.agents) &&
                 next.last == room.last &&
                 next.finished == room.finished &&
                 listEquals(next.told, room.told) &&
@@ -322,6 +335,8 @@ class CompanionHive extends Notifier<CompanionHiveState> {
   }
 
   void _know(String id, Iterable<String> keys, {String? card}) {
+    _lines.removeWhere((at, _) => at.$1 == id && keys.contains(at.$2));
+    if (state.room(id) == null) return;
     _change(
       id,
       (room) => room.copyWith(
@@ -333,7 +348,6 @@ class CompanionHive extends Notifier<CompanionHiveState> {
       ),
       card: card,
     );
-    _lines.removeWhere((at, _) => at.$1 == id && keys.contains(at.$2));
   }
 
   // ── telling ────────────────────────────────────────────────────────────────
@@ -363,11 +377,14 @@ class CompanionHive extends Notifier<CompanionHiveState> {
     _telling = true;
     final (room, news) = next;
     try {
-      final line = _lines[(room.id, news.key)] ??= await _word(room, news);
+      final cached = _lines[(room.id, news.key)];
+      final line = cached ?? await _word(room, news);
       if (!ref.mounted) return;
-      // While she looked for words the person may have acted on it, or begun to talk.
+      // While she looked for words the person may have acted on it, deleted it, or begun to talk.
       _refresh();
-      if (!(state.room(room.id)?.waiting.contains(news) ?? false) || !_mayTell) return;
+      if (!(state.room(room.id)?.waiting.contains(news) ?? false)) return;
+      if (cached == null) _lines[(room.id, news.key)] = line;
+      if (!_mayTell) return;
       final told = await _agent!.tell((
         // The same thing can come up again later (a member that waits a second time).
         id: '${room.id}/${news.key}/${_now.millisecondsSinceEpoch}',
@@ -381,6 +398,7 @@ class CompanionHive extends Notifier<CompanionHiveState> {
       ));
       if (!told || !ref.mounted) return;
       _spokeAt = _now;
+      if (state.room(room.id) == null) return;
       _know(room.id, [news.key], card: room.id);
     } finally {
       _telling = false;
@@ -492,7 +510,7 @@ class CompanionHive extends Notifier<CompanionHiveState> {
           room.id,
           title: room.view.title,
           agents: [
-            for (final seat in room.view.seats.values) (agent: seat.agent, name: hiveAgentName(seat.agent, seat.label)),
+            for (final seat in room.view.seats.values) (agent: seat.agent, name: hiveSeatName(seat)),
           ],
         ),
       ]);
@@ -504,9 +522,67 @@ class CompanionHive extends Notifier<CompanionHiveState> {
   /// Her reply tells how [room] is: that is no news any more.
   void shown(HiveRoom room, HiveModel model, {bool card = false}) {
     final news = companionHiveNews(room, model, _now.millisecondsSinceEpoch);
-    _know(room.id, [for (final each in news) each.key], card: card ? room.id : null);
+    if (state.room(room.id) != null) {
+      _know(room.id, [for (final each in news) each.key], card: card ? room.id : null);
+    } else if (card) {
+      _set(state.rooms, card: room.id);
+    }
+  }
+
+  /// Drops [id] after it has been deleted on its Host.
+  void deleted(String id) {
+    final next = [
+      for (final room in state.rooms)
+        if (room.id != id) room,
+    ];
+    final hadRoom = next.length != state.rooms.length;
+    final clearsCard = state.card?.room == id;
+    _lines.removeWhere((at, _) => at.$1 == id);
+    if (hadRoom || clearsCard) {
+      _set(next, clearCard: clearsCard);
+      _follow();
+    }
   }
 }
+
+/// Whether Companion may execute high-privilege Hive admin actions without per-action user prompts.
+class CompanionHiveAutoApprove extends Notifier<bool> {
+  static const _key = 'companion_hive_auto_approve';
+  Future<void>? _loaded;
+  bool _written = false;
+
+  Future<void> get ready => _loaded ?? Future<void>.value();
+
+  @override
+  bool build() {
+    _written = false;
+    _loaded = _load();
+    return false;
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(_key);
+      if (ref.mounted && !_written && saved != null) state = saved;
+    } on Object {
+      // Fail closed: default false requires user approval.
+    }
+  }
+
+  Future<void> set(bool value) async {
+    _written = true;
+    state = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_key, value);
+  }
+
+  Future<void> toggle() => set(!state);
+}
+
+final companionHiveAutoApproveProvider = NotifierProvider<CompanionHiveAutoApprove, bool>(
+  CompanionHiveAutoApprove.new,
+);
 
 /// Alive while her room is open or she is around (companion_agent_visit.dart listens).
 final companionHiveProvider = NotifierProvider<CompanionHive, CompanionHiveState>(CompanionHive.new);

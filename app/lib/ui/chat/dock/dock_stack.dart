@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
+import '../../common/expand_reveal.dart' show RevealClipper;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import 'dock_pill.dart';
@@ -686,8 +687,18 @@ class RenderDockStack extends RenderBox
         data.clipHandle.layer = context.pushClipRect(
           needsCompositing,
           offset,
-          // Sideways the glass's shadow may spill; downwards nothing passes the front card.
-          Rect.fromLTRB(-size.width, o.dy - size.height, size.width * 2, o.dy + clip * data.scale),
+          // Sideways the glass's shadow may spill; downwards nothing passes the front card. Once
+          // the whole face is out, however tall, and only the gap under it is left, the shadow
+          // follows, or it would end in a grey edge.
+          Rect.fromLTRB(
+            -size.width,
+            o.dy - size.height,
+            size.width * 2,
+            o.dy +
+                clip * data.scale +
+                RevealClipper.reach *
+                    ((clip - child.size.height + DockMetrics.gap) / DockMetrics.gap).clamp(0.0, 1.0),
+          ),
           place,
           oldLayer: data.clipHandle.layer,
         );

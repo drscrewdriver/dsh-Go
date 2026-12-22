@@ -495,5 +495,44 @@ void main() {
       final legacy = _read(describe).defaultFor(GenerateKind.image);
       expect((legacy?.service.id, legacy?.model.id), ('office', 'gpt-image-2'));
     });
+
+    test('openai-compatible services surface custom model IDs while respecting model host limits (#1363, #4126)', () {
+      final describe = _m0();
+      (_catalog(describe)['capabilities']! as Map)['video'] = true;
+      (_catalog(describe)['models']! as List).addAll([
+        {
+          'id': 'wan2.7-t2v-2026-06-12',
+          'label': '万相 2.7 文生视频',
+          'kind': 'video',
+          'profile': 'ali-video',
+          'hosts': ['dashscope.aliyuncs.com'],
+        },
+        {
+          'id': 'wan3.0-video',
+          'label': '万相 3.0 视频',
+          'kind': 'video',
+          'profile': 'ali-video',
+          'hosts': ['token-plan.maas.qianwenaiapi.com'],
+        },
+      ]);
+      _value(describe)['services'] = [
+        {
+          ..._service('relay', models: 'black-forest-labs/FLUX.1-dev, gpt-image-2'),
+          'provider': 'custom',
+          'baseUrl': 'https://relay.example/v1',
+          'profile': 'openai-compatible',
+          'responseFormat': 'b64_json',
+        },
+        {
+          ..._service('qwen_vid', models: 'wan2.7-t2v-2026-06-12, wan3.0-video'),
+          'provider': 'qwen-token-plan',
+          'baseUrl': 'https://token-plan.maas.qianwenaiapi.com',
+          'profile': 'ali-video',
+        },
+      ];
+      final catalog = _read(describe);
+      expect(catalog.of(GenerateKind.image).map((e) => e.model.id), ['black-forest-labs/FLUX.1-dev']);
+      expect(catalog.of(GenerateKind.video).map((e) => e.model.id), ['wan3.0-video']);
+    });
   });
 }

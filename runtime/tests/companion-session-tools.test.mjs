@@ -94,13 +94,18 @@ test('authenticated phone is ready before the prompt; only a claimed owner turn 
 
 test('what she does in the hive runs on the phone, in a turn the person started', async t => {
   const f = await fixture(t);
-  const opened = await f.post('open', { sessionId: 'cabin', requestId: 'u1',
-    tools: ['hive_look', 'hive_start', 'hive_say', 'hive_answer', 'hive_stop'].map(definition) });
+  const allHive = [
+    'hive_look', 'hive_start', 'hive_say', 'hive_answer', 'hive_stop',
+    'hive_invite', 'hive_kick', 'hive_member_config', 'hive_task', 'hive_delete',
+  ];
+  const opened = await f.post('open', { sessionId: 'cabin', requestId: 'u1', tools: allHive.map(definition) });
   assert.equal(opened.status, 200);
-  assert.deepEqual([...f.registered.keys()], ['companion_hive_look', 'companion_hive_start', 'companion_hive_say',
-    'companion_hive_answer', 'companion_hive_stop']);
+  assert.deepEqual([...f.registered.keys()], allHive.map(name => 'companion_' + name));
   assert.throws(() => f.call('hive_answer', 'a1', { room: 'r1', text: '第二个' }), /没有对应/);
+  assert.throws(() => f.call('hive_delete', 'd1', { room: 'r1' }), /没有对应/);
   await opened.body.cancel();
+  const unknown = await f.post('open', { sessionId: 'cabin', requestId: 'u2', tools: [definition('hive_unknown_admin')] });
+  assert.equal(unknown.status, 400);
 });
 
 test('late Android result cannot settle a new phone or a new claim; cancellation never replays', async t => {

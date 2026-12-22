@@ -105,7 +105,11 @@ void main() {
     await tester.pump();
     expect(watch.asked.single, ['answer', 'r1', 't1', '测试']);
 
+    // Its line opens it out, and the room is a tap in there.
     await tester.tap(find.text('登录重构'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('进群聊'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(RoomPage), findsOneWidget);

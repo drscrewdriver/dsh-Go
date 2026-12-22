@@ -139,6 +139,7 @@
     <!-- 她一直在时的菜单 -->
     <string name="pet_companion_talk">和她聊两句</string>
     <string name="pet_companion_hint">和她说点什么</string>
+    <string name="pet_companion_answer">回她一句</string>
     <string name="pet_companion_typing">她在输入</string>
     <string name="pet_companion_room">去她的小屋</string>
     <string name="pet_companion_unwatch">先别看屏幕</string>

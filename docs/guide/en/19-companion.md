@@ -17,7 +17,7 @@ The bottom bar has five tabs:
 ## Stage, appearance and full-log glass ball
 
 - Stage interactions: pat her head, tap her face/body/tail, poke three times, pinch to zoom and pan, feed snacks from the shell, play with the bubble, rest on the cushion, or tilt/shake the phone (none of these spend tokens; shaking requires a motion sensor and reduced motion off).
-- **Room appearance**: open from the **Her** tab to customize light/dark mode, accent color and backdrop (ambient glow, ocean scene, curated scenes or a custom photo with blur/scrim).
+- **Room appearance**: open from the **Her** tab to choose the chat style (bubbles or plain) and customize light/dark mode, accent color and backdrop (ambient glow, ocean scene, curated scenes or a custom photo with blur/scrim).
 - Log and adjustable glass ball: the room remembers your last view (stage, half log or full log) across visits. Open the log halfway or pull the handle up for full screen:
   - Over the full log, she sits in a centered floating glass ball at the top: double-tap to return to the stage, or pull down for the half log.
   - Long-press the glass ball to pan with one finger and pinch-to-zoom with two (saved per model, with one-tap **Reset**); it drops frame rate when idle to save battery.

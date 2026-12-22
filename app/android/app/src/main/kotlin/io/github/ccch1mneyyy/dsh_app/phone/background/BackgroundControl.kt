@@ -47,9 +47,115 @@ class BackgroundControl private constructor(context: Context) {
     }
     @Volatile private var selfCheckBorrow: SelfCheckBorrow? = null
 
+    class SkydiveBorrow internal constructor(
+        val channel: PrivilegedChannel,
+        val mode: String,
+        internal val selection: PrivilegedKeepState.Ticket,
+    ) {
+        internal var returned = false
+    }
+    @Volatile private var skydiveBorrow: SkydiveBorrow? = null
+
+    data class PrivilegedSummary(
+        val mode: String,
+        val ready: Boolean,
+        val connected: Boolean,
+        val reason: String?,
+    )
+
+    private val borrowActive: Boolean get() = selfCheckBorrow != null || skydiveBorrow != null
+
+    /** Read-only snapshot of the selected privileged mode and its current readiness for Skydive. */
+    fun privilegedSummary(): PrivilegedSummary {
+        val snapshot = statusSnapshot()
+        val privileged = snapshot.map["privileged"] as? Map<*, *>
+        return PrivilegedSummary(
+            mode = mode,
+            ready = privileged?.get("ready") == true,
+            connected = channel?.alive() == true,
+            reason = privileged?.get("reason") as? String,
+        )
+    }
+
+    /**
+     * Borrows the active privileged channel for Skydive (or connects the selected privileged mode
+     * if idle). When [allowSharedChannel] is true and a live privileged channel is already active
+     * (e.g. held by an in-flight background `PhoneTask`), Skydive shares that multiplexed channel
+     * without disturbing `taskResource`, because `OP_SKYDIVE_*` routes to its own independent
+     * `SkydiveStreamSession`. Still mutually exclusive with another Skydive session or self-check.
+     */
+    fun borrowForSkydive(
+        mayStart: () -> Boolean = { true },
+        allowSharedChannel: Boolean = false,
+    ): SkydiveBorrow? {
+        if (!androidOk() || !mayStart() || interruptRequested) return null
+        val pendingRestore = synchronized(keepGuard) { restoring }
+        if (pendingRestore != null && !pendingRestore.isDone) {
+            runCatching { pendingRestore.get(5, java.util.concurrent.TimeUnit.SECONDS) }
+        }
+        if (allowSharedChannel) {
+            val shared = synchronized(this) {
+                synchronized(keepGuard) {
+                    val peer = channel
+                    if (mode !in PrivilegedKeepState.MODES || peer == null || !peer.alive() ||
+                        selectingResource || interruptRequested || interruptFinishing ||
+                        borrowActive || selectionChange != null) {
+                        null
+                    } else {
+                        val ticket = keep.selectionTicket()
+                        SkydiveBorrow(peer, ticket.mode, ticket).also { skydiveBorrow = it }
+                    }
+                }
+            }
+            if (shared != null) {
+                notifyChanged()
+                return shared
+            }
+        }
+        val selection = synchronized(this) {
+            synchronized(keepGuard) {
+                if (mode !in PrivilegedKeepState.MODES || taskResource.occupied || selectingResource ||
+                    interruptRequested || interruptFinishing || borrowActive ||
+                    restoring?.isDone == false || selectionChange != null) return null
+                keep.selectionTicket()
+            }
+        }
+        val allowed = { mayStart() && !interruptRequested && keep.selectionCurrent(selection) }
+        val peer = activeChannel(allowed, explicit = true) ?: return null
+        if (!peer.alive()) return null
+        val borrowed = synchronized(this) {
+            synchronized(keepGuard) {
+                if (!allowed() || channel !== peer || taskResource.occupied || selectingResource ||
+                    interruptRequested || interruptFinishing || borrowActive ||
+                    transportUsers != 0 || restoring != null || selectionChange != null) return null
+                SkydiveBorrow(peer, selection.mode, selection).also { skydiveBorrow = it }
+            }
+        } ?: return null
+        notifyChanged()
+        return borrowed
+    }
+
+    fun skydiveBorrowCurrent(borrowed: SkydiveBorrow): Boolean = synchronized(keepGuard) {
+        skydiveBorrow === borrowed && !interruptRequested && keep.selectionCurrent(borrowed.selection) &&
+            borrowed.channel.alive()
+    }
+
+    fun releaseSkydiveBorrow(borrowed: SkydiveBorrow): Boolean {
+        val released = synchronized(keepGuard) {
+            if (borrowed.returned) true
+            else if (skydiveBorrow !== borrowed) false
+            else { borrowed.returned = true; skydiveBorrow = null; true }
+        }
+        if (released) {
+            runCatching { finishInterrupt() }
+            notifyChanged()
+        }
+        return released
+    }
+
     // These reservations cover actual setup/self-check/grant bodies, including their cleanup finally.
     private fun beginTransportUse(): Boolean = synchronized(keepGuard) {
-        if (selfCheckBorrow != null || selectingResource || interruptRequested) false
+        if (borrowActive || selectingResource || interruptRequested) false
         else { transportUsers++; true }
     }
     private fun endTransportUse() {
@@ -62,7 +168,7 @@ class BackgroundControl private constructor(context: Context) {
         val borrowed = synchronized(this) {
             synchronized(keepGuard) {
                 if (taskResource.occupied || selectingResource || interruptRequested || interruptFinishing ||
-                    selfCheckBorrow != null || transportUsers != 0 || restoring != null || selectionChange != null) return null
+                    borrowActive || transportUsers != 0 || restoring != null || selectionChange != null) return null
                 val current = channel ?: return null
                 if (mode !in PrivilegedKeepState.MODES) return null
                 SelfCheckBorrow(current, keep.selectionTicket()).also { selfCheckBorrow = it }
@@ -336,7 +442,7 @@ class BackgroundControl private constructor(context: Context) {
     /** Registry-safe memory snapshot: no controller locks, IPC, permission query or disk. */
     internal fun parallelism(): Parallelism {
         val configured = parallelLimit
-        val busy = selfCheckBorrow != null || selectingResource || interruptRequested ||
+        val busy = borrowActive || selectingResource || interruptRequested ||
             selectionChange != null || restoring?.isDone == false
         val capacity = BackgroundPolicy.capacity(mode, androidOk(), busy, channel?.backgroundLimit ?: 0, configured)
         return Parallelism(configured, capacity.effective, capacity.reason)
@@ -382,7 +488,7 @@ class BackgroundControl private constructor(context: Context) {
             val changing = selected != mode || selected == "off"
             synchronized(this) {
                 synchronized(keepGuard) {
-                    if (selectingResource || interruptRequested || selfCheckBorrow != null ||
+                    if (selectingResource || interruptRequested || borrowActive ||
                         transportUsers != 1 || restoring != null || selectionChange != null || !changing && taskResource.occupied) return transportBusy()
                     // Same-mode rechecks reserve the selection too, before any connection work.
                     selectingResource = true
@@ -704,7 +810,7 @@ class BackgroundControl private constructor(context: Context) {
         if (!current() || mode == "off" || !androidOk()) return null
         val record = synchronized(this) {
             synchronized(keepGuard) {
-                if (selfCheckBorrow != null || interruptRequested || selectingResource ||
+                if (borrowActive || interruptRequested || selectingResource ||
                     restoring?.isDone == false || selectionChange != null) return null
                 taskResource.find(owner)?.takeIf { channel === it.peer } ?: return null
             }
@@ -715,7 +821,7 @@ class BackgroundControl private constructor(context: Context) {
         return synchronized(this) {
             synchronized(keepGuard) {
                 if (mode == "off" || channel !== record.peer || !taskResource.current(record) ||
-                    selfCheckBorrow != null || interruptRequested || selectingResource ||
+                    borrowActive || interruptRequested || selectingResource ||
                     restoring?.isDone == false || selectionChange != null) null else record.driver
             }
         }
@@ -728,7 +834,7 @@ class BackgroundControl private constructor(context: Context) {
         if (mode == "off" || !androidOk()) return null
         val selection = synchronized(this) {
             synchronized(keepGuard) {
-                if (selfCheckBorrow != null || interruptRequested || !current()) return null
+                if (borrowActive || interruptRequested || !current()) return null
                 taskResource.find(owner)?.let { return it.driver }
                 if (selectingResource || restoring?.isDone == false || selectionChange != null) return null
                 keep.selectionTicket()
@@ -741,7 +847,7 @@ class BackgroundControl private constructor(context: Context) {
         val ocr = MlKitLocalOcr.get(app) // First preference read stays outside resource monitors.
         val acquired = synchronized(this) {
             synchronized(keepGuard) {
-                if (!allowed() || channel !== peer || selfCheckBorrow != null || interruptRequested ||
+                if (!allowed() || channel !== peer || borrowActive || interruptRequested ||
                     selectingResource || restoring?.isDone == false || selectionChange != null) return null
                 lateinit var record: BackgroundTaskSlot.TaskResource<BackgroundDisplay, PrivilegedChannel>
                 record = taskResource.acquire(owner, peer, peer.backgroundLimit, ::allowed) {
@@ -831,7 +937,7 @@ class BackgroundControl private constructor(context: Context) {
         synchronized(this) {
             if (!interruptRequested || interruptStopping || interruptFinishing || taskResource.occupied || selectingResource) return
             synchronized(keepGuard) {
-                if (selfCheckBorrow != null || transportUsers != 0 || restoring != null || selectionChange != null) return
+                if (borrowActive || transportUsers != 0 || restoring != null || selectionChange != null) return
                 interruptFinishing = true
             }
         }
@@ -882,7 +988,7 @@ class BackgroundControl private constructor(context: Context) {
             if (bound != null || !allowed() || keep.enabled && !explicit) return null
             synchronized(this) {
                 synchronized(keepGuard) {
-                    if (!allowed() || taskResource.occupied || selfCheckBorrow != null ||
+                    if (!allowed() || taskResource.occupied || borrowActive ||
                         transportUsers != 1 || restoring?.isDone == false || selectionChange != null) return null
                     if (!selectingResource) {
                         selectingResource = true
@@ -1051,7 +1157,7 @@ class BackgroundControl private constructor(context: Context) {
         updateKeepListeners()
         synchronized(this) {
             synchronized(keepGuard) {
-                if (interruptRequested || selectingResource || selectionChange != null || selfCheckBorrow != null ||
+                if (interruptRequested || selectingResource || selectionChange != null || borrowActive ||
                     transportUsers != 0) return null
                 restoring?.let {
                     if (restoringTicket?.let(keep::current) != true) restoreAgain = true

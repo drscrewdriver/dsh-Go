@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0 — 2026-12-21
+
+- 费用审批改走 CUA 同款的 `userQuestions` 交互式审批通道（`intent.kind = 'approval'`），在 `danger-full-access` / `approval.policy = 'never'` 会话下仍明确询问用户并正常放行；当宿主不提供 `userQuestions` 回答器时自动回退到 `ctx.approval.request`。
+- `danger-full-access` 模式下允许读取工作区外的规范化非符号链接参考图文件（仍保持 inode 锚定、格式检查与发送前显式路径确认）。
+- 修复 Windows 平台因目录 `fsync`（`EPERM`/`EISDIR`）与视频重命名前未关闭读句柄导致的生图/生视频不可用问题。
+- 修复 `outputDate` 使用 UTC 日期导致北京时间凌晨与账本 `Asia/Shanghai` 日期不一致的问题。
+- 新增千问 Token Plan 图像/视频渠道（`qwen-image-3.0-pro`、`wan2.7-image-pro`、`wan3.0-video`、`happyhorse-1.1-t2v`/`i2v`/`r2v`、`happywan`），并支持模型级主机隔离与 `wan2.7-image-pro` 编辑尺寸约束。
+- 拓展原生图像生成渠道：智谱 BigModel（`glm-image`、`cogview-4-250304`、`cogview-3-flash`）、MiniMax H3-Image（`MiniMax-H3-Image`、`MiniMax-H3-Image-Highspeed`）、xAI Grok Imagine（`grok-imagine-image-2.0`、`grok-imagine-image`），并在火山方舟新增 `doubao-seedream-5-5-261028`、在 Gemini 新增 `gemini-3-pro-image-preview`。
+- `openai-compatible` 协议支持配置自定义模型 ID。
+- 放宽 DSH `peerDependencies` 区间至 `0.2.1-rc.4 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0`。
+
 ## 0.3.3 — 2026-12-13
 
 - 修正持久化失败被归类为预算错误的情况，并统一启动和恢复时的存储错误提示。

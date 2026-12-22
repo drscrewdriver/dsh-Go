@@ -52,6 +52,40 @@ void main() {
     });
   }
 
+  test('a reported file or check is distinct from files found by the Host', () {
+    final log = RoomLog();
+    final report = {
+      'summary': 'done',
+      'changed': ['a.txt'],
+      'checks': [
+        {'name': 'build', 'state': 'passed'},
+      ],
+    };
+    log.know(
+      RoomRecord.fromJson({
+        'id': 'r1',
+        'at': [1, 'A'],
+        'time': 1,
+        'by': 'agent',
+        'add': {'id': 't1', 'title': 'test'},
+      })!,
+    );
+    log.know(
+      RoomRecord.fromJson({
+        'id': 'r2',
+        'at': [2, 'A'],
+        'time': 2,
+        'by': 'agent',
+        'task': 't1',
+        'on': 'r1',
+        'change': {'state': 'done', 'result': 'ok', 'report': report},
+      })!,
+    );
+    final task = log.view().tasks['t1']!;
+    expect(task.report, report);
+    expect(task.made, isEmpty);
+  });
+
   test('a room can be seen as it was', () {
     final log = RoomLog();
     for (final json in recordings.first['records'] as List) {
@@ -680,6 +714,268 @@ void main() {
       expect(log.view(until: 3500).seats['claude']?.name, 'Reviewer');
       expect((log.view(until: 4500).seats['claude']?.name, log.view(until: 4500).seats['claude']?.mode), ('Reviewer', 'plan'));
       expect(log.view().seats['claude']?.name, '');
+    }
+  });
+
+  test(
+    'RoomSeat parses cwd/model/effort, normalizes empty strings, and folds seatRebind updates & clears deterministically',
+    () {
+      expect(roomSeatFromJson(null), isNull);
+      expect(roomSeatFromJson({'id': ''}), isNull);
+      expect(roomSeatFromJson({'id': 'claude', 'cwd': '', 'mode': '', 'model': '', 'effort': ''}), (
+        id: 'claude',
+        agent: 'claude',
+        node: '',
+        label: 'claude',
+        name: '',
+        cwd: null,
+        mode: null,
+        model: null,
+        effort: null,
+      ));
+
+      final rawRecords = <Map<String, Object?>>[
+        {
+          'id': '1.pc.a',
+          'at': [1, 'pc'],
+          'time': 1000,
+          'by': 'you',
+          'open': {'title': 'config', 'cwd': '/w'},
+        },
+        {
+          'id': '2.pc.a',
+          'at': [2, 'pc'],
+          'time': 2000,
+          'by': 'you',
+          'seat': {
+            'id': 'claude',
+            'agent': 'claude',
+            'node': 'pc',
+            'label': 'Claude',
+            'name': 'Clover',
+            'cwd': '/w/a',
+            'mode': 'acceptEdits',
+            'model': 'claude-sonnet-4-6',
+            'effort': 'medium',
+          },
+        },
+        {
+          'id': '2.pc.b',
+          'at': [2, 'pc'],
+          'time': 2100,
+          'by': 'you',
+          'seat': {
+            'id': 'claude-2',
+            'agent': 'claude',
+            'node': 'pc',
+            'label': 'Claude',
+            'name': 'Sage',
+            'cwd': '',
+            'mode': '',
+            'model': 'claude-opus-4-6',
+            'effort': 'high',
+          },
+        },
+        // Update model & effort only: cwd/mode/name stay unchanged.
+        {
+          'id': '3.pc.a',
+          'at': [3, 'pc'],
+          'time': 3000,
+          'by': 'you',
+          'seatRebind': {'seat': 'claude', 'model': 'claude-opus-4-6', 'effort': 'high'},
+        },
+        // Update cwd & mode only: model/effort stay unchanged.
+        {
+          'id': '4.pc.a',
+          'at': [4, 'pc'],
+          'time': 4000,
+          'by': 'you',
+          'seatRebind': {'seat': 'claude', 'cwd': '/w/b', 'mode': 'plan'},
+        },
+        // Clear model via null and effort via empty string; ignore malformed non-string values on cwd.
+        {
+          'id': '5.pc.a',
+          'at': [5, 'pc'],
+          'time': 5000,
+          'by': 'you',
+          'seatRebind': {'seat': 'claude', 'model': null, 'effort': '', 'cwd': 42},
+        },
+        // Clear cwd via empty string and mode via null.
+        {
+          'id': '6.pc.a',
+          'at': [6, 'pc'],
+          'time': 6000,
+          'by': 'you',
+          'seatRebind': {'seat': 'claude', 'cwd': '', 'mode': null},
+        },
+        // Re-set after clear with same-clock tie-break (7.pc.z wins over 7.pc.a).
+        {
+          'id': '7.pc.a',
+          'at': [7, 'pc'],
+          'time': 7000,
+          'by': 'you',
+          'seatRebind': {'seat': 'claude', 'model': 'claude-haiku-4-5', 'effort': 'low', 'cwd': '/w/old'},
+        },
+        {
+          'id': '7.pc.z',
+          'at': [7, 'pc'],
+          'time': 7001,
+          'by': 'you',
+          'seatRebind': {'seat': 'claude', 'model': 'claude-opus-4-6', 'effort': 'max', 'cwd': '/w/c'},
+        },
+      ];
+
+      final fwd = RoomLog(), rev = RoomLog();
+      for (final raw in rawRecords) {
+        fwd.know(RoomRecord.fromJson(raw)!);
+      }
+      for (final raw in rawRecords.reversed) {
+        rev.know(RoomRecord.fromJson(raw)!);
+      }
+
+      for (final log in [fwd, rev]) {
+        final t2 = log.view(until: 2500);
+        expect(t2.seats['claude'], (
+          id: 'claude',
+          agent: 'claude',
+          node: 'pc',
+          label: 'Claude',
+          name: 'Clover',
+          cwd: '/w/a',
+          mode: 'acceptEdits',
+          model: 'claude-sonnet-4-6',
+          effort: 'medium',
+        ));
+        expect(t2.seats['claude-2'], (
+          id: 'claude-2',
+          agent: 'claude',
+          node: 'pc',
+          label: 'Claude',
+          name: 'Sage',
+          cwd: null,
+          mode: null,
+          model: 'claude-opus-4-6',
+          effort: 'high',
+        ));
+
+        final t3 = log.view(until: 3500).seats['claude']!;
+        expect((t3.cwd, t3.mode, t3.model, t3.effort), ('/w/a', 'acceptEdits', 'claude-opus-4-6', 'high'));
+
+        final t4 = log.view(until: 4500).seats['claude']!;
+        expect((t4.cwd, t4.mode, t4.model, t4.effort), ('/w/b', 'plan', 'claude-opus-4-6', 'high'));
+
+        final t5 = log.view(until: 5500).seats['claude']!;
+        expect((t5.cwd, t5.mode, t5.model, t5.effort), ('/w/b', 'plan', null, null));
+
+        final t6 = log.view(until: 6500).seats['claude']!;
+        expect((t6.cwd, t6.mode, t6.model, t6.effort), (null, null, null, null));
+
+        final latest = log.view();
+        expect(latest.seats['claude'], (
+          id: 'claude',
+          agent: 'claude',
+          node: 'pc',
+          label: 'Claude',
+          name: 'Clover',
+          cwd: '/w/c',
+          mode: null,
+          model: 'claude-opus-4-6',
+          effort: 'max',
+        ));
+        // Sibling instance of the same backend is unaffected.
+        expect((latest.seats['claude-2']!.model, latest.seats['claude-2']!.effort), ('claude-opus-4-6', 'high'));
+      }
+    },
+  );
+
+  test('seatMode preserves cwd/model/effort and formerSeats keeps seat config updates', () {
+    final rawRecords = <Map<String, Object?>>[
+      {
+        'id': '1.pc.a',
+        'at': [1, 'pc'],
+        'time': 1000,
+        'by': 'you',
+        'open': {'title': 'former', 'cwd': '/w'},
+      },
+      {
+        'id': '2.pc.a',
+        'at': [2, 'pc'],
+        'time': 2000,
+        'by': 'you',
+        'seat': {
+          'id': 'codex',
+          'agent': 'codex',
+          'node': 'pc',
+          'label': 'Codex',
+          'cwd': '/repo',
+          'model': 'gpt-5',
+          'effort': 'high',
+        },
+      },
+      {
+        'id': '3.pc.a',
+        'at': [3, 'pc'],
+        'time': 3000,
+        'by': 'you',
+        'seatMode': {'seat': 'codex', 'mode': 'full-access'},
+      },
+      {
+        'id': '4.pc.a',
+        'at': [4, 'pc'],
+        'time': 4000,
+        'by': 'you',
+        'seatRebind': {'seat': 'codex', 'mode': null, 'effort': 'medium'},
+      },
+      {
+        'id': '5.pc.a',
+        'at': [5, 'pc'],
+        'time': 5000,
+        'by': 'you',
+        'seatMode': {'seat': 'codex', 'mode': 'read-only'},
+      },
+      {
+        'id': '6.pc.a',
+        'at': [6, 'pc'],
+        'time': 6000,
+        'by': 'you',
+        'seatRemove': {'seat': 'codex'},
+      },
+    ];
+
+    final fwd = RoomLog(), rev = RoomLog();
+    for (final raw in rawRecords) {
+      fwd.know(RoomRecord.fromJson(raw)!);
+    }
+    for (final raw in rawRecords.reversed) {
+      rev.know(RoomRecord.fromJson(raw)!);
+    }
+
+    for (final log in [fwd, rev]) {
+      final beforeClear = log.view(until: 3500).seats['codex']!;
+      expect(
+        (beforeClear.cwd, beforeClear.mode, beforeClear.model, beforeClear.effort),
+        ('/repo', 'full-access', 'gpt-5', 'high'),
+      );
+
+      final clearedMode = log.view(until: 4500).seats['codex']!;
+      expect(
+        (clearedMode.cwd, clearedMode.mode, clearedMode.model, clearedMode.effort),
+        ('/repo', null, 'gpt-5', 'medium'),
+      );
+
+      final latest = log.view();
+      expect(latest.seats, isEmpty);
+      expect(latest.formerSeats['codex'], (
+        id: 'codex',
+        agent: 'codex',
+        node: 'pc',
+        label: 'Codex',
+        name: '',
+        cwd: '/repo',
+        mode: 'read-only',
+        model: 'gpt-5',
+        effort: 'medium',
+      ));
     }
   });
 }

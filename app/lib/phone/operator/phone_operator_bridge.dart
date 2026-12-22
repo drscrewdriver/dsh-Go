@@ -13,15 +13,33 @@ import 'phone_operator_prelaunch.dart';
 import 'phone_operator_progress.dart';
 import 'phone_operator_request_log.dart';
 
+/// Optional experimental Skydive channel runner invoked before the standard operator loop.
+/// Returning `null` falls back seamlessly to the standard [PhoneOperatorBridge] turn loop.
+typedef SkydiveExperimentalRunner =
+    Future<Map<String, Object>?> Function({
+      required String goal,
+      String? hint,
+      required bool background,
+      required Duration budget,
+      required PhoneOperatorCancellation cancellation,
+    });
+
 /// A single subscription to the cached Flutter engine, with independent cancellation for each MCP call.
 class PhoneOperatorBridge {
-  PhoneOperatorBridge({required this.loadModel, required this.requestLog, this.progress, this.clientFactory});
+  PhoneOperatorBridge({
+    required this.loadModel,
+    required this.requestLog,
+    this.progress,
+    this.clientFactory,
+    this.runSkydiveExperimental,
+  });
 
   static const channel = MethodChannel('dsh/phone/operator');
   final Future<PhoneOperatorModel?> Function(String sessionId) loadModel;
   final PhoneOperatorRequestLog requestLog;
   final PhoneOperatorProgress? progress;
   final http.Client Function()? clientFactory;
+  final SkydiveExperimentalRunner? runSkydiveExperimental;
   final _tasks = <String, void Function(bool notifyNative)>{};
   bool _attached = false;
 
@@ -120,6 +138,23 @@ class PhoneOperatorBridge {
     try {
       if (budget <= Duration.zero) cancel(true);
       if (task.isCancelled) return stoppedHandoff();
+      if (runSkydiveExperimental case final runSkydive?) {
+        final attempt = runSkydive(
+          goal: goal,
+          hint: hint as String?,
+          background: background,
+          budget: budget,
+          cancellation: task,
+        );
+        // Prevent an unhandled async error if cancellation wins the race before [attempt] settles.
+        attempt.ignore();
+        final skydiveResult = await Future.any<Map<String, Object>?>([
+          attempt,
+          stopped.future.then<Map<String, Object>?>((_) => null),
+        ]);
+        if (task.isCancelled) return stoppedHandoff();
+        if (skydiveResult != null) return skydiveResult;
+      }
       // A key/configuration lookup can finish after this engine has been replaced.
       final model = await Future.any([loadModel(session), stopped.future.then<PhoneOperatorModel?>((_) => null)]);
       if (task.isCancelled) return stoppedHandoff();

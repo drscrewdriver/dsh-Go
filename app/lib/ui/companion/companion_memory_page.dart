@@ -16,15 +16,16 @@ import '../../l10n/l10n.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
 import '../common/brief_notice.dart';
-import '../common/empty_view.dart';
 import '../common/fade_in.dart';
+import '../common/pressable.dart';
 import '../settings/settings_widgets.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
-import '../theme/glass.dart';
 import '../theme/semantic_colors.dart';
 import '../theme/shapes.dart';
-import '../theme/surfaces.dart';
+import 'companion_empty.dart';
+import 'companion_under_bar.dart';
+import 'companion_water.dart' show CompanionSceneKind;
 
 const _maxLength = 512;
 
@@ -299,14 +300,20 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> with 
     return null;
   }
 
-  ({IconData icon, int tint, String tag}) _metaOf(L10n l10n, MemoryRow row, String? noticeSource) {
-    if (noticeSource != null) return (icon: AppIcons.mail, tint: 2, tag: noticeSource);
-    return switch (row['layer']) {
-      'diary' => (icon: AppIcons.calendar, tint: 4, tag: '${l10n.companionMemoryDiary} · ${row['local_day']}'),
-      'impression' => (icon: AppIcons.postLike, tint: 5, tag: l10n.companionMemoryImpression),
-      _ when row['collection'] == 'person' => (icon: AppIcons.profile, tint: 1, tag: l10n.companionMemoryPerson),
-      _ => (icon: AppIcons.bookmark, tint: 0, tag: l10n.companionMemoryCard),
-    };
+  /// What kind of memory it is, where that says something.
+  String? _kind(L10n l10n, MemoryRow row) => switch (row['layer']) {
+    'diary' => '${l10n.companionMemoryDiary} · ${row['local_day']}',
+    'impression' => l10n.companionMemoryImpression,
+    _ when row['collection'] == 'person' => l10n.companionMemoryPerson,
+    _ => null,
+  };
+
+  /// The day she last touched it.
+  String _day(L10n l10n, MemoryRow row) {
+    final at = DateTime.fromMillisecondsSinceEpoch(row['updated_at_ms']! as int), now = DateTime.now();
+    if (DateUtils.isSameDay(at, now)) return l10n.stateDrawerToday;
+    if (DateUtils.isSameDay(at, DateUtils.addDaysToDate(now, -1))) return l10n.commonYesterday;
+    return MaterialLocalizations.of(context).formatShortMonthDay(at);
   }
 
   @override
@@ -326,7 +333,14 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> with 
       // The filter goes with the last note: clearing them returns to all of her memory.
       final fromNotices = _fromNotices && notices.isNotEmpty;
       _cachedHasNotices = notices.isNotEmpty;
-      _cachedCards = fromNotices ? notices : store.memoryPageCards(characterId: widget.characterId);
+      // What is pinned, then down the days: the thread they hang on is time.
+      int pinned(MemoryRow row) => row['pinned'] == true ? 0 : 1;
+      _cachedCards = [...fromNotices ? notices : store.memoryPageCards(characterId: widget.characterId)]
+        ..sort(
+          (a, b) => pinned(a) != pinned(b)
+              ? pinned(a) - pinned(b)
+              : (b['updated_at_ms']! as int).compareTo(a['updated_at_ms']! as int),
+        );
       _cardsCacheKey = cacheKey;
     }
     final hasNotices = _cachedHasNotices;
@@ -343,10 +357,13 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> with 
         ? SheetGroup(
             margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             children: [
-              SettingsTile(icon: AppIcons.info, tint: 6, title: l10n.companionMemoryPaused, subtitle: status),
+              SettingsTile(icon: AppIcons.info, tinted: false, title: l10n.companionMemoryPaused, subtitle: status),
             ],
           )
-        : const {CompanionMemoryWork.waiting, CompanionMemoryWork.configuration}.contains(widget.memory.lastMaintenanceWork)
+        : const {
+            CompanionMemoryWork.waiting,
+            CompanionMemoryWork.configuration,
+          }.contains(widget.memory.lastMaintenanceWork)
         ? Padding(
             padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
             child: Text(
@@ -365,209 +382,162 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> with 
         IconButton(tooltip: l10n.companionMemoryAdd, icon: const Icon(AppIcons.add), onPressed: _busy ? null : _edit),
       ],
       slivers: [
-        if (banner != null) SliverToBoxAdapter(child: banner),
-        if (hasNotices)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-              child: SegmentedPill<bool>(
-                key: const ValueKey('memory-filter'),
-                segments: [
-                  PillSegment(false, l10n.companionMemoryAll),
-                  PillSegment(true, l10n.companionMemoryFromNotices),
-                ],
-                selected: fromNotices,
-                onChanged: (value) => setState(() => _fromNotices = value),
-                expand: true,
-              ),
-            ),
-          ),
-        if (cards.isEmpty)
-          SliverToBoxAdapter(
-            child: EmptyView(
-              key: const ValueKey('empty'),
-              icon: AppIcons.bookmark,
-              title: l10n.companionMemoryEmpty,
-              message: l10n.companionMemoryEmptyHint,
-              onAction: _busy ? null : _edit,
-              actionLabel: l10n.companionMemoryAdd,
-            ),
-          )
-        else
-          SliverPadding(
-            key: ValueKey('cards-$fromNotices'),
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            sliver: SliverList.separated(
-              itemCount: cards.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final row = cards[index];
-                final source = _noticeSource(row);
-                final editable = source == null;
-                final meta = _metaOf(l10n, row, source);
-                return FadeSlideIn(
-                  index: index,
-                  child: _MemoryCard(
-                    text: row['text']! as String,
-                    tag: meta.tag,
-                    icon: meta.icon,
-                    tint: meta.tint,
-                    actionsTooltip: l10n.companionMemoryActions,
-                    editLabel: l10n.companionMemoryEdit,
-                    forgetLabel: l10n.companionMemoryForget,
-                    editable: editable,
-                    enabled: !_busy,
-                    onTap: _busy || !editable ? null : () => _edit(row),
-                    onEdit: () => unawaited(_edit(row)),
-                    onForget: () => unawaited(_delete(row)),
+        CompanionUnderBar(
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              if (banner != null) SliverToBoxAdapter(child: banner),
+              if (hasNotices)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                    child: SegmentedPill<bool>(
+                      key: const ValueKey('memory-filter'),
+                      segments: [
+                        PillSegment(false, l10n.companionMemoryAll),
+                        PillSegment(true, l10n.companionMemoryFromNotices),
+                      ],
+                      selected: fromNotices,
+                      onChanged: (value) => setState(() => _fromNotices = value),
+                      expand: true,
+                    ),
                   ),
-                );
-              },
-            ),
-          ),
-        if (fromNotices)
-          SliverToBoxAdapter(
-            child: SheetGroup(
-              margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-              children: [
-                SettingsTile(
-                  icon: AppIcons.delete,
-                  danger: true,
-                  title: l10n.companionMemoryNoticesClear,
-                  onTap: _busy ? null : () => unawaited(_clearNotices()),
                 ),
-              ],
-            ),
+              if (cards.isEmpty)
+                SliverToBoxAdapter(
+                  child: CompanionNothing(
+                    key: const ValueKey('empty'),
+                    scene: CompanionSceneKind.pearl,
+                    title: l10n.companionMemoryEmpty,
+                    message: l10n.companionMemoryEmptyHint,
+                    onAction: _busy ? null : _edit,
+                    actionLabel: l10n.companionMemoryAdd,
+                  ),
+                )
+              else
+                SliverPadding(
+                  key: ValueKey('cards-$fromNotices'),
+                  padding: const EdgeInsets.fromLTRB(20, 2, 8, 12),
+                  sliver: SliverList.builder(
+                    itemCount: cards.length,
+                    itemBuilder: (context, index) {
+                      final row = cards[index];
+                      final source = _noticeSource(row);
+                      final day = _day(l10n, row);
+                      return FadeSlideIn(
+                        index: index,
+                        child: _Memory(
+                          text: row['text']! as String,
+                          // The day stands once, at the first of its memories.
+                          about: [
+                            ?source ?? _kind(l10n, row),
+                            if (index == 0 || day != _day(l10n, cards[index - 1])) day,
+                          ].join(' · '),
+                          pinned: row['pinned'] == true,
+                          first: index == 0,
+                          last: index == cards.length - 1,
+                          enabled: !_busy,
+                          onEdit: source == null ? () => unawaited(_edit(row)) : null,
+                          onForget: () => unawaited(_delete(row)),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              if (fromNotices)
+                SliverToBoxAdapter(
+                  child: SheetGroup(
+                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                    children: [
+                      SettingsTile(
+                        icon: AppIcons.delete,
+                        danger: true,
+                        title: l10n.companionMemoryNoticesClear,
+                        onTap: _busy ? null : () => unawaited(_clearNotices()),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
+        ),
       ],
     );
   }
 }
 
-class _MemoryCard extends StatelessWidget {
-  const _MemoryCard({
+/// One thing she remembers: a pearl on the thread they all hang on, full if it is to stay.
+class _Memory extends StatelessWidget {
+  const _Memory({
     required this.text,
-    required this.tag,
-    required this.icon,
-    required this.tint,
-    required this.actionsTooltip,
-    required this.editLabel,
-    required this.forgetLabel,
-    required this.editable,
+    required this.about,
+    required this.pinned,
+    required this.first,
+    required this.last,
     required this.enabled,
-    this.onTap,
     required this.onEdit,
     required this.onForget,
   });
 
   final String text;
-  final String tag;
-  final IconData icon;
-  final int tint;
-  final String actionsTooltip;
-  final String editLabel;
-  final String forgetLabel;
-  final bool editable;
+  final String about;
+  final bool pinned;
+  final bool first;
+  final bool last;
   final bool enabled;
-  final VoidCallback? onTap;
-  final VoidCallback onEdit;
+
+  /// Null for what came from a notification: it is kept as it was seen.
+  final VoidCallback? onEdit;
   final VoidCallback onForget;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
-    final bg = colors.identity[tint % colors.identity.length];
-    final fg = colors.onIdentity[tint % colors.onIdentity.length];
-
-    return GlassSurface(
-      tier: GlassTier.card,
-      borderRadius: AppShape.radiusLg,
-      onTap: onTap,
-      padding: const EdgeInsets.fromLTRB(14, 13, 6, 13),
+    return CustomPaint(
+      painter: _ThreadPainter(
+        first: first,
+        last: last,
+        full: pinned,
+        thread: colors.textTertiary.withValues(alpha: 0.26),
+        pearl: theme.colorScheme.primary,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-              child: Icon(icon, size: 17, color: fg),
-            ),
-          ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 26),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  text,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontSize: 14.5,
-                    height: 1.5,
-                    color: scheme.onSurface,
-                  ),
+            child: Pressable(
+              scale: 0.985,
+              onTap: enabled ? onEdit : null,
+              enabled: enabled && onEdit != null,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(0, 9, 0, 13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 2,
+                  children: [
+                    Text(text, style: theme.textTheme.bodyLarge?.copyWith(fontSize: 15.5, height: 1.5)),
+                    if (about.isNotEmpty)
+                      Text(about, style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                  decoration: ShapeDecoration(
-                    color: bg.withValues(alpha: 0.72),
-                    shape: const StadiumBorder(),
-                  ),
-                  child: Text(
-                    tag,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: fg,
-                      fontWeight: FontWeight.w500,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
           PopupMenuButton<String>(
             enabled: enabled,
-            tooltip: actionsTooltip,
-            shape: RoundedRectangleBorder(borderRadius: AppShape.radiusMd),
+            tooltip: l10n.companionMemoryActions,
+            shape: const RoundedRectangleBorder(borderRadius: AppShape.radiusMd),
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 132),
             icon: Icon(AppIcons.more, size: 18, color: colors.textTertiary),
-            onSelected: (action) => switch (action) {
-              'edit' => onEdit(),
-              'forget' => onForget(),
-              _ => null,
-            },
+            onSelected: (action) => action == 'edit' ? onEdit!() : onForget(),
             itemBuilder: (context) => [
-              if (editable)
-                PopupMenuItem<String>(
-                  value: 'edit',
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(AppIcons.edit, size: 16, color: scheme.onSurfaceVariant),
-                      const SizedBox(width: 10),
-                      Text(editLabel),
-                    ],
-                  ),
-                ),
-              PopupMenuItem<String>(
+              if (onEdit != null) PopupMenuItem(value: 'edit', child: Text(l10n.companionMemoryEdit)),
+              PopupMenuItem(
                 value: 'forget',
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(AppIcons.delete, size: 16, color: colors.danger),
-                    const SizedBox(width: 10),
-                    Text(forgetLabel, style: TextStyle(color: colors.danger)),
-                  ],
-                ),
+                child: Text(l10n.companionMemoryForget, style: TextStyle(color: colors.danger)),
               ),
             ],
           ),
@@ -575,4 +545,44 @@ class _MemoryCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ThreadPainter extends CustomPainter {
+  const _ThreadPainter({
+    required this.first,
+    required this.last,
+    required this.full,
+    required this.thread,
+    required this.pearl,
+  });
+
+  final bool first;
+  final bool last;
+  final bool full;
+  final Color thread;
+  final Color pearl;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const at = Offset(5, 21), radius = 3.5, clear = radius + 5;
+    final line = Paint()
+      ..color = thread
+      ..strokeWidth = 1;
+    if (!first) canvas.drawLine(Offset(at.dx, 0), Offset(at.dx, at.dy - clear), line);
+    if (!last) canvas.drawLine(Offset(at.dx, at.dy + clear), Offset(at.dx, size.height), line);
+    canvas.drawCircle(
+      at,
+      radius,
+      full
+          ? (Paint()..color = pearl)
+          : (Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.4
+              ..color = pearl.withValues(alpha: 0.6)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ThreadPainter old) =>
+      old.first != first || old.last != last || old.full != full || old.thread != thread || old.pearl != pearl;
 }

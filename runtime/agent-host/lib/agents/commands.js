@@ -83,6 +83,45 @@ function channelIdOf(message, optional = false) {
   return id;
 }
 
+function parseMemberSpec(raw, { allowFirst = false } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('each member must be an object');
+  const agent = str(raw.agent, 128)?.trim();
+  if (!agent) throw bad('member.agent is required');
+  let name;
+  if (raw.name !== undefined && raw.name !== null) {
+    name = str(raw.name, 1024);
+    if (name === undefined) throw bad('member.name must be a string');
+  }
+  let cwd;
+  if (raw.cwd !== undefined && raw.cwd !== null) {
+    const rawCwd = str(raw.cwd);
+    if (rawCwd === undefined) throw bad('member.cwd must be a string');
+    const trimmed = rawCwd.trim();
+    if (trimmed) cwd = agent.includes('@') ? trimmed : folderOf(trimmed);
+  }
+  const optStr = (field, max) => {
+    if (raw[field] === undefined || raw[field] === null) return undefined;
+    const val = str(raw[field], max);
+    if (val === undefined) throw bad(`member.${field} must be a string`);
+    return val.trim() || undefined;
+  };
+  const mode = optStr('mode', 128);
+  const model = optStr('model', 256);
+  const effort = optStr('effort', 128);
+  const session = optStr('session', 1024);
+  if (allowFirst && raw.first !== undefined && typeof raw.first !== 'boolean') throw bad('member.first must be a boolean');
+  return {
+    agent,
+    ...(name !== undefined && name.trim() ? { name: name.trim() } : {}),
+    ...(cwd ? { cwd } : {}),
+    ...(mode ? { mode } : {}),
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
+    ...(session ? { session } : {}),
+    ...(allowFirst && raw.first !== undefined ? { first: raw.first } : {}),
+  };
+}
+
 /** Default unary snapshot: briefly borrow an attachment and retain no listener. */
 export async function agentSnapshot(hub, key) {
   const attach = await hub.prepareAttachment(key);
@@ -106,15 +145,40 @@ export function createAgentCommands(hub, {
     },
     // Rooms (rooms.js): what they look like is read from their feeds.
     async 'room-open'(message) {
-      const text = str(message.text, 100_000), agents = message.agents;
-      if (!text?.trim() || !Array.isArray(agents) || agents.length > 16 || agents.some(id => !str(id, 128))) throw bad('text and agents are required');
+      const text = str(message.text, 100_000);
+      if (!text?.trim()) throw bad('text and agents are required');
+      let members, agents;
+      if (message.members !== undefined) {
+        if (!Array.isArray(message.members) || message.members.length === 0 || message.members.length > 16) {
+          throw bad('members must be a non-empty array of at most 16 items');
+        }
+        members = message.members.map(item => parseMemberSpec(item, { allowFirst: true }));
+        agents = members.map(item => item.agent);
+      } else {
+        agents = message.agents;
+        if (!Array.isArray(agents) || agents.length === 0 || agents.length > 16 || agents.some(id => !str(id, 128))) {
+          throw bad('text and agents are required');
+        }
+      }
       const folders = Object.fromEntries(Object.entries(message.folders ?? {}).filter(([host, cwd]) => str(host, 64) && str(cwd)));
       if (message.modes !== undefined && (!message.modes || typeof message.modes !== 'object' || Array.isArray(message.modes))) {
         throw bad('modes must be an object');
       }
       const modes = Object.fromEntries(Object.entries(message.modes ?? {}).filter(([agent, mode]) => str(agent, 128) && str(mode, 128)));
       const first = Array.isArray(message.first) ? message.first.filter(id => agents.includes(id)) : [];
-      return { room: await hub.rooms.open({ title: str(message.title, 200)?.trim(), agents, cwd: folderOf(str(message.cwd)) || homedir(), folders, ...(Object.keys(modes).length > 0 ? { modes } : {}), each: message.each === true, first, text }) };
+      return {
+        room: await hub.rooms.open({
+          title: str(message.title, 200)?.trim(),
+          agents,
+          ...(members ? { members } : {}),
+          cwd: folderOf(str(message.cwd)) || homedir(),
+          folders,
+          ...(Object.keys(modes).length > 0 ? { modes } : {}),
+          each: message.each === true,
+          first,
+          text,
+        }),
+      };
     },
     async 'room-say'(message) {
       const text = str(message.text, 100_000);
@@ -175,14 +239,66 @@ export function createAgentCommands(hub, {
       await hub.rooms.renameSeat({ room, seat, name });
       return {};
     },
+    async 'room-seat-add'(message) {
+      const room = str(message.room, 64);
+      if (!room) throw bad('room is required');
+      if (!Array.isArray(message.members) || message.members.length === 0 || message.members.length > 16) {
+        throw bad('members must be a non-empty array of at most 16 items');
+      }
+      const members = message.members.map(item => parseMemberSpec(item));
+      return hub.rooms.addSeat({ room, members });
+    },
+    async 'room-seat-config'(message) {
+      const room = str(message.room, 64), seat = str(message.seat, 128);
+      if (!room || !seat) throw bad('room and seat are required');
+      const patch = { room, seat };
+      for (const [field, max] of [['name', 1024], ['model', 256], ['effort', 128], ['cwd', 4096], ['mode', 128]]) {
+        if (!Object.hasOwn(message, field) || message[field] === undefined) continue;
+        if (message[field] === null) { patch[field] = null; continue; }
+        const value = str(message[field], max);
+        if (value === undefined) throw bad(`${field} must be a string or null`);
+        patch[field] = value;
+      }
+      if (Object.hasOwn(message, 'agent') && message.agent !== undefined) {
+        const agent = str(message.agent, 128)?.trim();
+        if (!agent) throw bad('agent must be a non-empty string');
+        patch.agent = agent;
+      }
+      if (Object.hasOwn(message, 'session') && message.session !== undefined) {
+        const session = str(message.session, 1024)?.trim();
+        if (!session) throw bad('session must be a non-empty string');
+        patch.session = session;
+      }
+      if (Object.hasOwn(message, 'reset') && message.reset !== undefined) {
+        if (typeof message.reset !== 'boolean') throw bad('reset must be a boolean');
+        patch.reset = message.reset;
+      }
+      return hub.rooms.configureSeat(patch);
+    },
     async 'room-seat-rebind'(message) {
       const room = str(message.room, 64), seat = str(message.seat, 128);
       if (!room || !seat) throw bad('room and seat are required');
+      const patch = { room, seat };
       const agent = str(message.agent, 128)?.trim() || undefined;
       const session = str(message.session, 1024)?.trim() || undefined;
-      const cwd = folderOf(str(message.cwd))?.trim() || undefined;
+      const cwd = str(message.cwd)?.trim() || undefined;
       const mode = str(message.mode, 128)?.trim() || undefined;
-      await hub.rooms.rebindSeat({ room, seat, agent, session, cwd, mode });
+      if (agent !== undefined) patch.agent = agent;
+      if (session !== undefined) patch.session = session;
+      if (cwd !== undefined) patch.cwd = cwd;
+      if (mode !== undefined) patch.mode = mode;
+      for (const [field, max] of [['name', 1024], ['model', 256], ['effort', 128]]) {
+        if (!Object.hasOwn(message, field) || message[field] === undefined) continue;
+        if (message[field] === null) { patch[field] = null; continue; }
+        const value = str(message[field], max);
+        if (value === undefined) throw bad(`${field} must be a string or null`);
+        patch[field] = value;
+      }
+      if (Object.hasOwn(message, 'reset') && message.reset !== undefined) {
+        if (typeof message.reset !== 'boolean') throw bad('reset must be a boolean');
+        patch.reset = message.reset;
+      }
+      await hub.rooms.rebindSeat(patch);
       return {};
     },
     async 'room-delete'(message) {
@@ -308,7 +424,7 @@ export function createAgentCommands(hub, {
     settings(message) {
       const { idleMinutes, maxLive, scanWsl } = message;
       if (idleMinutes !== undefined && ![0, 5, 10, 30, 60].includes(idleMinutes)) throw bad('idleMinutes must be 0, 5, 10, 30 or 60');
-      if (maxLive !== undefined && (!Number.isInteger(maxLive) || maxLive < 1 || maxLive > 8)) throw bad('maxLive must be an integer from 1 to 8');
+      if (maxLive !== undefined && (!Number.isInteger(maxLive) || maxLive < 1 || maxLive > 16)) throw bad('maxLive must be an integer from 1 to 16');
       if (scanWsl !== undefined && typeof scanWsl !== 'boolean') throw bad('scanWsl must be a boolean');
       return hub.settings({ idleMinutes, maxLive, scanWsl });
     },

@@ -501,9 +501,12 @@ class HiveNode {
 
   // ── serving ────────────────────────────────────────────────────────────────
 
+  // A body is immutable and may be read again. ACKs trim only the mailbox.
+  static bool _mailbox(String name) => name.startsWith('to/') && !name.contains('/body/');
+
   void _serve(HiveLink link, int ch, String name, FeedPosition from) {
     final (owner, own) = _split(name);
-    final mine = owner == id, addressed = own.startsWith('to/');
+    final mine = owner == id, addressed = _mailbox(own);
     if (!_may(link.peer, name) || (mine && !addressed && !feeds.containsKey(own))) {
       return link._post(['data', ch, null]);
     }
@@ -549,7 +552,8 @@ class HiveNode {
       _leave(sub);
       sub
         ..after = need
-        ..mark = feed.floorMark;
+        ..mark = feed.floorMark
+        .._done = sub._relay ? min(sub._done, min(need, from.done)) : need;
       if (link != null) _open(sub, link);
       return held;
     }
@@ -561,7 +565,7 @@ class HiveNode {
       this,
       name,
       from,
-      relay: _split(name).$2.startsWith('to/'),
+      relay: _mailbox(_split(name).$2),
       (entries, change) {
         copy.head = change.head ?? copy.head;
         if (change.reset) {
@@ -600,7 +604,10 @@ class HiveNode {
   void _stopServing(_Reader reader) {
     reader.feed.readers.remove(reader.wake);
     if (reader.feed.readers.isEmpty) reader.feed.onLeft?.call();
-    if (reader.rank != 0) reader.link._flight -= reader.flight;
+    if (reader.rank != 0 && reader.flight > 0) {
+      reader.link._flight -= reader.flight;
+      if (reader.link.up) _pump(reader.link);
+    }
     final copy = reader.copy;
     if (copy == null) return;
     copy.readers.remove(reader);

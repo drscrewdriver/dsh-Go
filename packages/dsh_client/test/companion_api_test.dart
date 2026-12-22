@@ -100,4 +100,26 @@ void main() {
       'expiresAt': null,
     });
   });
+
+  test('prompt capability parses hiveAdmin and defaults false for older bridges', () {
+    final base = {
+      'v': 1,
+      'supported': true,
+      'instanceId': 'boot',
+      'sessionId': 'cabin',
+      'profileRevision': 1,
+      'hive': true,
+    };
+    final older = CompanionPromptCapability.fromJson(base)!;
+    expect(older.hive, isTrue);
+    expect(older.hiveAdmin, isFalse);
+
+    final newer = CompanionPromptCapability.fromJson({...base, 'hiveAdmin': true})!;
+    expect(newer.hive, isTrue);
+    expect(newer.hiveAdmin, isTrue);
+
+    expect(CompanionPromptCapability.fromJson({...base, 'hiveAdmin': false})!.hiveAdmin, isFalse);
+    expect(CompanionPromptCapability.fromJson({...base, 'hiveAdmin': 'true'}), isNull);
+    expect(CompanionPromptCapability.fromJson({...base, 'hiveAdmin': null}), isNull);
+  });
 }

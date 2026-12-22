@@ -21,6 +21,8 @@ Flutter 的 `MethodChannel` 即使 iOS 未注册同名通道也能编译通过�
 | `dsh/phone/trace` | 手机操控按步计时的导出，只在 Android 开发者选项里 | iOS 没有同一套原生手机操控，暂不移植 |
 | `dsh/phone/operator` | 手机快档仅接 Android；`app.dart` 只在 `Platform.isAndroid` 时挂载桥，iOS 目录不发布 `task` | 本轮不移植，无需注册占位通道 |
 | `dsh/phone/settings_observing` | Android 手机设置页状态轮询租约（`operatingSystemProvider == 'android'` 门控）；离开设置页时暂停 2s 轮询 | iOS 没有同一套原生手机操控，无需移植 |
+| `dsh/phone/skydive` | Android Skydive 实时视觉控屏实验通道（`operatingSystemProvider == 'android'` 门控）；iOS 不展示入口且不调用 | iOS 暂无同类原生控屏采集/注入链路，暂不移植 |
+| `dsh/phone/skydive/events` | Android Skydive 实时遥测、动作与安全熔断事件流；iOS 不订阅 | 随 `dsh/phone/skydive` 一并暂不移植 |
 | `dsh/picture_shortcut` | 缺失时返回“不支持” | iOS 快捷方式用另一入口 |
 | `dsh/root` | 仅 Android：插件门控 Root（门控状态、审批策略、UID 0 PTY）；`localRootSyncProvider` 只在 `Platform.isAndroid` 时挂载，其余入口均判 `operatingSystemProvider == 'android'` | iOS 无 Root 模型，不移植 |
 | `dsh/root/events` | 仅 Android：`dsh/root` 的门控快照与 PTY 输出事件；iOS 从不订阅 | 同上，不移植 |

@@ -680,8 +680,12 @@ void main() {
     for (var i = 0; i < 4; i++) {
       await tester.pump();
     }
-    final before = loads;
+    await tester.tap(find.bySemanticsLabel('搜索聊天记录'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('她看屏说的'));
+    await tester.pump();
+    final before = loads;
     for (var i = 0; i < 6; i++) {
       await tester.pump();
     }
@@ -698,13 +702,21 @@ void main() {
     List<CompanionLogEntry> entries, {
     CompanionLogLayout layout = CompanionLogLayout.half,
     VoidCallback? onExpand,
+    bool showProcess = false,
   }) => MaterialApp(
     theme: buildDarkTheme(),
     localizationsDelegates: L10n.localizationsDelegates,
     supportedLocales: L10n.supportedLocales,
     locale: const Locale('zh'),
     home: Scaffold(
-      body: CompanionLog(entries: entries, name: '小鲸', onClose: () {}, layout: layout, onExpand: onExpand),
+      body: CompanionLog(
+        entries: entries,
+        name: '小鲸',
+        onClose: () {},
+        layout: layout,
+        onExpand: onExpand,
+        showProcess: showProcess,
+      ),
     ),
   );
 
@@ -752,7 +764,7 @@ void main() {
         CompanionLogEntry.did('查了  天气'),
         CompanionLogEntry.did('查了  人流'),
         CompanionLogEntry.her('西湖边人少一点。'),
-      ], onExpand: () => expanded++),
+      ], onExpand: () => expanded++, showProcess: true),
     );
     await tester.pumpAndSettle();
     expect(find.text('查了  人流'), findsOneWidget);
@@ -828,7 +840,7 @@ void main() {
     await tester.pumpWidget(log(phone: true));
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('返回'), findsNothing);
-    await tester.tap(find.bySemanticsLabel('回到小屋').last);
+    await tester.tap(find.bySemanticsLabel('回到小屋').first);
     expect(closed, 2);
   });
 
@@ -920,7 +932,6 @@ void main() {
     await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
     expect(find.text(hint), findsNothing);
-    expect(find.text('全部'), findsOneWidget);
     expect(find.bySemanticsLabel('回到小屋'), findsOneWidget);
     await tester.dragFrom(tester.getCenter(find.text('小鲸').first), const Offset(0, 90));
     await tester.pumpAndSettle();
@@ -1016,7 +1027,7 @@ void main() {
     final moving = await tester.startGesture(center);
     await tester.pump(const Duration(milliseconds: 550));
     await moving.moveBy(Offset(radius / 2, 0));
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('复位'));
     await tester.pumpAndSettle();
     expect(frame, CompanionOrbFrame.none);
@@ -1117,6 +1128,8 @@ void main() {
     ];
     await tester.pumpWidget(room(entries, layout: CompanionLogLayout.full));
     await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('搜索聊天记录'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('她看屏说的'));
     await tester.pumpAndSettle();
     expect(find.text('在呀。'), findsNothing);
@@ -1143,6 +1156,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('在呀。'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('搜索聊天记录'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('她看屏说的'));
     await tester.pumpAndSettle();
     expect(find.text('在呀。'), findsNothing);
@@ -1150,7 +1165,6 @@ void main() {
     expect(find.textContaining('看屏'), findsWidgets);
 
     await tester.tap(find.text('全部'));
-    await tester.tap(find.bySemanticsLabel('搜索聊天记录'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '在');
     await tester.pumpAndSettle();
@@ -1172,5 +1186,108 @@ void main() {
     await tester.pumpWidget(room(entries, layout: CompanionLogLayout.page));
     await tester.pumpAndSettle();
     expect(find.byType(ShaderMask), findsOneWidget);
+  });
+
+  test('companionLogFromChat only resolves Hive roomId from resultJson or known roomTitleFor selector', () {
+    final entries = companionLogFromChat(
+      const [
+        ToolChatItem(
+          callId: 'c-fail',
+          name: 'companion_hive_say',
+          arguments: '{"room":"不存在的群","text":"喂"}',
+          status: ToolStatus.failed,
+          resultParts: [TextPart('{"ok":false,"code":"no_such_room","message":"没有这个群。"}')],
+        ),
+        ToolChatItem(
+          callId: 'c-running-known',
+          name: 'companion_hive_say',
+          arguments: '{"room":"r-known","text":"继续"}',
+          status: ToolStatus.running,
+        ),
+        ToolChatItem(
+          callId: 'c-result',
+          name: 'companion_hive_say',
+          arguments: '{"room":"登录重构","text":"好了"}',
+          status: ToolStatus.succeeded,
+          resultParts: [TextPart('{"ok":true,"room":"r-known","title":"登录重构"}')],
+        ),
+      ],
+      roomTitleFor: (id) => id == 'r-known' ? '登录重构' : null,
+    );
+
+    expect(entries, hasLength(3));
+    expect(entries[0].toolEntry!.resolvedRoomId, isNull);
+    expect(entries[0].toolEntry!.canOpenRoom, isFalse);
+
+    expect(entries[1].toolEntry!.resolvedRoomId, 'r-known');
+    expect(entries[1].toolEntry!.resolvedRoomTitle, '登录重构');
+    expect(entries[1].toolEntry!.canOpenRoom, isTrue);
+
+    expect(entries[2].toolEntry!.resolvedRoomId, 'r-known');
+    expect(entries[2].toolEntry!.resolvedRoomTitle, '登录重构');
+    expect(entries[2].toolEntry!.canOpenRoom, isTrue);
+  });
+
+  testWidgets('collapsed companion tool cards keep tool images inside their fold until expanded (#3613)', (
+    tester,
+  ) async {
+    final entries = companionLogFromChat(const [
+      ToolChatItem(
+        callId: 'c-img-1',
+        name: 'generate_image',
+        arguments: '{"prompt":"blue whale"}',
+        status: ToolStatus.succeeded,
+        seq: 11,
+        resultParts: [ImagePart(ImageAttachment(attachmentId: 'img-1', mediaType: 'image/png', bytes: 10, name: 'a.png'))],
+      ),
+    ]);
+    final scoped = <String>[];
+    Widget buildLog({required bool showProcess}) => ProviderScope(
+      child: MaterialApp(
+        theme: buildDarkTheme(),
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        home: Scaffold(
+          body: CompanionLog(
+            entries: entries,
+            name: '小鲸',
+            onClose: () {},
+            layout: CompanionLogLayout.half,
+            showProcess: showProcess,
+            richScope: (entry, child) {
+              scoped.add('tool:${entry.tool?.item.seq}');
+              return const SizedBox(key: ValueKey('scoped-tool-images'), height: 40);
+            },
+          ),
+        ),
+      ),
+    );
+
+    // 1. With showProcess enabled: collapsed process & tool folds must NOT leak tool images outside.
+    await tester.pumpWidget(buildLog(showProcess: true));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('scoped-tool-images')), findsNothing);
+    expect(scoped, isEmpty);
+
+    // Expanding the unified process row reveals the collapsed tool card without leaking images yet.
+    await tester.tap(find.byKey(const ValueKey('companion-process-header')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('scoped-tool-images')), findsNothing);
+    expect(scoped, isEmpty);
+
+    // Expanding the tool card reveals the scoped tool images inside it.
+    await tester.tap(find.byKey(const ValueKey('companion-tool-header-c-img-1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('scoped-tool-images')), findsOneWidget);
+    expect(scoped.toSet(), {'tool:11'});
+
+    // 2. With default showProcess=false: process fold is hidden, so generated image output stays visible directly.
+    scoped.clear();
+    await tester.pumpWidget(buildLog(showProcess: false));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('companion-process-header')), findsNothing);
+    expect(find.byKey(const ValueKey('scoped-tool-images')), findsOneWidget);
+    expect(scoped.toSet(), {'tool:11'});
   });
 }

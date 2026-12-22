@@ -55,11 +55,27 @@ class CompanionAgentAttachment {
   String? get preparingSignalId => null;
   String get text => _visit.run?.text ?? '';
   bool get waitingForOwner => running && _visit.run!.waitingForOwner;
+  CompanionLiveTool? get liveTool => isAttached && running ? _visit.run?.effectiveLiveTool : null;
+  CompanionLiveThinking? get liveThinking => isAttached && running ? _visit.run?.effectiveLiveThinking : null;
+  List<CompanionLightToolCall> get lightToolCalls =>
+      isAttached && _visit.run != null ? List<CompanionLightToolCall>.unmodifiable(_visit.run!.lightToolCalls) : const [];
+  Map<String, List<CompanionLightToolCall>> get lightToolCallsBySource =>
+      isAttached ? Map<String, List<CompanionLightToolCall>>.unmodifiable(_visit.lightToolCallsBySource) : const {};
+  List<CompanionLightThinking> get lightThinkings =>
+      isAttached && _visit.run != null ? List<CompanionLightThinking>.unmodifiable(_visit.run!.lightThinkings) : const [];
+  Map<String, List<CompanionLightThinking>> get lightThinkingsBySource =>
+      isAttached ? _visit.agent.lightThinkingsBySource : const {};
+  CompanionHiveApprovalRequest? get pendingHiveApproval =>
+      isAttached && running ? _visit.run?.pendingHiveApproval : null;
+  void resolveHiveApproval(String id, CompanionHiveApprovalDecision decision) {
+    if (isAttached) _visit.agent.resolveHiveApproval(id, decision);
+  }
   String? get pendingText {
     final request = _visit.run?.request;
     return request != null && !request.saved && request.text.isNotEmpty ? request.text : null;
   }
 
+  String? get sourceId => isAttached ? _visit.run?.source['id'] as String? : null;
   String? get replyId => _visit.run?.replyId;
   int get phoneSteps => _visit.run?.phoneSteps ?? 0;
   Object? get error {
@@ -308,6 +324,7 @@ class _CompanionAgentVisit {
     subscriptions.add(ref.listen(companionNameProvider, (_, _) => notices?.invalidate()).close);
     // Her rooms in the hive are followed for as long as there is somebody to tell.
     subscriptions.add(ref.listen(companionHiveProvider, (_, _) {}).close);
+    subscriptions.add(ref.listen(companionHiveAutoApproveProvider, (_, _) {}).close);
     ref.read(companionHiveProvider.notifier).attend(agent);
     _schedulePeriodicWork();
   }
@@ -383,6 +400,27 @@ class _CompanionAgentVisit {
   CompanionResidentSignals? residentSignals;
   _VisitNotices? notices;
   _CompanionAgentRun? run;
+  final lightToolCallsBySource = <String, List<CompanionLightToolCall>>{};
+
+  void syncLightToolCalls(String sourceId, List<CompanionLightToolCall> calls) {
+    lightToolCallsBySource[sourceId] = List<CompanionLightToolCall>.unmodifiable(calls);
+    while (lightToolCallsBySource.length > 60) {
+      lightToolCallsBySource.remove(lightToolCallsBySource.keys.first);
+    }
+  }
+
+  void _pruneLightProcessSources(CompanionMemoryStore store) {
+    final activeRun = run;
+    final hasActiveProcess =
+        activeRun != null && (activeRun.lightToolCalls.isNotEmpty || activeRun.lightThinkings.isNotEmpty);
+    if (lightToolCallsBySource.isEmpty && agent._lightThinkingsBySource.isEmpty && !hasActiveProcess) return;
+    final existing = {for (final row in store.messages()) row['id']! as String};
+    lightToolCallsBySource.removeWhere((sourceId, _) => !existing.contains(sourceId));
+    agent._pruneLightThinkings(existing);
+    if (activeRun != null && !existing.contains(activeRun.source['id'])) {
+      activeRun.lightToolCalls.clear();
+    }
+  }
   Timer? quietTimer;
   Timer? idleTimer;
   bool _reducedPower = false;
@@ -474,7 +512,11 @@ class _CompanionAgentVisit {
     finishPendingArrival(false);
     // This runs inside the Page's dispose: revoke without notifying. The
     // Visit's own close, or its changed() below, follows right after.
-    if (!replacing) memory?.invalidateRawErase(this, notify: false);
+    if (!replacing) {
+      memory?.invalidateRawErase(this, notify: false);
+      final activeRun = run ?? agent._run;
+      if (activeRun != null) agent._cancelPendingHiveApproval(activeRun);
+    }
     unawaited(companionMarkSeen(DateTime.now()));
     finishPresence();
     if (identical(enteredRoom, captured.ui.initiativeRoom)) {
@@ -556,6 +598,8 @@ class _CompanionAgentVisit {
     retrySource = null;
     phoneAttempt = null;
     run = null;
+    lightToolCallsBySource.clear();
+    agent._clearLightThinkings();
     events = const [];
     lastSpokenAt = null;
     lastClockAt = null;
@@ -719,6 +763,7 @@ class _CompanionAgentVisit {
         snapshot = null;
         vitalsQueue = Future.value();
       }
+      _pruneLightProcessSources(owner.store);
       // The real commit has already happened. Acknowledge it synchronously to
       // the window; delayed widget cleanup cannot replace a newer reply.
       final foreground = ui;
@@ -1062,12 +1107,49 @@ class _CompanionAgentVisit {
         source: source,
         helpers: ref.read(companionHiveHelpersProvider),
         known: ref.read(knownAgentsProvider),
-        folder: (device) => device.host == ref.read(activeHostProvider)
-            ? ref.read(agentNewChatCwdProvider)
-            : device.phone
-            ? localWorkspaceDir
-            : null,
+        folder: (device) {
+          if (!ref.mounted) return device.phone ? localWorkspaceDir : null;
+          return device.host == ref.read(activeHostProvider)
+              ? ref.read(agentNewChatCwdProvider)
+              : device.phone
+              ? localWorkspaceDir
+              : null;
+        },
+        agentDefaults: (device, backend) {
+          if (!ref.mounted) return readAgentChatDefaults(device.host, backend);
+          final cached = ref.read(agentHostDefaultsProvider((host: device.host, backend: backend)));
+          return cached.loaded ? cached : readAgentChatDefaults(device.host, backend);
+        },
+        autoApprove: () => ref.mounted && ref.read(companionHiveAutoApproveProvider),
+        requestApproval: (request) {
+          if (!ref.mounted || !current()) return Future.value(CompanionHiveApprovalDecision.deny);
+          final attached = window;
+          if (attached == null || !attached.attached || !attached.ui.mounted) {
+            return Future.value(null);
+          }
+          final activeRun = agent._run;
+          if (activeRun == null ||
+              !activeRun.running ||
+              activeRun.cancelled ||
+              activeRun.source['id'] != source['id'] ||
+              activeRun.cancelledToolCalls.contains(request.id)) {
+            return Future.value(CompanionHiveApprovalDecision.deny);
+          }
+          return agent._requestHiveApproval(activeRun, request, callId: request.id);
+        },
+        onEnableAutoApprove: () async {
+          if (!ref.mounted) return;
+          await ref.read(companionHiveAutoApproveProvider.notifier).set(true);
+        },
         isCurrent: current,
+        isCallCurrent: (callId) {
+          if (!current()) return false;
+          final activeRun = agent._run;
+          if (activeRun == null || !activeRun.running || activeRun.cancelled || activeRun.source['id'] != source['id']) {
+            return false;
+          }
+          return !activeRun.cancelledToolCalls.contains(callId);
+        },
       );
       if (noticeReply?.draftOnly != true) await phoneTools.prepare();
       if (!current()) return;
@@ -1283,6 +1365,8 @@ class _CompanionAgentVisit {
     lastSpokenAt = null;
     lastClockAt = null;
     run = null;
+    lightToolCallsBySource.clear();
+    agent._clearLightThinkings();
     // Retire the old native conversation at the same real session boundary.
     // This also fences queued resident output; task reminders are independent.
     residentUi?.controlChanged(own: false);
@@ -1341,6 +1425,8 @@ class _CompanionAgentVisit {
     lastSpokenAt = null;
     lastClockAt = null;
     run = null;
+    lightToolCallsBySource.clear();
+    agent._clearLightThinkings();
     final foreground = ui;
     foreground.controlChanged(own: false);
     final background = residentUi;
@@ -2203,6 +2289,8 @@ class _CompanionAgentVisit {
     finishPendingArrival(false);
     characterRetry?.cancel();
     stop(discard: true);
+    lightToolCallsBySource.clear();
+    agent._clearLightThinkings();
     fullSession?.close();
     fullSession = null;
     idleTimer?.cancel();

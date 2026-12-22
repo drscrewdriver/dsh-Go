@@ -508,14 +508,17 @@ void main() {
 
     // 1. Unstarted Claude seat keeps initial seat.mode ('acceptEdits'), not global default ('default').
     final claudeSeat = r1.view.seats['claude']!;
-    final claudeCell = model.cells[r1.cells['claude']];
-    expect(claudeCell?.mode, 'default');
+    final claudeCell = model.who(r1.cells['claude']);
+    expect(claudeCell?.id, 'ssh:pc/room/r1/claude');
+    expect(claudeCell?.mode, 'acceptEdits');
+    expect(model.cells['ssh:pc/claude']?.mode, 'default');
     expect(hiveSeatEffectiveMode(r1, claudeSeat, claudeCell), 'acceptEdits');
     expect(hiveSeatSyntheticBypass(r1, claudeCell), isFalse);
 
     // 2. Unstarted Codex seat in r1 keeps 'read-only' and syntheticBypass=false, NOT shadowed by r2's live session!
     final r1CodexSeat = r1.view.seats['codex']!;
-    final codexCell = model.cells[r1.cells['codex']];
+    final codexCell = model.who(r1.cells['codex']);
+    expect(codexCell?.id, 'ssh:pc/room/r1/codex');
     expect(hiveSeatEffectiveMode(r1, r1CodexSeat, codexCell), 'read-only');
     expect(hiveSeatSyntheticBypass(r1, codexCell), isFalse);
 
@@ -527,7 +530,7 @@ void main() {
 
     // 4. Unstarted DSH seat with no seat.mode falls back to host default mode ('bypassPermissions').
     final dshSeat = r1.view.seats['dsh']!;
-    final dshCell = model.cells[r1.cells['dsh']];
+    final dshCell = model.who(r1.cells['dsh']);
     expect(hiveSeatEffectiveMode(r1, dshSeat, dshCell), 'bypassPermissions');
     expect(hiveSeatSyntheticBypass(r1, dshCell), isFalse);
 
@@ -543,7 +546,7 @@ void main() {
     );
     model = buildModel();
     r1 = model.room('r1')!;
-    expect(hiveSeatEffectiveMode(r1, r1.view.seats['claude']!, model.cells[r1.cells['claude']]), 'bypassPermissions');
+    expect(hiveSeatEffectiveMode(r1, r1.view.seats['claude']!, model.who(r1.cells['claude'])), 'bypassPermissions');
     expect(hiveSeatEffectiveMode(r1, r1.view.seats['claude']!, null), 'bypassPermissions');
     expect(hiveSeatSyntheticBypass(r1, null), isFalse);
   });

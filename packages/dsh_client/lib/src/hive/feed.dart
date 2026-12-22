@@ -33,7 +33,7 @@ extension FeedEntryFields on FeedEntry {
 }
 
 final _sizes = Expando<int>();
-int feedEntrySize(FeedEntry entry) => _sizes[entry] ??= jsonEncode(entry).length;
+int feedEntrySize(FeedEntry entry) => _sizes[entry] ??= utf8.encode(jsonEncode(entry)).length;
 
 class Feed {
   Feed({String? epoch, this.maxEntries}) : epoch = epoch ?? newHiveId();

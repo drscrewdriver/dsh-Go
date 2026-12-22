@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="skydive_hud_connecting">正在连接</string>
+    <string name="skydive_hud_reconnecting">正在重连</string>
+    <string name="skydive_hud_reconnect_attempt">正在重连 %1$d/%2$d</string>
+    <string name="skydive_hud_paused">已安全暂停</string>
+    <string name="skydive_hud_steps">已操作 %1$d 步</string>
+    <string name="skydive_hud_waiting">等你确认</string>
+    <string name="skydive_hud_confirm">允许 Skydive 继续操作吗？</string>
+    <string name="skydive_hud_deny">拒绝</string>
+    <string name="skydive_hud_allow">允许</string>
+    <string name="skydive_hud_mute">关闭麦克风</string>
+    <string name="skydive_hud_unmute">打开麦克风</string>
+    <string name="skydive_hud_clear">清除标注</string>
+    <string name="skydive_hud_reply">追问或发指令</string>
+    <string name="skydive_hud_draft">追问或补充指令…</string>
+    <string name="skydive_hud_failed">发送失败，已保留输入内容</string>
+</resources>

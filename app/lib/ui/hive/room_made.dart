@@ -20,7 +20,7 @@ import '../../l10n/l10n.dart';
 import '../../state/hive_state.dart';
 import '../chat/render/markdown_body.dart';
 import '../common/app_sheet.dart';
-import '../common/pressable.dart';
+import '../common/smooth_size.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'hive_bits.dart';
@@ -32,7 +32,8 @@ final _madeProvider = FutureProvider.autoDispose.family<Uint8List, (HiveWatch, S
   return key.$1.roomMade(key.$2, key.$3, key.$4);
 });
 
-String _nameOf(String path) => path.split(RegExp(r'[/\\]')).last;
+/// What a file is called, off its [path].
+String madeName(String path) => path.split(RegExp(r'[/\\]')).last;
 
 const _pictures = {'png', 'jpg', 'jpeg', 'gif', 'webp'};
 
@@ -49,7 +50,7 @@ class RoomMadeChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context), made = task.made, shown = most == null ? made : made.take(most!).toList();
+    final made = task.made, shown = most == null ? made : made.take(most!).toList();
     if (made.isEmpty) return const SizedBox.shrink();
     return Wrap(
       alignment: centred ? WrapAlignment.center : WrapAlignment.start,
@@ -57,14 +58,14 @@ class RoomMadeChips extends StatelessWidget {
       runSpacing: 6,
       children: [
         for (final each in shown)
-          _Chip(
-            label: _nameOf(each.path),
+          HiveChip(
+            label: madeName(each.path),
             faint: !each.here,
             icon: AppIcons.file,
             onTap: () => unawaited(showRoomMade(context, room, task, each)),
           ),
         if (shown.length < made.length)
-          _Chip(
+          HiveChip(
             label: '+${made.length - shown.length}',
             onTap: () => unawaited(
               showAppSheet<void>(
@@ -88,59 +89,6 @@ class RoomMadeChips extends StatelessWidget {
             ),
           ),
       ],
-    ).withTextStyle(theme.textTheme.labelMedium);
-  }
-}
-
-extension on Widget {
-  Widget withTextStyle(TextStyle? style) => style == null ? this : DefaultTextStyle.merge(style: style, child: this);
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({required this.label, required this.onTap, this.icon, this.faint = false});
-
-  final String label;
-  final IconData? icon;
-  final bool faint;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context), scheme = theme.colorScheme;
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Pressable(
-        onTap: feelTap(onTap),
-        child: Opacity(
-          opacity: faint ? 0.6 : 1,
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 220),
-            padding: EdgeInsets.fromLTRB(icon == null ? 10 : 7, 5, 10, 5),
-            decoration: ShapeDecoration(
-              shape: const StadiumBorder(),
-              color: scheme.onSurface.withValues(alpha: theme.brightness == Brightness.dark ? 0.08 : 0.055),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 5,
-              children: [
-                if (icon case final icon?) Icon(icon, size: 13, color: scheme.onSurfaceVariant),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurface.withValues(alpha: 0.82)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -202,7 +150,7 @@ class _Made extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SheetHeader(
-            _nameOf(made.path),
+            madeName(made.path),
             actions: [
               IconButton(
                 tooltip: l10n.commonCopy,
@@ -231,58 +179,47 @@ class _Made extends ConsumerWidget {
   }
 }
 
-/// Everything the room's tasks came to, task by task: what was said about it, and what it made.
-class RoomMadeList extends StatelessWidget {
-  const RoomMadeList({super.key, required this.room, required this.now});
+/// Every file the tasks of [room] made, the latest first; a few, and the rest when asked.
+class RoomMadeList extends StatefulWidget {
+  const RoomMadeList({super.key, required this.room});
 
   final HiveRoom room;
-  final int now;
 
-  /// The tasks that came to something worth showing.
-  static List<RoomTask> of(HiveRoom room) => [
-    for (final task in room.view.tasks.values)
-      if (task.state == RoomTaskState.done && (task.made.isNotEmpty || headlineOf(task.result ?? '').isNotEmpty)) task,
-  ];
+  static bool has(HiveRoom room) => room.view.tasks.values.any((task) => task.made.isNotEmpty);
+
+  @override
+  State<RoomMadeList> createState() => _RoomMadeListState();
+}
+
+class _RoomMadeListState extends State<RoomMadeList> {
+  static const _few = 8;
+  bool _all = false;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n, theme = Theme.of(context);
-    final quiet = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final task in of(room))
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 5,
-              children: [
-                Row(
-                  spacing: 8,
-                  children: [
-                    if (room.view.seats[task.who] case final seat?) HiveMark(seat.agent, name: seat.label, size: 18),
-                    Expanded(
-                      child: Text(
-                        task.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    Text(
-                      hiveAgo(l10n, task.time, now),
-                      style: quiet?.copyWith(color: DshColors.of(context).textTertiary),
-                    ),
-                  ],
-                ),
-                if (headlineOf(task.result ?? '') case final said when said.isNotEmpty)
-                  Text(said, maxLines: 3, overflow: TextOverflow.ellipsis, style: quiet),
-                RoomMadeChips(room: room, task: task),
-              ],
+    final room = widget.room, tasks = room.view.tasks.values.toList()..sort((a, b) => b.time.compareTo(a.time));
+    final made = [
+      for (final task in tasks)
+        for (final each in task.made) (task, each),
+    ];
+    return SmoothSize(
+      duration: AppMotion.of(context, AppMotion.collapse),
+      curve: AppMotion.collapseCurve,
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final (task, each) in _all ? made : made.take(_few))
+            HiveChip(
+              label: madeName(each.path),
+              faint: !each.here,
+              icon: AppIcons.file,
+              onTap: () => unawaited(showRoomMade(context, room, task, each)),
             ),
-          ),
-      ],
+          if (!_all && made.length > _few)
+            HiveChip(label: '+${made.length - _few}', onTap: () => setState(() => _all = true)),
+        ],
+      ),
     );
   }
 }

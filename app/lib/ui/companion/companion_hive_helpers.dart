@@ -29,8 +29,8 @@ class CompanionHelpersTile extends ConsumerWidget {
     final l10n = context.l10n, picked = ref.watch(companionHiveHelpersProvider), known = ref.watch(knownAgentsProvider);
     return SettingsTile(
       key: const ValueKey('companion-helpers'),
+      tinted: false,
       icon: AppIcons.hive,
-      tint: 3,
       title: l10n.companionHiveHelpers,
       value: Text(switch (picked) {
         null => l10n.companionHiveHelpersAll,
@@ -110,8 +110,7 @@ class CompanionHelpersSheet extends ConsumerWidget {
                 margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
                 children: [
                   for (final (:id, :label) in here) agent(id, label),
-                  for (final id in gone)
-                    agent(id, _label(known, id), away: true),
+                  for (final id in gone) agent(id, _label(known, id), away: true),
                 ],
               ),
           ],

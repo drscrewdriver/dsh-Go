@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HERE="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BUNDLE="$HERE/usr/bin"
+
+# Stage bundled Node to a persistent versioned directory as `node` when launched
+# from an ephemeral AppImage mount so detached agent-host processes never pin
+# /tmp/.mount_*, systemd/crontab autostart survives reboot, and PATH injection
+# of dirname(process.execPath) still resolves `node` on hosts without Node.
+if [[ -n "${APPIMAGE:-}" && -n "${HOME:-}" && -x "$BUNDLE/data/node/node" ]]; then
+  host_root="${DSH_GO_HOST_HOME:-$HOME/.dsh-go/host}"
+  runtime_dir="$(dirname "$host_root")/runtime"
+  node_stamp_file="$BUNDLE/data/node/VERSION"
+  node_ver="bundled"
+  if [[ -r "$node_stamp_file" ]]; then
+    node_ver="$(tr -d '[:space:]' < "$node_stamp_file")"
+    [[ -n "$node_ver" ]] || node_ver="bundled"
+  fi
+  node_dir="$runtime_dir/node-${node_ver}"
+  node_dst="$node_dir/node"
+  if [[ ! -x "$node_dst" ]]; then
+    mkdir -p "$node_dir" 2>/dev/null || true
+    tmp_node="$node_dir/.node.$$.tmp"
+    if cp "$BUNDLE/data/node/node" "$tmp_node" 2>/dev/null \
+      && chmod 0755 "$tmp_node" 2>/dev/null \
+      && "$tmp_node" --version >/dev/null 2>&1 \
+      && mv -f "$tmp_node" "$node_dst" 2>/dev/null; then
+      export DSH_BUNDLED_NODE="$node_dst"
+    else
+      rm -f "$tmp_node" 2>/dev/null || true
+    fi
+  else
+    export DSH_BUNDLED_NODE="$node_dst"
+  fi
+fi
+
+exec "$BUNDLE/dsh_go" "$@"

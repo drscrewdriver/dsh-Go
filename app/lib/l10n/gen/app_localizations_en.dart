@@ -8463,6 +8463,21 @@ class L10nEn extends L10n {
   String get companionLogSearch => 'Search messages';
 
   @override
+  String get companionLogLatest => 'Back to the latest';
+
+  @override
+  String get companionLogProcess => 'Thinking and tools';
+
+  @override
+  String get companionStarterDay => 'Can I tell you about my day?';
+
+  @override
+  String get companionStarterPlan => 'Help me sort out today';
+
+  @override
+  String get companionStarterTale => 'Tell me a little story';
+
+  @override
   String get companionLogNoMatch => 'Nothing matches.';
 
   @override
@@ -8746,7 +8761,7 @@ class L10nEn extends L10n {
 
   @override
   String companionMemoryScope(String host) {
-    return 'Saved on $host, shared by both modes. You can edit or forget these anytime.';
+    return 'Saved on $host';
   }
 
   @override
@@ -8771,8 +8786,7 @@ class L10nEn extends L10n {
   String get companionMemoryEmpty => 'Nothing saved yet';
 
   @override
-  String get companionMemoryEmptyHint =>
-      'She picks things up as you chat—or jot down anything you want her to remember.';
+  String get companionMemoryEmptyHint => 'She picks things up as you talk.';
 
   @override
   String get companionMemoryUnsupported => 'This host can\'t keep her memories yet';
@@ -8851,9 +8865,6 @@ class L10nEn extends L10n {
   String get companionModelTitle => 'Her model';
 
   @override
-  String get companionModelFullHint => 'Screen remarks and memory use it too';
-
-  @override
   String get companionModelFlash => 'DeepSeek Flash';
 
   @override
@@ -8918,9 +8929,6 @@ class L10nEn extends L10n {
   @override
   String get companionHostUnavailable =>
       'I can\'t start this chat through your computer yet. Check the connection and updates, or switch to Light in How she talks.';
-
-  @override
-  String get companionMenuRestartLightHint => 'Start a new conversation and keep earlier records';
 
   @override
   String get companionMenuRestartLightConfirm =>
@@ -9054,9 +9062,6 @@ class L10nEn extends L10n {
 
   @override
   String get companionAlwaysOnHint => 'Keeps her in your notification shade so you can reply even outside her room.';
-
-  @override
-  String get companionAlwaysOnRunning => 'She\'s with you in the notifications';
 
   @override
   String get companionAlwaysOnNoNotify => 'Notifications are off; turn them on to reply to her there';
@@ -9623,6 +9628,9 @@ class L10nEn extends L10n {
 
   @override
   String get companionTasksEmpty => 'You haven\'t asked me to do anything yet.';
+
+  @override
+  String get companionTasksEmptyHint => 'Just tell me, “Wake me at nine tomorrow.”';
 
   @override
   String get companionTasksEarlier => 'Earlier errands';
@@ -11080,6 +11088,18 @@ class L10nEn extends L10n {
   String get companionAppearanceBackdrop => 'Room backdrop';
 
   @override
+  String get companionAppearanceTalk => 'Chat style';
+
+  @override
+  String get companionTalkPage => 'Plain';
+
+  @override
+  String get companionTalkBubbles => 'Bubbles';
+
+  @override
+  String get companionTalkSample => 'Sure.\n\nTake your time, I\'m listening.';
+
+  @override
   String get companionBackdropTheme => 'Ambient glow';
 
   @override
@@ -11129,9 +11149,6 @@ class L10nEn extends L10n {
 
   @override
   String get companionBindSessionTitle => 'Bind existing chat';
-
-  @override
-  String get companionBindSessionHint => 'Switch back to an earlier companion chat on this host';
 
   @override
   String get companionBindSessionSheetHint => 'Shows earlier companion chats on this host, including archived ones.';
@@ -11250,6 +11267,300 @@ class L10nEn extends L10n {
 
   @override
   String get companionHiveHelpersNobody => 'Connect a device that has agents to pick from them here.';
+
+  @override
+  String get companionToolHiveLook => 'Check Hive';
+
+  @override
+  String get companionToolHiveStart => 'Start Hive room';
+
+  @override
+  String get companionToolHiveSay => 'Message room';
+
+  @override
+  String get companionToolHiveAnswer => 'Deliver decision';
+
+  @override
+  String get companionToolHiveStop => 'Stop room';
+
+  @override
+  String get companionToolHiveInvite => 'Invite to room';
+
+  @override
+  String get companionToolHiveKick => 'Remove member';
+
+  @override
+  String get companionToolHiveConfig => 'Configure member';
+
+  @override
+  String get companionToolHiveTask => 'Manage room task';
+
+  @override
+  String get companionToolHiveDelete => 'Delete room';
+
+  @override
+  String get companionToolRemember => 'Remember';
+
+  @override
+  String get companionToolRecall => 'Recall memory';
+
+  @override
+  String get companionToolForget => 'Forget memory';
+
+  @override
+  String get companionToolReminder => 'Set reminder';
+
+  @override
+  String get companionToolPhotos => 'View photos';
+
+  @override
+  String get companionToolMapOpen => 'Open map';
+
+  @override
+  String companionToolHiveLookCounts(int devices, int rooms) {
+    return '$devices devices · $rooms rooms';
+  }
+
+  @override
+  String companionToolHiveLookFullCounts(int devices, int agents, int rooms) {
+    return '$devices devices · $agents agents · $rooms rooms';
+  }
+
+  @override
+  String get companionToolBadgeJoined => '+ Joined';
+
+  @override
+  String get companionToolBadgeRemoved => '- Removed';
+
+  @override
+  String get companionToolBadgeResetSession => 'Fresh session';
+
+  @override
+  String get companionToolBadgeTaskCreated => 'New task';
+
+  @override
+  String get companionToolBadgeTaskAssigned => 'Assigned';
+
+  @override
+  String get companionToolBadgeWatching => 'Watching';
+
+  @override
+  String get companionToolBadgeUnwatched => 'Unwatched';
+
+  @override
+  String get companionToolBadgeDefault => 'Default';
+
+  @override
+  String get companionToolBadgeStopped => 'All members stopped';
+
+  @override
+  String get companionToolBadgeDeleted => 'Room deleted';
+
+  @override
+  String get companionToolOpenRoom => 'Open room';
+
+  @override
+  String companionToolCatHive(int count) {
+    return '$count Hive';
+  }
+
+  @override
+  String companionToolCatMemory(int count) {
+    return '$count memory';
+  }
+
+  @override
+  String companionToolCatDevice(int count) {
+    return '$count device';
+  }
+
+  @override
+  String companionToolCatHost(int count) {
+    return '$count host';
+  }
+
+  @override
+  String companionToolFailedCount(int count) {
+    return '$count failed';
+  }
+
+  @override
+  String get companionToolNeedsApproval => 'Needs your approval';
+
+  @override
+  String get companionToolFieldRoom => 'Room';
+
+  @override
+  String get companionToolFieldMember => 'Member';
+
+  @override
+  String get companionToolFieldMembers => 'Members';
+
+  @override
+  String get companionToolFieldDevice => 'Device';
+
+  @override
+  String get companionToolFieldModel => 'Model';
+
+  @override
+  String get companionToolFieldEffort => 'Reasoning';
+
+  @override
+  String get companionToolFieldCwd => 'Workspace';
+
+  @override
+  String get companionToolFieldMode => 'Permission';
+
+  @override
+  String get companionToolFieldTask => 'Task';
+
+  @override
+  String get companionToolFieldMessage => 'Message';
+
+  @override
+  String get companionToolFieldReset => 'Session';
+
+  @override
+  String get companionToolFieldCandidates => 'Matches';
+
+  @override
+  String get companionHiveModeSplit => 'Split';
+
+  @override
+  String get companionHiveModeEach => 'Each';
+
+  @override
+  String get companionHiveStateWorking => 'Working';
+
+  @override
+  String get companionHiveStateDecide => 'Decision';
+
+  @override
+  String get companionHiveStateApprove => 'Approval';
+
+  @override
+  String get companionHiveStatePaused => 'Paused';
+
+  @override
+  String get companionHiveStateDone => 'Done';
+
+  @override
+  String get companionHiveStateIdle => 'Idle';
+
+  @override
+  String get companionHiveActionEnter => 'Open';
+
+  @override
+  String get companionHiveActionStop => 'Stop';
+
+  @override
+  String get companionHiveActionResume => 'Resume';
+
+  @override
+  String get companionHiveResumePrompt => 'Please continue where you left off.';
+
+  @override
+  String get companionHiveWatchOn => 'Watching';
+
+  @override
+  String get companionHiveWatchOff => 'Watch';
+
+  @override
+  String get companionHiveActionReport => 'Ask update';
+
+  @override
+  String companionHiveAskStatusPrompt(String room) {
+    return 'Give me an update on “$room”.';
+  }
+
+  @override
+  String companionHiveMoreRooms(int count) {
+    return '+$count more';
+  }
+
+  @override
+  String get companionHiveAddMember => 'Add';
+
+  @override
+  String get companionHiveHubTitle => 'Hive Command Center';
+
+  @override
+  String get companionHiveAutoApprove => 'Auto-approve';
+
+  @override
+  String get companionHiveAutoApproveOnHint =>
+      'On: Companion can add/remove members, elevate permissions, and delete rooms directly.';
+
+  @override
+  String get companionHiveAutoApproveOffHint =>
+      'High-impact actions (kick, delete, full-access) ask for your confirmation first.';
+
+  @override
+  String get companionHiveHubDevices => 'Devices & Agent Load';
+
+  @override
+  String get companionHiveHubNewRoom => 'New room';
+
+  @override
+  String get companionHiveHubRooms => 'Active & Watched Rooms';
+
+  @override
+  String get companionHiveHubEmpty => 'No active Hive rooms yet';
+
+  @override
+  String get companionHiveHubEmptySub =>
+      'Start a room for agents to work together, or just tell Companion what you need.';
+
+  @override
+  String companionHiveHubDeviceLoad(int agents, int busy) {
+    return '$agents online · $busy busy';
+  }
+
+  @override
+  String companionHiveHubDeviceIdle(int agents) {
+    return '$agents online · idle';
+  }
+
+  @override
+  String get companionHiveHubDeviceOffline => 'Offline';
+
+  @override
+  String get companionHiveHubOpenMap => 'Open full Hive map';
+
+  @override
+  String companionHiveBadgeLabel(int rooms) {
+    return 'Hive, $rooms active rooms';
+  }
+
+  @override
+  String companionHiveBadgeAttention(int count) {
+    return 'Hive, $count awaiting you';
+  }
+
+  @override
+  String get companionProcessShowTitle => 'Show thinking & tool process';
+
+  @override
+  String get companionProcessToggleShow => 'Show thinking & tool process';
+
+  @override
+  String get companionProcessToggleHide => 'Hide thinking & tool process';
+
+  @override
+  String get companionProcessThinkingHeader => 'Thinking';
+
+  @override
+  String companionProcessThinkingSpan(String span) {
+    return 'Thought for $span';
+  }
+
+  @override
+  String get companionProcessThinkingActive => 'Thinking…';
+
+  @override
+  String companionProcessToolsHeader(int count) {
+    return 'Tool steps · $count';
+  }
 
   @override
   String get computerThisComputer => 'This computer';
@@ -11799,14 +12110,13 @@ class L10nEn extends L10n {
   String get desktopAutoStart => 'Start on sign-in';
 
   @override
-  String get desktopAutoStartHint => 'Launch minimized to the system tray at Windows sign-in so this host stays ready';
+  String get desktopAutoStartHint => 'Launch minimized to the system tray at sign-in so this host stays ready';
 
   @override
   String get desktopReopenWizard => 'Reopen setup wizard';
 
   @override
-  String get desktopReopenWizardHint =>
-      'Walk through local agents, preferences, phone pairing, and firewall setup again';
+  String get desktopReopenWizardHint => 'Walk through local agents, preferences, and phone pairing again';
 
   @override
   String get desktopPrefsTitle => 'Tailor the desktop to your workflow';
@@ -15405,9 +15715,7 @@ class L10nEn extends L10n {
   String get hiveLastHour => 'Last hour';
 
   @override
-  String hiveBackToNow(String time) {
-    return '$time · Back to now';
-  }
+  String get hiveBackToNow => 'Back to now';
 
   @override
   String get hiveJustNow => 'Just now';
@@ -15714,6 +16022,36 @@ class L10nEn extends L10n {
   String get roomLess => 'Less';
 
   @override
+  String roomAsks(String who, String to) {
+    return '$who asks $to';
+  }
+
+  @override
+  String roomReplies(String who, String to) {
+    return '$who replies to $to';
+  }
+
+  @override
+  String roomTells(String who, String to) {
+    return '$who to $to';
+  }
+
+  @override
+  String roomAsksYou(String who) {
+    return '$who asks you';
+  }
+
+  @override
+  String roomRepliesYou(String who) {
+    return '$who replies to you';
+  }
+
+  @override
+  String roomTellsYou(String who) {
+    return '$who to you';
+  }
+
+  @override
   String roomWorking(String agent, String task) {
     return '$agent: $task';
   }
@@ -15793,7 +16131,7 @@ class L10nEn extends L10n {
 
   @override
   String hiveNewRoomSplit(String agent) {
-    return '$agent works out the parts, the others take them. Permissions can be set per agent now or anytime in the room.';
+    return '$agent works out the parts, the others take them.';
   }
 
   @override
@@ -15801,12 +16139,12 @@ class L10nEn extends L10n {
 
   @override
   String hiveNewRoomSplitWith(String agent, String others) {
-    return '$agent works out the parts while $others read up on it; the others take what is left. Permissions can be set per agent now or anytime in the room.';
+    return '$agent works out the parts while $others read up on it; the others take what is left.';
   }
 
   @override
   String hiveNewRoomEach(String agent) {
-    return 'None sees the others; when all are done, $agent puts them together. Permissions can be set per agent.';
+    return 'None sees the others; when all are done, $agent puts them together.';
   }
 
   @override
@@ -15908,6 +16246,15 @@ class L10nEn extends L10n {
   }
 
   @override
+  String get roomLatest => 'Latest';
+
+  @override
+  String roomMadeCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count files', one: '1 file');
+    return '$_temp0';
+  }
+
+  @override
   String get roomMade => 'Results';
 
   @override
@@ -15920,11 +16267,6 @@ class L10nEn extends L10n {
   String get hiveNowTitle => 'Now';
 
   @override
-  String hiveLastHourCount(int count) {
-    return '$count events';
-  }
-
-  @override
   String get roomDigestProgress => 'Progress';
 
   @override
@@ -15932,9 +16274,6 @@ class L10nEn extends L10n {
 
   @override
   String get roomDigestYours => 'Yours';
-
-  @override
-  String get roomDigestNothing => 'Nothing is done yet';
 
   @override
   String roomDigestSilent(String agent, String task, int minutes) {
@@ -16139,6 +16478,79 @@ class L10nEn extends L10n {
   @override
   String hivePairSshNodeDone(String name) {
     return 'Paired $name';
+  }
+
+  @override
+  String get roomAddMember => 'Add member';
+
+  @override
+  String get roomAddMemberAction => 'Add to room';
+
+  @override
+  String get roomNoMembers => 'No active members';
+
+  @override
+  String get roomNoMembersAbout => 'Add an agent to keep working together';
+
+  @override
+  String get roomSeatConfigure => 'Configure member';
+
+  @override
+  String get roomSeatConfigureAbout => 'Adjust name, model, reasoning effort, workspace, and permissions';
+
+  @override
+  String roomSeatConfigureTitle(String name) {
+    return 'Configure $name';
+  }
+
+  @override
+  String get roomMemberBackend => 'Agent';
+
+  @override
+  String get roomMemberBackendHint => 'You can add multiple instances of the same agent with separate configs';
+
+  @override
+  String get roomMemberNameLabel => 'Display name';
+
+  @override
+  String get roomMemberNameHint => 'Leave blank for an auto name';
+
+  @override
+  String get roomMemberNameInvalidAt => 'Name cannot contain @';
+
+  @override
+  String get roomMemberModelCustomHint => 'Leave blank for default, or enter model ID';
+
+  @override
+  String get roomMemberModelCustom => 'Custom model ID';
+
+  @override
+  String get roomMemberCwdFollowRoom => 'Follow room folder';
+
+  @override
+  String get roomMemberCwdBrowse => 'Browse';
+
+  @override
+  String get roomMemberCwdPathHint => 'Leave blank for room folder, or enter a path';
+
+  @override
+  String get roomMemberCwdResetNote =>
+      'Changing workspace starts a fresh session for this member while keeping room context.';
+
+  @override
+  String get roomMemberSave => 'Save changes';
+
+  @override
+  String get roomMemberRemoveFromDraft => 'Remove from list';
+
+  @override
+  String hiveNewRoomAddAnother(String name) {
+    return 'Add another $name';
+  }
+
+  @override
+  String hiveRoomSeatLimitReached(int count) {
+    return 'Up to $count members per room';
   }
 
   @override
@@ -29521,6 +29933,364 @@ class L10nEn extends L10n {
 
   @override
   String get autoResumeUntitled => 'Untitled session';
+
+  @override
+  String get skydiveTitle => 'Skydive';
+
+  @override
+  String get skydiveSignIn => 'Sign in to ChatGPT';
+
+  @override
+  String get skydiveLoginHint => 'Needs a plan with Skydive. Credentials stay encrypted on this device.';
+
+  @override
+  String get skydiveLoginWaiting => 'Waiting for your browser';
+
+  @override
+  String get skydiveLoginOk => 'Signed in to ChatGPT';
+
+  @override
+  String get skydiveLoginFailed => 'Sign-in failed';
+
+  @override
+  String get skydiveLoggedOut => 'Signed out of ChatGPT';
+
+  @override
+  String get skydiveAccount => 'ChatGPT account';
+
+  @override
+  String skydiveAccountId(String id) {
+    return 'Account $id';
+  }
+
+  @override
+  String skydiveExpires(String date) {
+    return 'Access until $date';
+  }
+
+  @override
+  String get skydiveExpiring => 'Expiring soon';
+
+  @override
+  String get skydiveFree => 'The free plan may not include Skydive';
+
+  @override
+  String get skydiveLoginAgain => 'Sign in again in a browser';
+
+  @override
+  String get skydivePasteCallback => 'Paste callback link';
+
+  @override
+  String get skydivePasteCallbackHint => 'For when the browser does not return here';
+
+  @override
+  String get skydiveCopyAuth => 'Copy sign-in link';
+
+  @override
+  String get skydiveCopyAuthHint => 'Use another browser';
+
+  @override
+  String get skydiveCopySuccess => 'Sign-in link copied';
+
+  @override
+  String get skydivePasteHelp => 'After signing in, copy the localhost:1455 link from the address bar';
+
+  @override
+  String get skydivePaste => 'Paste';
+
+  @override
+  String get skydivePasteEmpty => 'Paste a callback link first.';
+
+  @override
+  String get skydiveLoginFinish => 'Finish sign-in';
+
+  @override
+  String get skydivePickScreen => 'Where it works';
+
+  @override
+  String get skydiveBackground => 'Background screen';
+
+  @override
+  String get skydivePrivileged => 'Main screen';
+
+  @override
+  String get skydiveAccessibility => 'Main · Accessibility';
+
+  @override
+  String get skydiveBackgroundHint => 'Works on a screen of its own while you use the phone';
+
+  @override
+  String get skydiveMainHint => 'Works on the screen in front of you';
+
+  @override
+  String get skydiveAccessHint => 'The same screen, without Shizuku';
+
+  @override
+  String get skydiveNeedsChannel => 'Connect Shizuku, wireless ADB or root first';
+
+  @override
+  String get skydiveNeedsAccess => 'Turn on the accessibility service first';
+
+  @override
+  String get skydiveConnect => 'Connect';
+
+  @override
+  String get skydiveEnable => 'Enable';
+
+  @override
+  String get skydiveOpenSettings => 'Settings';
+
+  @override
+  String get skydiveTaskHint => 'What would you like Skydive to do?';
+
+  @override
+  String get skydiveVoiceHintText => 'Type a task or leave this blank to speak';
+
+  @override
+  String get skydivePromptBattery => 'Check the battery in Settings';
+
+  @override
+  String get skydiveBrowser => 'Browser';
+
+  @override
+  String get skydivePromptBrowser => 'Go home and open the browser';
+
+  @override
+  String get skydiveVersion => 'OS version';
+
+  @override
+  String get skydivePromptVersion => 'Find the system version in Settings';
+
+  @override
+  String get skydiveVoice => 'Live voice';
+
+  @override
+  String get skydiveMicBlocked => 'Microphone access is blocked';
+
+  @override
+  String get skydiveMicDenied => 'Microphone access denied';
+
+  @override
+  String get skydiveStart => 'Start';
+
+  @override
+  String get skydiveSubtitle => 'Starting shares the selected screen with ChatGPT';
+
+  @override
+  String get skydiveVoiceSubtitle => 'Starting shares the screen and microphone audio with ChatGPT';
+
+  @override
+  String get skydiveSharing => 'Sharing the selected screen with ChatGPT';
+
+  @override
+  String get skydiveVoiceSharing => 'Sharing the screen and microphone audio with ChatGPT';
+
+  @override
+  String get skydiveConnecting => 'Connecting';
+
+  @override
+  String get skydiveReconnecting => 'Reconnecting';
+
+  @override
+  String get skydiveApproval => 'Needs your OK';
+
+  @override
+  String get skydivePaused => 'Paused';
+
+  @override
+  String get skydiveMic => 'Microphone';
+
+  @override
+  String get skydiveSpeaker => 'Speaker';
+
+  @override
+  String get skydiveListening => 'Just say what you need';
+
+  @override
+  String get skydiveInterrupt => 'Interrupt speech';
+
+  @override
+  String skydiveClearDrawings(int count) {
+    return 'Clear marks $count';
+  }
+
+  @override
+  String get skydiveFollowUp => 'Follow up…';
+
+  @override
+  String get skydiveResume => 'Send a request to resume…';
+
+  @override
+  String get skydiveDraft => 'Send when connected…';
+
+  @override
+  String get skydiveBlocked => 'Blocked';
+
+  @override
+  String get skydiveHandoff => 'Take over on main screen';
+
+  @override
+  String get skydiveDeny => 'Decline';
+
+  @override
+  String get skydiveApprove => 'Allow';
+
+  @override
+  String skydiveLastStop(String reason) {
+    return 'Stopped · $reason';
+  }
+
+  @override
+  String get skydiveSendFailed => 'Could not send. Your draft is saved.';
+
+  @override
+  String get skydiveStopFailed => 'Could not stop the session. Try again.';
+
+  @override
+  String get skydiveHandoffFailed => 'Could not move to the main screen. Try again.';
+
+  @override
+  String get skydiveTranscript => 'Transcript';
+
+  @override
+  String skydiveHistory(int count) {
+    return 'History · $count';
+  }
+
+  @override
+  String get skydiveLatest => 'Jump to latest';
+
+  @override
+  String get skydiveSpeed => 'Speed';
+
+  @override
+  String get skydiveStandard => 'Standard';
+
+  @override
+  String get skydiveFast => 'Fast';
+
+  @override
+  String get skydiveCost => 'Fast uses more of your quota';
+
+  @override
+  String get skydiveReasoning => 'Reasoning';
+
+  @override
+  String get skydiveLow => 'Low';
+
+  @override
+  String get skydiveMedium => 'Mid';
+
+  @override
+  String get skydiveHigh => 'High';
+
+  @override
+  String get skydiveDraw => 'Marks';
+
+  @override
+  String get skydiveOverlay => 'Capsule';
+
+  @override
+  String get skydivePointer => 'Pointer';
+
+  @override
+  String get skydivePointerFast => 'Speed first';
+
+  @override
+  String get skydivePointerSmooth => 'Smooth first';
+
+  @override
+  String get skydiveGlow => 'Glow';
+
+  @override
+  String get skydiveSketchCaption => 'Battery saver is on';
+
+  @override
+  String get skydiveOverlayMissing => 'Without Accessibility or overlay access, this shows only inside the app';
+
+  @override
+  String get skydiveLocked => 'Stop the session to change this';
+
+  @override
+  String get skydivePlayback => 'Play spoken replies';
+
+  @override
+  String get skydiveExperiment => 'Prefer Skydive for phone tasks';
+
+  @override
+  String get skydiveOptions => 'Advanced options';
+
+  @override
+  String get skydiveSettings => 'Allow actions in Settings';
+
+  @override
+  String get skydiveSettingsHint => 'Settings only. Financial and security screens stay protected.';
+
+  @override
+  String get skydiveContext => 'Smart UI assistance';
+
+  @override
+  String get skydiveContextHint =>
+      'Finds and checks controls from what is on screen. Sent only with your typed requests.';
+
+  @override
+  String get skydiveInitialApp => 'Opens first on the background screen';
+
+  @override
+  String get skydiveInitialAppHint => 'Example: com.android.settings';
+
+  @override
+  String get skydiveTest => 'Connection test';
+
+  @override
+  String get skydiveTesting => 'Testing';
+
+  @override
+  String get skydiveCheck => 'Test';
+
+  @override
+  String get skydivePassed => 'Connected';
+
+  @override
+  String get skydiveFailed => 'Test failed';
+
+  @override
+  String skydiveHandshake(int time) {
+    return 'Handshake $time ms';
+  }
+
+  @override
+  String skydiveReady(int time) {
+    return 'Ready $time ms';
+  }
+
+  @override
+  String get skydiveUnknownError => 'Unknown error';
+
+  @override
+  String get skydiveHintPlan => 'Check whether your plan and region support Skydive.';
+
+  @override
+  String get skydiveHintAuth => 'Your session expired. Sign in again in a browser.';
+
+  @override
+  String get skydiveHintRtc => 'Could not establish WebRTC. If you use a proxy, check UDP forwarding.';
+
+  @override
+  String skydiveFrames(int count) {
+    return '$count frames';
+  }
+
+  @override
+  String skydiveForeground(String name) {
+    return 'Foreground · $name';
+  }
+
+  @override
+  String get skydiveActions => 'Recent actions';
+
+  @override
+  String get skydiveClearActions => 'Clear';
 
   @override
   String get slimTitle => 'Simple mode';

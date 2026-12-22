@@ -11,23 +11,35 @@ class _AgentFeeds {
   final void Function(AgentChannelPush push) _push;
   final HiveNode node;
   HiveLink? _link;
+  int _linkEpoch = 0;
 
   /// The Host's node, as it named itself when this link began.
   String? host;
+  bool get isLinked => _link != null;
   final _early = <List<Object?>>[]; // frames ahead of the answer that names the Host
   final _sessions = <String, _SessionFeed>{};
 
   void linked(String host, void Function(List<Object?> frame) write) {
     this.host = host;
-    _link = node.link(host, write);
-    _early
-      ..forEach(_link!.receive)
-      ..clear();
+    final epoch = ++_linkEpoch;
+    final link = node.link(host, write);
+    if (_linkEpoch != epoch) {
+      link.down();
+      return;
+    }
+    _link = link;
+    final early = _early.toList(growable: false);
+    _early.clear();
+    for (final frame in early) {
+      if (_linkEpoch != epoch) break;
+      link.receive(frame);
+    }
   }
 
   void receive(List<Object?> frame) => _link == null ? _early.add(frame) : _link!.receive(frame);
 
   void down() {
+    _linkEpoch++;
     _early.clear();
     _link?.down();
     _link = null;

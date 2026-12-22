@@ -48,7 +48,8 @@ class EdgeBeamModelTest {
         val reach = EdgeBeamSpec.REACH * w
         assertTrue(EdgeRim.hug(reach, EdgeRim.MAX_THICKNESS, w) * EdgeBeamSpec.DARK.rim * 255 < 0.5f)
         assertTrue(EdgeRim.hug(reach, 1f, EdgeBeamSpec.BLOOM_DP * density) * EdgeBeamSpec.DARK.bloom * 255 < 0.5f)
-        assertEquals(14f, EdgeBeamSpec.WIDTH_DP, 0f)
+        // A light in the bezel, not a frame over the app: spent before a page's own margin ends.
+        assertTrue(EdgeRim.hug(16f * density, EdgeRim.MAX_THICKNESS, w) * EdgeBeamSpec.DARK.rim < 0.1f)
     }
 
     // ---- 光束：长而柔，连成一片地绕圈 -------------------------------------------------------------------
@@ -111,9 +112,9 @@ class EdgeBeamModelTest {
 
     @Test fun thePresetsReadOverAnyAppAndStayOrdered() {
         for (p in listOf(EdgeBeamSpec.DARK, EdgeBeamSpec.LIGHT)) {
-            // Between the beams the rim is still clearly there (the old calm rim peaked at 0.42 / 0.26).
-            assertTrue(p.rim / (1 + EdgeBeamSpec.BEAM_GAIN) >= 0.5f)
-            assertTrue(p.rim <= 1f && p.core <= 1f)
+            // Between the beams the rim is still clearly there, and even under one the app shows through it.
+            assertTrue(p.rim * EdgeBeamSpec.WORK / (1 + EdgeBeamSpec.BEAM_GAIN) >= 0.3f)
+            assertTrue(p.rim <= 0.7f && p.core <= 0.8f)
             assertTrue(p.line < p.rim)
             assertTrue(p.bloom < p.rim)
         }
@@ -151,19 +152,33 @@ class EdgeBeamModelTest {
         }
     }
 
-    @Test fun theEdgesTonesAreTheThemesHuesMadeVivid() {
+    @Test fun theEdgeIsOneColourTurningALittle() {
         for (seed in intArrayOf(0xFF4B67B4.toInt(), 0xFF236185.toInt(), 0xFFD0453B.toInt(), 0xFF808080.toInt())) {
-            val theme = EdgeBeamPalette.fromSeed(seed)
+            val (hue, _, _) = EdgeBeamPalette.hsl(seed)
             for (dark in listOf(true, false)) {
-                EdgeBeamPalette.edge(seed, dark).forEachIndexed { i, c ->
+                val tones = EdgeBeamPalette.edge(seed, dark)
+                assertEquals(9, tones.size)
+                for (c in tones) {
                     val (h, s, l) = EdgeBeamPalette.hsl(c)
-                    val (th, _, _) = EdgeBeamPalette.hsl(theme[i])
-                    assertTrue("hue $h vs $th", abs(((h - th + 540f) % 360f) - 180f) <= 1.5f)
-                    assertTrue("saturation $s", s in 0.59f..0.89f)
-                    assertEquals(if (dark) 0.62f else 0.5f, l, 0.01f)
+                    assertTrue("hue $h vs $hue", abs(((h - hue + 540f) % 360f) - 180f) <= 15f)
+                    assertTrue("saturation $s", s in 0.33f..0.71f)
+                    assertEquals(if (dark) 0.66f else 0.6f, l, 0.01f)
                 }
             }
         }
+    }
+
+    /** Asked for a black note, the saturation came out as 0 / 0 and rounding the colour threw. */
+    @Test fun greysFromBlackToWhiteHaveNoSaturationAndConvertBack() {
+        for (v in 0..255) {
+            val grey = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+            val (h, s, l) = EdgeBeamPalette.hsl(grey)
+            assertEquals(0f, h, 0f)
+            assertEquals(0f, s, 0f)
+            assertEquals(grey, EdgeBeamPalette.fromHsl(h, s, l))
+        }
+        // An accent of black is as good as any other.
+        assertEquals(9, EdgeBeamPalette.fromSeed(0xFF000000.toInt()).size)
     }
 
     @Test fun hslRoundTrips() {
@@ -220,6 +235,34 @@ class EdgeBeamModelTest {
         assertFalse(c.animating(2_500))
         c.pause(false, 3_000)
         assertTrue(c.animating(3_000))
+    }
+
+    @Test fun aQuestionBreathesUntilItIsAnswered() {
+        val c = EdgeBeamClock(motion = true)
+        c.show(true, 0)
+        c.frame(1_000)
+        assertEquals(EdgeBeamSpec.WORK, c.glowNow, 0f)
+        c.ask(true, 1_000)
+        val glow = (1_600L..8_000L step 16).map { c.frame(it); c.glowNow }
+        assertEquals(1f, c.askNow, 0f)
+        assertEquals(1f, glow.max(), 0.01f)
+        assertEquals(EdgeBeamSpec.ASK_LOW, glow.min(), 0.01f)
+        assertTrue("no step you could see", glow.zipWithNext().all { (a, b) -> abs(a - b) < 0.02f })
+        assertTrue(c.animating(8_000))
+        c.ask(false, 8_000)
+        c.frame(8_600)
+        assertEquals(EdgeBeamSpec.WORK, c.glowNow, 1e-4f)
+    }
+
+    @Test fun withoutAnimationsAQuestionIsOneSteadyRing() {
+        val c = EdgeBeamClock(motion = false)
+        c.show(true, 0)
+        c.ask(true, 0)
+        for (t in 0L..5_000L step 500) {
+            c.frame(t)
+            assertEquals(1f, c.glowNow, 0f)
+        }
+        assertFalse(c.animating(5_000))
     }
 
     @Test fun aRendererThatStandsStillAsksForFramesOnlyWhileItRamps() {

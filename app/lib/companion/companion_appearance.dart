@@ -26,6 +26,9 @@ enum CompanionBackdropKind { theme, water, scene, image }
 /// Curated pure-gradient mood backdrops (zero bundled raster weight).
 enum CompanionScenePreset { aurora, sunset, forest, sakura }
 
+/// How the conversation is set: her words on the page itself, or both sides in bubbles.
+enum CompanionTalkStyle { page, bubbles }
+
 @immutable
 class CompanionAppearance {
   const CompanionAppearance({
@@ -37,6 +40,7 @@ class CompanionAppearance {
     this.imagePath,
     this.imageBlur = 6.0,
     this.imageDim = 0.28,
+    this.talk = CompanionTalkStyle.bubbles,
   });
 
   factory CompanionAppearance.fromJson(Map<String, Object?> json) {
@@ -62,6 +66,7 @@ class CompanionAppearance {
       imagePath: rawImage is String && rawImage.isNotEmpty ? rawImage : null,
       imageBlur: rawBlur is num ? rawBlur.toDouble().clamp(0.0, 24.0) : 6.0,
       imageDim: rawDim is num ? rawDim.toDouble().clamp(0.0, 0.68) : 0.28,
+      talk: pick(CompanionTalkStyle.values, json['talk'], CompanionTalkStyle.bubbles),
     );
   }
 
@@ -81,6 +86,8 @@ class CompanionAppearance {
 
   /// Scrim opacity layered over the custom image backdrop [0, 0.68].
   final double imageDim;
+
+  final CompanionTalkStyle talk;
 
   /// True when the Flutter layer draws the backdrop behind a transparent stage WebView.
   bool get usesCustomStageBackdrop => backdrop != CompanionBackdropKind.water;
@@ -109,6 +116,7 @@ class CompanionAppearance {
     bool clearImage = false,
     double? imageBlur,
     double? imageDim,
+    CompanionTalkStyle? talk,
   }) => CompanionAppearance(
     brightness: brightness ?? this.brightness,
     accent: accent ?? this.accent,
@@ -118,6 +126,7 @@ class CompanionAppearance {
     imagePath: clearImage ? null : (imagePath ?? this.imagePath),
     imageBlur: imageBlur ?? this.imageBlur,
     imageDim: imageDim ?? this.imageDim,
+    talk: talk ?? this.talk,
   );
 
   Map<String, Object?> toJson() => {
@@ -129,6 +138,7 @@ class CompanionAppearance {
     if (imagePath != null) 'imagePath': imagePath,
     'imageBlur': imageBlur,
     'imageDim': imageDim,
+    'talk': talk.name,
   };
 
   @override
@@ -141,10 +151,11 @@ class CompanionAppearance {
       other.scene == scene &&
       other.imagePath == imagePath &&
       other.imageBlur == imageBlur &&
-      other.imageDim == imageDim;
+      other.imageDim == imageDim &&
+      other.talk == talk;
 
   @override
-  int get hashCode => Object.hash(brightness, accent, customHue, backdrop, scene, imagePath, imageBlur, imageDim);
+  int get hashCode => Object.hash(brightness, accent, customHue, backdrop, scene, imagePath, imageBlur, imageDim, talk);
 }
 
 class CompanionAppearanceController extends Notifier<CompanionAppearance> {
@@ -200,6 +211,8 @@ class CompanionAppearanceController extends Notifier<CompanionAppearance> {
 
   Future<void> setScene(CompanionScenePreset scene) =>
       _apply(state.copyWith(backdrop: CompanionBackdropKind.scene, scene: scene));
+
+  Future<void> setTalk(CompanionTalkStyle talk) => _apply(state.copyWith(talk: talk));
 
   Future<void> setImageBlur(double blur) => _apply(state.copyWith(imageBlur: blur.clamp(0.0, 24.0)));
 

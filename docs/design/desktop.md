@@ -1,14 +1,14 @@
 # DSH Go 桌面版
 
-装上就是一台主机：找到或装好这台电脑上的 DSH、Claude、Codex、agy 等 Agent，手机扫一下码就连上，几台设备上的 Agent 可以进同一个群（[蜂巢](agent-hive.md)）。和手机 App 是同一份 Flutter 代码，先做 Windows，macOS、Linux 之后跟上。
+装上就是一台主机：找到或装好这台电脑上的 DSH、Claude、Codex、agy 等 Agent，手机扫一下码就连上，几台设备上的 Agent 可以进同一个群（[蜂巢](agent-hive.md)）。和手机 App 是同一份 Flutter 代码，当前支持 **Windows（x64）** 与 **Linux（x64）**，macOS 之后跟上。
 
 ## 三块
 
 | 块 | 在哪里 | 管什么 |
 |---|---|---|
-| 主机 | `runtime/agent-host`（[独立 Agent 主机](agent-host.md)），随桌面版带着 Node | 起 Agent、记会话；新增：找到并启动 DSH、网关 |
+| 主机 | `runtime/agent-host`（[独立 Agent 主机](agent-host.md)），随桌面版自带 Node 22.24.0（Windows `data/node/node.exe`、Linux `data/node/node`） | 起 Agent、记会话；新增：找到并启动 DSH、网关 |
 | 网关 | 主机里的 `lib/gateway/` | 配对、认设备、加密、把连接送到主机和 DSH |
-| 界面 | `app/`，桌面部分在 `app/lib/desktop/` | 标题栏、托盘、宽屏布局、首次设置、配对 |
+| 界面 | `app/`，共享桌面壳在 `app/lib/desktop/`，原生宿主在 `app/windows/` 与 `app/linux/` | 标题栏、托盘、宽屏布局、首次设置、配对 |
 
 关掉窗口主机照跑；界面只是它的一个客户端，和手机一样。
 
@@ -129,7 +129,29 @@ DSH 是可选的：`GET /dsh-go/v1/dsh` 说它在不在；`POST {"action":"start
 - **右栏**：对话详情、群的看板。
 - **蜂巢宽屏**：左边群列表，中间蜂巢图，右边动态，一屏看全。
 - **鼠标和键盘**：悬停有反馈；右键等于长按；`Ctrl+K` 搜索、`Ctrl+N` 新对话、`Ctrl+1…4` 切换、`Ctrl+B` 左栏、`Ctrl+,` 设置、`Esc` 返回；Enter 发送、Shift+Enter 换行。
-- **首次打开**三步：扫描这台电脑（Agent 一个个亮起来，已登录、要登录、可安装）→ 扫码连手机（可跳过）→ 开始。不要求先装 DSH 或填 Key。
+- **首次打开**四步：扫描这台电脑（Agent 一个个亮起来，已登录、要登录、可安装）→ 偏好（主题实时预览、开机自启、关闭收进托盘；Windows 上还含自动更新开关）→ 扫码连手机（可跳过；Windows 上含可选防火墙放行卡）→ 开始。不要求先装 DSH 或填 Key。
 - **设备页**：左边二维码，右边分两组排布——上方为已连设备、双操作条（加入另一台电脑 / 添加 SSH 主机）与 SSH 主机卡片（支持免装 DSH 的仅 Agent 模式与 TOFU 门禁蜂巢开关），下方以「跨网连接」分区展示免登录自建中继卡片（开关、自建中继地址、只写访问令牌与独立部署说明）及可选 DSH Remote 卡片（服务器地址、OAuth / 手机 8 位扫码配对 / 邮箱密码与 2FA 登录、主机上线状态、同账号多主机一键加入蜂巢）；扫上的一刻二维码化成那台设备。
 
 手机专属的功能（手机操控、悬浮宠物、看屏、系统灵动岛、手机运行环境）在桌面上不出现。
+
+## Linux（x64）桌面端
+
+Linux 桌面端与 Windows 共用 `app/lib/desktop/`、独立 Agent 主机和 Noise 网关，原生外壳与系统集成按 Freedesktop / GTK3 规范实现。
+
+### 已支持能力与实现要点
+
+- **GTK3 原生宿主（`app/linux/`）**：可执行文件为 `dsh_go`（`BINARY_NAME=dsh_go`），应用 ID 为 `io.github.ccch1mneyyy.dsh_go`（`APPLICATION_ID`，启动时调用 `g_set_prgname` 与 `.desktop` 的 `StartupWMClass` 对齐，并以 `G_APPLICATION_DEFAULT_FLAGS` 维持单实例——二次启动直接拉起/显示既有主窗口，避免重复实例退出时中断共享的本机 Agent Host）。默认窗口 `1180 × 760`、最小 `880 × 600`；启动底色按 GTK 主题偏好匹配深色 `#1C1F28` 或浅色 `#F0F4FD`（同时设置 `GtkWindow` CSS 与 `FlView` 背景，避免首帧绘制前闪烁）；打包圆角 256×256 `app/linux/runner/resources/app_icon.png` 至 `data/flutter_assets/desktop/app_icon.png` 供窗口与托盘共用；支持 `--minimized` 静默启动（跳过 `first-frame` 自动显示，交由 `DesktopWindow.init` 在托盘不可用时再前台拉起）。GNOME/Wayland 下保留 `GtkHeaderBar` 配合 `TitleBarStyle.hidden` 维持 CSD 阴影，非 GNOME X11 窗口管理器跳过 `GtkHeaderBar` 并始终设置 `GtkWindow` 标题以便清除原生装饰。
+- **无边框窗口与主题同步（`app/lib/desktop/ui/desktop_frame.dart`、`app/lib/desktop/window.dart`）**：未最大化时叠加 1px 内描边（`DshSurfaces.chrome.hairline`，缺省回退深色 `white@0.11` / 浅色 `black@0.12`）与 5px 边缘/四角拖拽缩放区（`DragToResizeArea`），最大化时移除以贴齐屏幕边缘且保持子页面状态不重建；`DesktopWindow.syncBrightness` 在 Linux 上将应用明暗主题去重同步至 GTK3（`windowManager.setBrightness`），让 AppIndicator 托盘菜单与系统文件选择框跟随明暗模式。
+- **系统托盘与开机自启（`app/lib/desktop/window.dart`）**：初始化托盘前先经 D-Bus 查询 `org.kde.StatusNotifierWatcher` 的 `IsStatusNotifierHostRegistered`，确认桌面存在活跃托盘宿主后再经 `tray_manager`（AppIndicator / `libayatana-appindicator3`）加载 `desktop/app_icon.png`（跳过 Linux 不支持的 `setToolTip` 并隐藏「检查更新」菜单项）；未检测到活跃托盘宿主时保持未就绪，关闭窗口直接退出且 `--minimized` 前台拉起，避免窗口隐入无法唤回的后台。开机自启写入 XDG Autostart 文件：优先 `$XDG_CONFIG_HOME/autostart/dsh-go.desktop`，未设置时回退 `~/.config/autostart/dsh-go.desktop`，在 AppImage 下优先写入持久化环境变量 `APPIMAGE` 路径而非临时挂载路径，以 `<可执行文件> --minimized` 启动，关闭时幂等删除。
+- **文件打开与下载目录（`app/lib/desktop/native/files_channel.dart`）**：`dsh/files` 使用 `xdg-open` 打开文件，对可执行脚本、二进制与启动器后缀（`.sh`、`.bash`、`.zsh`、`.ksh`、`.csh`、`.fish`、`.desktop`、`.appimage`、`.run`、`.bin`、`.jar`）以及带可执行权限位（`mode & 0x49 != 0`）的无后缀常规文件改为打开其所在目录，避免直接执行 Agent 生成的文件（目录与带普通后缀的文件不受影响）；非零退出码返回 `open_failed`。`saveToDownloads` 统一使用 `Platform.pathSeparator` 拼装路径，当系统下载目录未返回时回退 `$HOME/Downloads`，保存至 `<Downloads>/DSH-Go`。
+- **随包 Node、一键运行 AppImage 与 CI**：`tooling/build-desktop-linux.sh` 在 Linux `x86_64` 上默认输出单文件 Type 2 AppImage（`dsh-go-linux-x64-<version>.AppImage`，使用静态 FUSE3 `type2-runtime` `20251108`，无需 `libfuse2`，支持 `--format all|appimage|tar`）与便携 `tar.gz`；内置经 SHA-256 校验的 Node.js `22.24.0`（`linux-x64`，位于 `data/node/node`）及非默认插件依赖库（`libayatana-appindicator3`、`libdbusmenu`、`libsecret-1`），并通过 `patchelf` 将插件与随包库统一设为 `$ORIGIN` RPATH（不污染子进程 `LD_LIBRARY_PATH`）。通过 AppImage 启动时，`tooling/desktop/AppRun` 首次会将内置 Node 原子缓存至 `~/.dsh-go/runtime/node-22.24.0/node` 并经 `DSH_BUNDLED_NODE` 交给 `LocalHost`，防止后台独立 Agent 主机锁住 `/tmp/.mount_*` 或重启后自启失效；未检测到内置 Node 时回落 PATH 上 `node >= 22`（与 Windows 便携包一致不额外内置 `npm`，可选的一键安装 npm 生态 CLI/DSH 仍需系统 `PATH` 上具备 `npm`）。便携 `tar.gz` 另附带 `tooling/desktop/dsh-go.desktop`（声明 `StartupWMClass=io.github.ccch1mneyyy.dsh_go`）与 `tooling/desktop/install-linux.sh`。Ubuntu 22.04（glibc 2.35 基线）构建与产物验收由 `.github/workflows/desktop-linux.yml` 负责。
+
+### Linux 暂不支持项
+
+以下能力当前仅 Windows 桌面端实现，Linux 上已按平台能力降级或隐藏：
+
+- **剪贴板图片与文件粘贴附件**：普通纯文本粘贴正常工作；`DesktopClipboardReader`（粘贴剪贴板图片或复制的文件）仅实现 Windows `dsh/windows` 通道，Linux 请通过文件选择器添加附件。
+- **系统文件拖拽（Drag-and-Drop）**：`DesktopFileDrop` 依赖 Windows `dsh/windows` 拖拽回调，Linux 暂不支持从文件管理器拖入窗口添加附件。
+- **界面提示音**：`dsh/feel` 仅在 Windows 上通过 `winmm.dll` 播放 WAV；Linux 上 `probe` 返回 `{haptics: false, sounds: false}`，设置中的声音分区自动隐藏，无提示音。
+- **Windows 防火墙 UAC 提权**：仅 Windows 适用；Linux 上 `GET /dsh-go/v1/gateway` 返回 `firewall: null`，首次向导与设备页均不显示防火墙卡片（如本机启用了 ufw/firewalld，请按需放行局域网入站）。
+- **应用内自更新**：Linux 暂无应用内安装器，`appUpdateProvider` 中 `checkable` 为 `false`，首次向导第 2 步自动更新开关与第 4 步摘要均不展示该项；升级需下载新版便携包覆盖或从源码重新构建。

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=DSH Go
+Comment=DeepSeek Harness desktop companion
+Exec=dsh_go
+Icon=dsh-go
+Terminal=false
+Categories=Development;Utility;Network;
+StartupNotify=true
+StartupWMClass=io.github.ccch1mneyyy.dsh_go

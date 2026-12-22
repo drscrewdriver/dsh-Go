@@ -106,7 +106,7 @@ function validateState(value) {
   return value;
 }
 
-function dayAt(milliseconds) {
+export function dayAt(milliseconds) {
   if (!Number.isFinite(milliseconds)) fail('invalid_clock');
   const parts = Object.fromEntries(dayFormat.formatToParts(new Date(milliseconds))
     .map(part => [part.type, part.value]));
@@ -142,6 +142,9 @@ export function createBudgetLedger(trustedDirectory, { clock = Date.now, checkpo
     directoryIdentity ??= info;
   }
   async function syncDirectory(path) {
+    // Windows cannot open directories with O_RDONLY for fsync (EPERM/EISDIR);
+    // file-level handle.sync() and atomic rename() remain enforced.
+    if (process.platform === 'win32') return;
     let handle;
     try {
       handle = await open(path, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0));
@@ -286,7 +289,7 @@ export function createBudgetLedger(trustedDirectory, { clock = Date.now, checkpo
         }
         const day = dayAt(clock());
         if (usedFor(state, day) + BigInt(estimateMicros) > BigInt(state.dailyLimitMicros)) fail('budget_exceeded');
-        const record = { rid, identity, day, estimateMicros, request: normalized, state: 'reserved', ...(payload === undefined ? {} : { payload, outputDate: new Date(clock()).toISOString().slice(0, 10) }) };
+        const record = { rid, identity, day, estimateMicros, request: normalized, state: 'reserved', ...(payload === undefined ? {} : { payload, outputDate: day }) };
         state.requests.push(record);
         return result(true, 'reserve', { created: true, record });
       }, options);

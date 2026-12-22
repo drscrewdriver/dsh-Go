@@ -46,13 +46,14 @@ async function requireAbsent(path) {
 }
 
 async function syncDirectory(path) {
+  // Windows cannot open directories with O_RDONLY for fsync (EPERM/EISDIR).
+  if (process.platform === 'win32') return;
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0));
     await handle.sync();
   } catch (error) {
-    if (['EINVAL', 'ENOTSUP', 'EOPNOTSUPP'].includes(error?.code)
-      || (process.platform === 'win32' && ['EPERM', 'EISDIR'].includes(error?.code))) {
+    if (['EINVAL', 'ENOTSUP', 'EOPNOTSUPP'].includes(error?.code)) {
       fail('unsupported_backend');
     }
     throw error;
@@ -250,7 +251,7 @@ export async function prepareImageStore({
       if (committed || extension !== 'mp4' || receipt?.kind !== 'private-download'
         || dirname(receipt.path) !== stagedDir || !/^[a-f0-9]{64}$/.test(receipt.sha256)) fail('invalid_request');
       await guard();
-      const handle = await open(receipt.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      let handle = await open(receipt.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       let identity;
       try {
         identity = await handle.stat({ bigint: true });
@@ -260,6 +261,9 @@ export async function prepareImageStore({
         if (hash.digest('hex') !== receipt.sha256) fail('storage');
         await guard();
         if (!sameFile(await lstat(receipt.path, { bigint: true }), identity)) fail('storage');
+        // Release the read handle before rename so Windows does not fail with EPERM/EBUSY.
+        await handle.close();
+        handle = undefined;
         const slot = staged.length + 1;
         const path = join(stagedDir, String(slot) + '.mp4');
         await requireAbsent(path);
@@ -268,7 +272,7 @@ export async function prepareImageStore({
         await syncDirectory(stagedDir);
         await guard();
         return join(dated, fileStem + '-' + slot + '.mp4');
-      } finally { await handle.close(); }
+      } finally { await handle?.close(); }
     },
     async recheck() { await guard(); },
     async stage(bytes, extension) {

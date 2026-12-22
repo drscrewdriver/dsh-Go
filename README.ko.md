@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  DeepSeek Harness와 여러 코딩 에이전트를 한데 묶은 커뮤니티 클라이언트. <b>Android · iOS · HarmonyOS · Windows</b> 지원 (<a href="docs/guide/README.md">사용자 가이드</a> · <a href="docs/architecture.md">아키텍처</a>).
+  DeepSeek Harness와 여러 코딩 에이전트를 한데 묶은 커뮤니티 클라이언트. <b>Android · iOS · HarmonyOS · Windows · Linux</b> 지원 (<a href="docs/guide/README.md">사용자 가이드</a> · <a href="docs/architecture.md">아키텍처</a>).
 </p>
 
 <p align="center">
@@ -18,6 +18,7 @@
   <a href="app/ios/README.md"><img alt="iOS 15+" src="https://img.shields.io/badge/iOS-15%2B-4B67B4?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245"></a>
   <a href="app/ohos/README.md"><img alt="HarmonyOS 7+" src="https://img.shields.io/badge/HarmonyOS-7%2B-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="docs/design/desktop.md"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-4B67B4?style=flat-square&logo=windows&logoColor=white&labelColor=2B3245"></a>
+  <a href="docs/design/desktop.md"><img alt="Linux x64" src="https://img.shields.io/badge/Linux-x64-4B67B4?style=flat-square&logo=linux&logoColor=white&labelColor=2B3245"></a>
   <a href="LICENSE"><img alt="라이선스 AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="https://forum.chimneys.ai"><img alt="포럼" src="https://img.shields.io/badge/forum-forum.chimneys.ai-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="https://qm.qq.com/q/OEy2RqZnqY"><img alt="QQ 그룹 1132118290" src="https://img.shields.io/badge/QQ%20group-1132118290-4B67B4?style=flat-square&logo=tencentqq&logoColor=white&labelColor=2B3245"></a>
@@ -33,7 +34,7 @@
 </p>
 
 <p align="center">
-  <sub>Android arm64 APK (앱 내 업데이트) · iOS 미서명 IPA · HarmonyOS 미서명 HAP · Windows 포터블 x64 zip.</sub>
+  <sub>Android arm64 APK (앱 내 업데이트) · iOS 미서명 IPA · HarmonyOS 미서명 HAP · Windows x64 설치 파일·zip · Linux x64 AppImage·tar.gz.</sub>
 </p>
 
 <br>
@@ -108,7 +109,7 @@
 
 ## 그 밖의 기능
 
-- **로컬과 원격 모두 지원:** DSH `0.3.0-rc.2` 엔진을 Android(Ubuntu), iOS(NodeMobile + 선택 Alpine Linux), HarmonyOS(Node + 선택 Linux), 암호화 LAN 게이트웨이가 포함된 Windows 포터블 버전에 담았습니다. SSH나 [DSHarness Remote](https://github.com/liguobao/ds-harness-remote)로 언제든 전환됩니다.
+- **로컬과 원격 모두 지원:** DSH `0.3.0-rc.2` 엔진을 Android(Ubuntu), iOS(NodeMobile + 선택 Alpine Linux), HarmonyOS(Node + 선택 Linux)에 담았고, Windows / Linux 데스크톱도 Node 22와 암호화 LAN 게이트웨이를 내장합니다. SSH나 [DSHarness Remote](https://github.com/liguobao/ds-harness-remote)로 언제든 전환됩니다.
 - **네이티브 채팅:** 실행 중 끼어들기·대기열 전송, 같은 세션에서 네이티브 UI와 공식 Web UI 전환, 인터랙티브 카드와 HTML 미니앱, 음성 입력과 실시간 음성 통화를 지원합니다.
 - **플러그인과 MCP:** 앱 내 플러그인 마켓, Feishu·WeCom·DingTalk·Notion·Linear 커넥터, 커스텀 MCP 서버 네이티브 관리(Codex / Claude Code 가져오기 지원).
 - **기기 제어:** 필요할 때만 기기 자동화를 켤 수 있습니다(Android 접근성 / Shizuku, iOS CoreDevice / XCTest, HarmonyOS 시스템 동작). 비밀번호나 결제 화면은 기본으로 차단됩니다.
@@ -120,6 +121,7 @@
 - **iOS (15.0+):** Releases의 `*-ios-unsigned.ipa`를 직접 서명하거나 [app/ios/README.md](app/ios/README.md)에 따라 빌드합니다.
 - **HarmonyOS (7.0 / API 26+):** Releases의 `*-ohos-unsigned.hap`을 사이드로드합니다([첫 기기 가이드](docs/design/harmonyos/first-device.md) · [app/ohos/README.md](app/ohos/README.md)).
 - **Windows (x64):** `dsh-go-windows-x64-*.zip` 압축을 풀고 바로 실행합니다(Node 22·VC++ 런타임 내장, 휴대폰 QR 스캔으로 LAN 페어링).
+- **Linux (x64):** 단일 실행 파일 `dsh-go-linux-x64-*.AppImage`를 받아 실행 권한을 준 뒤 바로 실행하거나(Node 22 및 트레이·시크릿 런타임 라이브러리 내장, `libfuse2` 불필요), `dsh-go-linux-x64-*.tar.gz` 압축을 풀고 `./dsh_go`를 실행합니다(런처·아이콘 등록은 `./install-linux.sh`).
 
 첫 실행에서 **이 휴대폰**, **원격 호스트**, **선술집만 사용** 중 고를 수 있으며 뒤의 둘은 로컬 런타임이 필요 없습니다.
 
@@ -139,6 +141,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 - **iOS** (macOS + Xcode): `tooling/ios/prepare-engine.sh` 실행 후 `app/`에서 빌드([app/ios/README.md](app/ios/README.md)).
 - **HarmonyOS**: [app/ohos/README.md](app/ohos/README.md) 및 [첫 기기 가이드](docs/design/harmonyos/first-device.md) 참고.
 - **Windows 데스크톱**: `tooling/build-desktop.ps1` 및 [docs/design/desktop.md](docs/design/desktop.md) 참고.
+- **Linux 데스크톱 (x64)**: [CONTRIBUTING.en.md](CONTRIBUTING.en.md)의 GTK3 빌드 의존성을 설치한 뒤 `tooling/build-desktop-linux.sh --out dist`를 실행해 `dsh-go-linux-x64-*.AppImage`를 바로 실행합니다(또는 `.tar.gz`를 풀어 `./dsh_go` 실행, 자세한 내용은 [docs/design/desktop.md](docs/design/desktop.md) 참고).
 
 </details>
 
@@ -147,7 +150,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 <br>
 
 - **DeepSeek 공식 앱인가요? 유료인가요?** 아닙니다. [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 기반의 무료 오픈소스 커뮤니티 클라이언트이며, 모델 요청은 직접 설정한 공급자로 바로 전달됩니다.
-- **로컬 엔진을 꼭 깔아야 하나요?** 아니요. SSH, DSH Remote, Windows 데스크톱 LAN 게이트웨이로 컴퓨터에 붙을 수 있고, 그 컴퓨터에 DSH가 없어도 됩니다.
+- **로컬 엔진을 꼭 깔아야 하나요?** 아니요. SSH, DSH Remote, Windows / Linux 데스크톱 LAN 게이트웨이로 컴퓨터에 붙을 수 있고, 그 컴퓨터에 DSH가 없어도 됩니다.
 - **안 쓰는 기능을 숨길 수 있나요?** 네. **설정 › 인터페이스 › 간편 모드**에서 컴패니언 하우스, 선술집, 펫, 고래섬, 커뮤니티를 데이터 손실 없이 숨길 수 있습니다.
 - **개인정보와 통계는 어떻게 되나요?** 모델 트래픽은 설정한 공급자에게만 갑니다. 익명 집계 통계는 **설정 › 개인정보 및 공유**에서 언제든 끌 수 있으며(HarmonyOS에서는 항상 꺼짐) 대화, 프롬프트, 키, 파일은 포함되지 않습니다. 자세한 내용은 [FAQ](docs/guide/en/11-faq.md)를 보세요.
 

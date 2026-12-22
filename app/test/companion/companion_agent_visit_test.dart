@@ -8,7 +8,9 @@ import 'dart:io';
 import 'package:clock/clock.dart' as clocks;
 import 'package:dsh_app/companion/companion_agent.dart';
 import 'package:dsh_app/companion/companion_agent_task_ui.dart';
-import 'package:dsh_app/companion/companion_hive_tools.dart' show companionHiveTools;
+import 'package:dsh_app/companion/companion_hive.dart' show companionHiveAutoApproveProvider;
+import 'package:dsh_app/companion/companion_hive_tools.dart' show companionHiveBasicTools, companionHiveTools;
+import 'package:dsh_app/state/hive_state.dart' show hiveSourcesProvider;
 import 'package:dsh_app/companion/companion_host_tasks.dart';
 import 'package:dsh_app/companion/companion_initiative.dart';
 import 'package:dsh_app/companion/companion_initiative_owner.dart';
@@ -56,6 +58,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../support/companion_notes_peer.dart';
+import 'companion_hive_support.dart' show TestRoom, TestWatch, testDevice, testMorning;
 import 'companion_notice_triage_test.dart' show FakeCompanionNotices;
 import '../support/companion_session_peer.dart';
 import '../../../packages/dsh_client/test/support/companion_signal_host.dart';
@@ -391,7 +394,11 @@ class _FirstScreenVisit {
     Future<void> Function()? beforeHistory,
     int Function()? historyStatus,
     bool hive = false,
+    bool hiveAdmin = false,
     void Function(Set<String>)? offered,
+    Future<void> Function(HttpResponse response)? onSessionToolsStream,
+    List<Map<String, Object?>>? sessionToolResults,
+    List<Override> extra = const [],
   }) async {
     final writes = <Map<String, Object?>>[];
     final preparations = <Map<String, Object?>>[];
@@ -455,7 +462,7 @@ class _FirstScreenVisit {
         request.response.write(jsonEncode({
           'v': 1, 'supported': true, 'instanceId': 'first-screen-bridge', 'sessionId': session,
           'profileRevision': preparedSessions.contains(session) ? 1 : 0, 'profileAccepted': true,
-          'phoneMemory': true, 'phoneMemoryVersion': 3, if (hive) 'hive': true,
+          'phoneMemory': true, 'phoneMemoryVersion': 3, if (hive) 'hive': true, if (hiveAdmin) 'hiveAdmin': true,
           'memoryMode': preparedSessions.contains(session) ? 'phone' : 'query',
         }));
       } else if (contextSupported &&
@@ -478,7 +485,19 @@ class _FirstScreenVisit {
       } else if (request.uri.path == '$dshGoCompanionPath/session-tools/open') {
         final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map;
         offered?.call({for (final tool in body['tools']! as List) (tool as Map)['name']! as String});
-        request.response.statusCode = 404;
+        if (onSessionToolsStream != null) {
+          request.response.headers.contentType = ContentType('application', 'x-ndjson');
+          request.response.bufferOutput = false;
+          request.response.write('${jsonEncode({'type': 'ready', 'token': 'tok-full'})}\n');
+          await request.response.flush();
+          await onSessionToolsStream(request.response);
+        } else {
+          request.response.statusCode = 404;
+        }
+      } else if (request.method == 'POST' && request.uri.path == '$dshGoCompanionPath/session-tools/result') {
+        final body = Map<String, Object?>.from(jsonDecode(await utf8.decoder.bind(request).join()) as Map);
+        sessionToolResults?.add(body);
+        request.response.write('{}');
       } else if (request.method == 'POST' && request.uri.path == '$dshGoCompanionPath/screen-lines') {
         final body = Map<String, Object?>.from(jsonDecode(await utf8.decoder.bind(request).join()) as Map);
         writes.add(body);
@@ -515,6 +534,7 @@ class _FirstScreenVisit {
       memoryPath: memoryPath,
       connection: HostConnection(client: peer, isLocal: true),
       sessions: bindings,
+      extra: extra,
     );
     visit.attachment.updateCharacter(
       const CompanionCharacter(name: '伙伴'),
@@ -13368,23 +13388,92 @@ void main() {
     }, _Loopback()),
   );
 
-  for (final hive in [true, false]) {
+  for (final (hive, hiveAdmin) in [(true, true), (true, false), (false, false)]) {
     test(
-      'a full turn takes her rooms in the hive to a Host that knows them (hive: $hive)',
+      'a full turn takes her rooms in the hive to a Host that knows them (hive: $hive, hiveAdmin: $hiveAdmin)',
       () => HttpOverrides.runWithHttpOverrides(() async {
         Set<String>? offered;
-        final fixture = await _FirstScreenVisit.open(hive: hive, offered: (names) => offered = names);
+        final fixture = await _FirstScreenVisit.open(
+          hive: hive,
+          hiveAdmin: hiveAdmin,
+          offered: (names) => offered = names,
+        );
         fixture.visit.attachment
           ..remember('pet', '摸了摸头')
           ..remember('hive', '群里有消息');
         // What happened is before what the person says, on the same clock.
         fixture.visit.clockAt = DateTime.now().millisecondsSinceEpoch + 1000;
         await fixture.visit.attachment.submit('他们做到哪了');
-        expect(offered!.intersection(companionHiveTools), hive ? companionHiveTools : isEmpty);
+        final expectedHive = !hive
+            ? isEmpty
+            : hiveAdmin
+            ? companionHiveTools
+            : companionHiveBasicTools;
+        expect(offered!.intersection(companionHiveTools), expectedHive);
         expect(offered, contains('reminder'));
         final events = fixture.preparations.single['events']! as List;
         expect(events.map((event) => (event as Map)['kind']), ['pet', if (hive) 'hive']);
         expect(fixture.visit.ui.failures, isEmpty);
+      }, _Loopback()),
+    );
+  }
+
+  for (final closeStream in [false, true]) {
+    test(
+      'full mode ${closeStream ? 'stream close' : 'cancel frame'} revokes pendingHiveApproval and liveTool before late tap',
+      () => HttpOverrides.runWithHttpOverrides(() async {
+        final watch = TestWatch();
+        final room = TestRoom('r1', '架构重构', const ['claude'], () => testMorning);
+        final results = <Map<String, Object?>>[];
+        final approvalObserved = Completer<void>();
+        final streamDone = Completer<void>();
+        late final _FirstScreenVisit fixture;
+        fixture = await _FirstScreenVisit.open(
+          hive: true,
+          hiveAdmin: true,
+          extra: [
+            hiveSourcesProvider.overrideWithValue([
+              testDevice(HostRef.local, '这台手机', ['claude'], watch: watch, rooms: [room]),
+            ]),
+          ],
+          sessionToolResults: results,
+          onSessionToolsStream: (response) async {
+            await fixture.peer.firstPrompt.future;
+            response.write('${jsonEncode({
+              'type': 'call',
+              'callId': 'full-del-1',
+              'name': 'hive_delete',
+              'input': {'room': 'r1'},
+            })}\n');
+            await response.flush();
+            await approvalObserved.future;
+            if (!closeStream) {
+              response.write('${jsonEncode({'type': 'cancel', 'callId': 'full-del-1'})}\n');
+              await response.flush();
+              await streamDone.future;
+            }
+          },
+        );
+        fixture.peer.releaseCommit = Completer<void>();
+        final turn = fixture.visit.attachment.submit('删掉架构重构群');
+        await _until(() =>
+            fixture.visit.agent.pendingHiveApproval?.id == 'full-del-1' &&
+            fixture.visit.agent.liveTool?.name == 'hive_delete');
+        approvalObserved.complete();
+        // Once the bridge cancels or closes the session-tools stream, pending approval & liveTool clear immediately.
+        await _until(() => fixture.visit.agent.pendingHiveApproval == null && fixture.visit.agent.liveTool == null);
+        // Even a late user tap on "开启免审批" must not execute deleteRoom or flip auto-approve on.
+        fixture.visit.attachment.resolveHiveApproval('full-del-1', CompanionHiveApprovalDecision.enableAutoApprove);
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(watch.asked, isEmpty);
+        expect(fixture.visit.container.read(companionHiveAutoApproveProvider), isFalse);
+        expect(results, isEmpty);
+        if (!streamDone.isCompleted) streamDone.complete();
+        fixture.peer.releaseCommit!.complete();
+        await turn.timeout(const Duration(seconds: 5));
+        expect(watch.asked, isEmpty);
+        expect(fixture.visit.container.read(companionHiveAutoApproveProvider), isFalse);
+        expect(results, isEmpty);
       }, _Loopback()),
     );
   }

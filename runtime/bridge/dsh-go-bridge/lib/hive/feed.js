@@ -15,7 +15,7 @@ import { randomBytes } from 'node:crypto';
 export const newId = () => randomBytes(6).toString('base64url');
 const sizes = new WeakMap();
 export function sizeOf(entry) {
-  if (!sizes.has(entry)) sizes.set(entry, JSON.stringify(entry).length);
+  if (!sizes.has(entry)) sizes.set(entry, Buffer.byteLength(JSON.stringify(entry)));
   return sizes.get(entry);
 }
 

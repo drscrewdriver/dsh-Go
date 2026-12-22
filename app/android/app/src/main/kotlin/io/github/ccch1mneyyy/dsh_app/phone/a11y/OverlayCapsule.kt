@@ -82,7 +82,7 @@ internal data class CapsuleState(
  * fade. The header row is the same in both forms, so its keys never move. The card opens away from
  * the nearer end of the screen ([down]: under an island at the top, it hangs down). The capsule
  * sits on its [anchor]'s side of the card and grows from it. The header can be dragged (anywhere
- * but 暂停 / 回到 DSH Go, which stay taps and holds); the owner moves the window.
+ * but 暂停 / 回到 DSH Go, which stay taps and holds); the owner says where it goes.
  *
  * Main thread only. The owner ([ControlOverlay]) adds and removes the window, decides the form and
  * runs the ball; this class draws, lays out and morphs.
@@ -747,7 +747,7 @@ internal class OverlayCapsule(
      */
     fun setIdle(alpha: Float, animated: Boolean, durationMs: Long) = OverlayMotion.fadeIdle(surface, alpha, animated, durationMs)
 
-    val root: FrameLayout = object : FrameLayout(ctx) {
+    private val content: FrameLayout = object : FrameLayout(ctx) {
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) actions.touched()
             return super.dispatchTouchEvent(ev)
@@ -769,6 +769,9 @@ internal class OverlayCapsule(
         clipChildren = false
         addView(surface, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     }
+
+    /** The window's view: the capsule's place and size change inside it ([IslandStage]), and only the surface takes touches. */
+    val root = IslandStage(ctx, content) { it.set(surface.left, surface.top, surface.right, surface.bottom) }
 
     // ---- dragging ---------------------------------------------------------------------------------
 
@@ -1111,8 +1114,8 @@ internal class OverlayCapsule(
 
     /**
      * The capsule grows into the card: out away from the header — down from an island at the top,
-     * up from a capsule lower down — the header's edge staying put, the body fading in behind and
-     * coming 6 dp out from the header.
+     * up from a capsule lower down — the header's edge staying put. It reaches the card's width
+     * first and then opens, the body fading in behind and coming 6 dp out from the header.
      */
     fun expand(animated: Boolean, then: () -> Unit = {}) {
         morph?.let { it.cancel(); morph = null }
@@ -1130,7 +1133,7 @@ internal class OverlayCapsule(
         surface.setRect(if (carryOn) RectF(surface.rect) else steadyRectInCard())
         fitWindow()
         val shift = ctx.dpf(6f) * if (down) -1f else 1f
-        animate(RectF(0f, 0f, cardW.toFloat(), h.toFloat()), OverlayMotion.MORPH_MS, OverlayMotion.emphasized, animated, frame = { t ->
+        animate(RectF(0f, 0f, cardW.toFloat(), h.toFloat()), IslandSteps.opening(farAcross(cardW)), OverlayMotion.emphasized, animated, frame = { t ->
             val k = ((t - 0.3f) / 0.7f).coerceIn(0f, 1f)
             layer.alpha = startAlpha + (1f - startAlpha) * k
             layer.translationY = shift * (1f - k) * (1f - startAlpha)
@@ -1138,7 +1141,7 @@ internal class OverlayCapsule(
         }) { settle(Shape.CARD); then() }
     }
 
-    /** The card shrinks back into the capsule, toward the header, the body fading first. */
+    /** The card shrinks back into the capsule, toward the header and then in from the sides, the body fading first. */
     fun collapse(animated: Boolean, then: () -> Unit = {}) {
         if (shape != Shape.CARD) { then(); return }
         morph?.let { it.cancel(); morph = null }
@@ -1147,11 +1150,13 @@ internal class OverlayCapsule(
         val top = if (down) 0f else surface.extentH.toFloat() - headerH
         val startAlpha = layer.alpha
         val startTurn = chevron.turn
-        animate(RectF(left, top, left + capW, top + headerH), OverlayMotion.MORPH_MS, OverlayMotion.emphasized, animated, frame = { t ->
+        animate(RectF(left, top, left + capW, top + headerH), IslandSteps.closing(farAcross(capW)), OverlayMotion.emphasized, animated, frame = { t ->
             layer.alpha = startAlpha * (1f - t / 0.4f).coerceIn(0f, 1f)
             chevron.turn = startTurn + (capsuleTurn - startTurn) * t
         }) { settle(Shape.CAPSULE); then() }
     }
+
+    private fun farAcross(to: Int) = abs(to - surface.rect.width()) > ctx.dp(IslandSteps.NEAR_DP)
 
     /** The capsule follows a new width, growing from its anchor's side, its keys travelling with its end. */
     private fun resize(animated: Boolean) {
@@ -1164,7 +1169,7 @@ internal class OverlayCapsule(
         surface.setRect(start, 0f, start + from, headerH.toFloat())
         fitWindow()
         val left = CapsulePlacement.leftIn(anchor, extent, to).toFloat()
-        animate(RectF(left, 0f, left + to, headerH.toFloat()), OverlayMotion.RESIZE_MS, OverlayMotion.glide, animated) { settle(Shape.CAPSULE) }
+        animate(RectF(left, 0f, left + to, headerH.toFloat()), IslandSteps.together(OverlayMotion.RESIZE_MS), OverlayMotion.glide, animated) { settle(Shape.CAPSULE) }
     }
 
     /** The open card's height follows its content (a step more, a lifted limit, a second line typed or thought). */
@@ -1175,7 +1180,7 @@ internal class OverlayCapsule(
         surface.setExtent(cardW, maxOf(h, surface.rect.height().roundToInt()))
         fitWindow()
         val top = if (down) 0f else surface.extentH.toFloat() - h
-        animate(RectF(0f, top, cardW.toFloat(), top + h), OverlayMotion.RESIZE_MS, OverlayMotion.glide, animated) { settle(Shape.CARD) }
+        animate(RectF(0f, top, cardW.toFloat(), top + h), IslandSteps.together(OverlayMotion.RESIZE_MS), OverlayMotion.glide, animated) { settle(Shape.CARD) }
     }
 
     /** The header's circle at its end on [side] (null: its middle) of the surface now, in the surface's own coordinates (left, top). */
@@ -1204,7 +1209,8 @@ internal class OverlayCapsule(
         surface.pin(RectF(r.left, top, r.right, top + headerH))
         val left = BallGeometry.circleLeft(r.left.roundToInt(), r.right.roundToInt(), ball, side).toFloat()
         val bodyAlpha = layer.alpha
-        animate(RectF(left, top, left + ball, top + headerH), OverlayMotion.MORPH_MS, OverlayMotion.emphasized, animated, frame = { t ->
+        val steps = if (shape == Shape.CARD) IslandSteps.closing(narrows = true) else IslandSteps.together(OverlayMotion.MORPH_MS)
+        animate(RectF(left, top, left + ball, top + headerH), steps, OverlayMotion.emphasized, animated, frame = { t ->
             header.alpha = (1f - t / 0.4f).coerceIn(0f, 1f)
             layer.alpha = bodyAlpha * (1f - t / 0.3f).coerceIn(0f, 1f)
         }) { then() }
@@ -1230,7 +1236,7 @@ internal class OverlayCapsule(
         if (morph != null || shape != Shape.CAPSULE || surface.rect.width().roundToInt() != ball) prepareUnfold(side)
         val capW = width.width.takeIf { it > 0 } ?: cardW
         val full = RectF(0f, 0f, capW.toFloat(), headerH.toFloat())
-        animate(full, OverlayMotion.MORPH_MS, OverlayMotion.emphasized, animated, frame = { t ->
+        animate(full, IslandSteps.together(OverlayMotion.MORPH_MS), OverlayMotion.emphasized, animated, frame = { t ->
             header.alpha = ((t - 0.5f) / 0.5f).coerceIn(0f, 1f)
         }) { settle(Shape.CAPSULE); then() }
     }
@@ -1243,7 +1249,8 @@ internal class OverlayCapsule(
         return RectF(left, top, left + capW, top + headerH)
     }
 
-    private fun animate(to: RectF, ms: Long, curve: Interpolator, animated: Boolean, frame: ((Float) -> Unit)? = null, then: () -> Unit) {
+    /** [frame] hears how far the height has come. */
+    private fun animate(to: RectF, steps: IslandSteps, curve: Interpolator, animated: Boolean, frame: ((Float) -> Unit)? = null, then: () -> Unit) {
         val from = RectF(surface.rect)
         if (!animated || !OverlayMotion.on()) {
             surface.setRect(to)
@@ -1252,15 +1259,17 @@ internal class OverlayCapsule(
             return
         }
         val now = RectF()
-        morph = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = ms
-            interpolator = curve
+        morph = ValueAnimator.ofFloat(0f, steps.total.toFloat()).apply {
+            duration = steps.total
+            interpolator = LinearInterpolator()
             addUpdateListener { a ->
-                val t = a.animatedValue as Float
-                now.set(from.left + (to.left - from.left) * t, from.top + (to.top - from.top) * t,
-                    from.right + (to.right - from.right) * t, from.bottom + (to.bottom - from.bottom) * t)
+                val elapsed = a.animatedValue as Float
+                val x = curve.getInterpolation(steps.across.at(elapsed))
+                val y = curve.getInterpolation(steps.down.at(elapsed))
+                now.set(from.left + (to.left - from.left) * x, from.top + (to.top - from.top) * y,
+                    from.right + (to.right - from.right) * x, from.bottom + (to.bottom - from.bottom) * y)
                 surface.setRect(now)
-                frame?.invoke(t)
+                frame?.invoke(y)
             }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false

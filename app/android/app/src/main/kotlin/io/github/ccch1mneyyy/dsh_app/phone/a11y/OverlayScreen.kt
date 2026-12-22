@@ -315,7 +315,7 @@ internal class OverlayScreen(
 
     private val beam get() = surface.beam
 
-    val root: FrameLayout = object : FrameLayout(ctx) {
+    private val content: FrameLayout = object : FrameLayout(ctx) {
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) actions.touched()
             return super.dispatchTouchEvent(ev)
@@ -335,6 +335,9 @@ internal class OverlayScreen(
         addView(surface, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         addView(mini, FrameLayout.LayoutParams(ballPx, ballPx))
     }
+
+    /** The window's view: the island and the ball change place and size inside it ([IslandStage]). */
+    val root = IslandStage(ctx, content) { face().run { it.set(left, top, right, bottom) } }
 
     val params = WindowManager.LayoutParams(
         0, 0,
@@ -360,7 +363,7 @@ internal class OverlayScreen(
         fit()
         root.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
         return try {
-            wm.addView(root, params)
+            root.attach(wm, params)
             if (OverlayMotion.on()) {
                 val f = face()
                 f.alpha = 0f
@@ -601,7 +604,7 @@ internal class OverlayScreen(
     }
 
     private fun update() {
-        try { if (attached) wm.updateViewLayout(root, params) } catch (e: Exception) { Log.w(TAG, "screen window update failed", e) }
+        try { if (attached) root.update(params) } catch (e: Exception) { Log.w(TAG, "screen window update failed", e) }
     }
 
     // ---- dragging -----------------------------------------------------------------------------------

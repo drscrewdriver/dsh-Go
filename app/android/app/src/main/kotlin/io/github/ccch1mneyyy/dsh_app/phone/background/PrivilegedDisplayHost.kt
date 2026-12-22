@@ -44,13 +44,20 @@ internal class PrivilegedDisplayHost(private val context: Context) {
     private val trees = PrivilegedTreeAccess(context)
     private val legacy = PrivilegedDisplayCore(context, trees)
     private val scopes = OwnerScopes<PrivilegedDisplayCore, HostedRelease>()
+    private val skydive = SkydiveStreamSession(context)
 
     fun handle(request: Bundle): Bundle {
         val op = request.get(Proto.OP) as? String ?: return failure("invalidArguments")
         if (op == Proto.OP_PROBE) return legacy.handle(request).apply {
-            if (get(Proto.OK) == true) { putInt(Proto.OWNER_SCOPE_VERSION, 1); putInt(Proto.SCOPE_LIMIT, 3) }
+            if (get(Proto.OK) == true) {
+                putInt(Proto.OWNER_SCOPE_VERSION, 1)
+                putInt(Proto.SCOPE_LIMIT, 3)
+                putInt(Proto.SKYDIVE_VERSION, 1)
+            }
         }
+        if (op in SKYDIVE_OPS) return skydive.handle(op, request)
         if (op == Proto.OP_DESTROY || op == Proto.OP_GRANT_SECURE_SETTINGS) {
+            if (op == Proto.OP_DESTROY) runCatching { skydive.stop() }
             scopes.enterGlobal()?.let { return failure(it) }
             return try {
                 if (!trees.ready() || op == Proto.OP_GRANT_SECURE_SETTINGS && legacy.hasResources()) failure("releasePending")
@@ -116,4 +123,17 @@ internal class PrivilegedDisplayHost(private val context: Context) {
     }
 
     private fun failure(code: String) = Bundle().apply { putBoolean(Proto.OK, false); putString(Proto.ERROR, code) }
+
+    companion object {
+        private val SKYDIVE_OPS = setOf(
+            Proto.OP_SKYDIVE_START,
+            Proto.OP_SKYDIVE_STOP,
+            Proto.OP_SKYDIVE_INJECT,
+            Proto.OP_SKYDIVE_LAUNCH,
+            Proto.OP_SKYDIVE_REQUEST_IDR,
+            Proto.OP_SKYDIVE_SET_BITRATE,
+            Proto.OP_SKYDIVE_HANDOFF,
+            Proto.OP_SKYDIVE_STATUS,
+        )
+    }
 }

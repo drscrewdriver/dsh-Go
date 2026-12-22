@@ -52,6 +52,7 @@ class HiveModeBadge extends StatelessWidget {
     this.memberName,
     this.syntheticBypass = false,
     this.compact = false,
+    this.quiet = false,
     this.onTap,
   });
 
@@ -59,6 +60,9 @@ class HiveModeBadge extends StatelessWidget {
   final String? memberName;
   final bool syntheticBypass;
   final bool compact;
+
+  /// In a list of them: the usual, which asks before everything, stands there without a pill.
+  final bool quiet;
   final VoidCallback? onTap;
 
   @override
@@ -74,29 +78,22 @@ class HiveModeBadge extends StatelessWidget {
     final plan = mode == 'plan';
     final readOnly = mode == 'read-only';
 
-    final (IconData icon, Color bg, Color fg, Color? rim) = bypass
-        ? (
-            AppIcons.permissionRisky,
-            Color.alphaBlend(dsh.warningContainer.withValues(alpha: dark ? 0.72 : 0.92), scheme.surface),
-            dsh.onWarningContainer,
-            dsh.warning.withValues(alpha: 0.38),
-          )
+    final usual = !bypass && !auto && !plan && !readOnly;
+    final (IconData icon, Color bg, Color fg) = bypass
+        ? (AppIcons.permissionRisky, dsh.warning.withValues(alpha: dark ? 0.2 : 0.13), dsh.warning)
         : auto
-        ? (AppIcons.autoApprove, scheme.primary.withValues(alpha: dark ? 0.20 : 0.10), scheme.primary, null)
+        ? (AppIcons.autoApprove, scheme.primary.withValues(alpha: dark ? 0.20 : 0.10), scheme.primary)
         : plan
-        ? (AppIcons.planMode, dsh.info.withValues(alpha: dark ? 0.20 : 0.10), dsh.info, null)
-        : readOnly
-        ? (AppIcons.lock, scheme.onSurface.withValues(alpha: dark ? 0.10 : 0.06), scheme.onSurfaceVariant, null)
+        ? (AppIcons.planMode, dsh.info.withValues(alpha: dark ? 0.20 : 0.10), dsh.info)
         : (
-            AppIcons.permissions,
-            scheme.onSurface.withValues(alpha: dark ? 0.08 : 0.055),
+            readOnly ? AppIcons.lock : AppIcons.permissions,
+            scheme.onSurface.withValues(alpha: usual && quiet ? 0 : (dark ? 0.08 : 0.055)),
             scheme.onSurfaceVariant,
-            null,
           );
 
     final height = compact ? 22.0 : 26.0;
     final iconSize = compact ? 11.5 : 13.0;
-    final shape = StadiumBorder(side: rim == null ? BorderSide.none : BorderSide(color: rim, width: 0.5));
+    const shape = StadiumBorder();
     final body = SizedBox(
       height: height,
       child: Padding(
@@ -105,7 +102,7 @@ class HiveModeBadge extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           spacing: 4,
           children: [
-            Icon(icon, size: iconSize, color: fg),
+            if (!(usual && quiet)) Icon(icon, size: iconSize, color: fg),
             Text(
               label,
               maxLines: 1,
@@ -130,13 +127,7 @@ class HiveModeBadge extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: onTap == null ? body : InkWell(onTap: feelTap(onTap!), customBorder: shape, child: body),
     );
-    return Semantics(
-      button: onTap != null,
-      label: semanticsLabel,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: pill,
-    );
+    return Semantics(button: onTap != null, label: semanticsLabel, onTap: onTap, excludeSemantics: true, child: pill);
   }
 }
 
@@ -255,10 +246,7 @@ class _HiveSeatModeSheetState extends State<_HiveSeatModeSheet> {
                 padding: const EdgeInsets.fromLTRB(kSheetGutter, 0, kSheetGutter, 10),
                 child: DecoratedBox(
                   key: const ValueKey('hive-seat-mode-error'),
-                  decoration: BoxDecoration(
-                    color: dsh.danger.withValues(alpha: 0.10),
-                    borderRadius: AppShape.radiusSm,
-                  ),
+                  decoration: BoxDecoration(color: dsh.danger.withValues(alpha: 0.10), borderRadius: AppShape.radiusSm),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                     child: Row(

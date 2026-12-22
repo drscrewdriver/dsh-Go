@@ -4,6 +4,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
@@ -17,17 +18,17 @@ import kotlin.math.sin
 
 /** The rim's numbers. */
 internal object EdgeBeamSpec {
-    /** How far in the colour reaches where the rim is of average thickness: Distortion waves' Edges default (rimWidth 14). */
-    const val WIDTH_DP = 14f
+    /** How far in the colour reaches where the rim is of average thickness: half Distortion waves' Edges default, a light in the bezel rather than a frame over the app. */
+    const val WIDTH_DP = 7f
 
-    /** The still line the rim settles into while paused: the same falloff, this wide. */
-    const val LINE_DP = 3f
+    /** The still line the rim settles into while paused or quiet: the same falloff, this wide. */
+    const val LINE_DP = 2f
 
     /** Border beam's stroke: a bright line right on the screen's edge, the same falloff, this wide. */
-    const val CORE_DP = 2.5f
+    const val CORE_DP = 1.6f
 
     /** Border beam's bloom: a wider glow, strongest under a beam, the same falloff, this wide. */
-    const val BLOOM_DP = 26f
+    const val BLOOM_DP = 16f
 
     /**
      * Peak opacity on the screen's edge where a beam passes ([rim]; between the beams it is
@@ -35,8 +36,20 @@ internal object EdgeBeamSpec {
      */
     class Preset(val rim: Float, val line: Float, val core: Float, val bloom: Float)
 
-    val DARK = Preset(rim = 0.9f, line = 0.55f, core = 0.95f, bloom = 0.6f)
-    val LIGHT = Preset(rim = 0.75f, line = 0.45f, core = 0.85f, bloom = 0.5f)
+    val DARK = Preset(rim = 0.62f, line = 0.32f, core = 0.72f, bloom = 0.3f)
+    val LIGHT = Preset(rim = 0.55f, line = 0.3f, core = 0.62f, bloom = 0.24f)
+
+    /** The share of those peaks shown while it works; an unanswered question breathes between [ASK_LOW] and all of it. */
+    const val WORK = 0.85f
+    const val ASK_LOW = 0.35f
+    const val ASK_BREATH_S = 3.2
+
+    /**
+     * With nothing done for this long the rim settles into its still line, and asks for no more
+     * frames. Longer than the model usually thinks between two steps, or the rim would sink and
+     * rise with every one of them.
+     */
+    const val QUIET_MS = 12_000L
 
     /**
      * How uneven the band is: the lumps' thickness pulled towards 1 by this share. One band all
@@ -50,7 +63,7 @@ internal object EdgeBeamSpec {
      * bright spots circling.
      */
     const val BEAMS = 2
-    const val BEAM_LAP_S = 8.0
+    const val BEAM_LAP_S = 14.0
 
     /** A beam's length along the edge: a Gaussian this share of the perimeter wide (two cover it end to end). */
     const val BEAM_SHARE = 0.2f
@@ -65,16 +78,16 @@ internal object EdgeBeamSpec {
     const val BLOOM_REST = 0.6f
 
     /** Dark screens: the stroke whitens this much under a beam (Border beam's spike). */
-    const val CORE_WHITEN = 0.5f
+    const val CORE_WHITEN = 0.3f
 
     /** The palette flows once round the screen in this long (Border beam's hue shift): the colours move, the band stays whole. */
-    const val HUE_LAP_S = 24.0
+    const val HUE_LAP_S = 36.0
 
     /** Fade in 0.6 s, out 0.5 s, CSS `ease`. */
     const val FADE_IN_MS = 600L
     const val FADE_OUT_MS = 500L
 
-    /** Paused: the lumps come to rest and the rim narrows to the still line over this long. */
+    /** Paused or quiet: the lumps come to rest and the rim narrows to the still line over this long. */
     const val STILL_MS = 500L
 
     /** The reference's drift (±22 pt/s) and breath, slowed to this share: the colour sits there, it doesn't flow. */
@@ -219,13 +232,20 @@ internal object EdgeFlow {
 /** The theme palette: nine soft tones round the app's accent hue (BeamPalette.fromSeed in the Dart port). */
 internal object EdgeBeamPalette {
     /**
-     * The edge's own tones: [fromSeed]'s hues, more saturated, and darker on a [dark] == false
-     * screen, so the colour reads over whatever app is underneath.
+     * The edge's own tones: [fromSeed]'s, drawn in towards the accent so that the ring is one
+     * colour turning a little rather than a spectrum, and darker on a [dark] == false screen.
      */
-    fun edge(seed: Int, dark: Boolean): IntArray = fromSeed(seed).map {
-        val (h, s, _) = hsl(it)
-        fromHsl(h, (s * 1.45f).coerceIn(0.6f, 0.88f), if (dark) 0.62f else 0.5f)
-    }.toIntArray()
+    fun edge(seed: Int, dark: Boolean): IntArray {
+        val (accent, _, _) = hsl(seed)
+        return fromSeed(seed).map {
+            val (h, s, _) = hsl(it)
+            val apart = (h - accent + 540f) % 360f - 180f
+            // A light screen greys what is laid thinly over it: a little more colour, a little lighter.
+            fromHsl((accent + apart * HUE_SPREAD + 360f) % 360f, if (dark) s else min(s * 1.25f, 0.7f), if (dark) 0.66f else 0.6f)
+        }.toIntArray()
+    }
+
+    private const val HUE_SPREAD = 0.4f
 
     /** ARGB of the nine rim colours for the accent [seed] (ARGB). */
     fun fromSeed(seed: Int): IntArray {
@@ -260,7 +280,8 @@ internal object EdgeBeamPalette {
             else -> 60f * ((r - g) / delta + 4f)
         }
         val l = (max + min) / 2f
-        val s = if (l == 1f) 0f else (delta / (1f - abs(2f * l - 1f))).coerceIn(0f, 1f)
+        // Greys have none; for black the sum below is nothing over nothing, not a number.
+        val s = if (delta == 0f) 0f else (delta / (1f - abs(2f * l - 1f))).coerceIn(0f, 1f)
         return Triple(hue, s, l)
     }
 
@@ -321,14 +342,16 @@ internal class BeamRamp(val from: Float, val to: Float, val start: Long, val ms:
 
 /**
  * What the rim shows from moment to moment: [fadeNow] (0 off … 1 on, 0.6 s in, 0.5 s out),
- * [stillNow] (0 the rim … 1 the still line, while paused) and the travelled [phase] in seconds,
- * which slows to a stop as it goes still. Without [motion] (移除动画) nothing travels and every
- * change is at once: the rim stands as it is, the still line replaces it while paused. Main
- * thread, times in uptime ms.
+ * [stillNow] (0 the rim … 1 the still line, while paused or quiet), [askNow] (1 one even ring,
+ * while a question waits for the person), how bright all of it is ([glowNow]) and the travelled
+ * [phase] in seconds, which slows to a stop as it goes still. Without [motion] (移除动画) nothing
+ * travels or breathes and every change is at once. Main thread, times in uptime ms.
  */
 internal class EdgeBeamClock(private val motion: Boolean) {
     private var fade = BeamRamp.still(0f)
     private var still = BeamRamp.still(0f)
+    private var ask = BeamRamp.still(0f)
+    private var askedAt = 0L
     private var last = -1L
 
     var phase = 0.0
@@ -339,6 +362,14 @@ internal class EdgeBeamClock(private val motion: Boolean) {
         val target = if (on) 1f else 0f
         if (fade.to == target) return
         fade = BeamRamp(fade.at(now), target, now, if (!motion) 0 else if (on) EdgeBeamSpec.FADE_IN_MS else EdgeBeamSpec.FADE_OUT_MS)
+    }
+
+    /** A question is up: the rim evens out into one ring and breathes until it is answered. */
+    fun ask(asking: Boolean, now: Long) {
+        val target = if (asking) 1f else 0f
+        if (ask.to == target) return
+        if (asking) askedAt = now
+        ask = BeamRamp(ask.at(now), target, now, if (motion) EdgeBeamSpec.STILL_MS else 0)
     }
 
     /** Paused: the rim settles into the still line; resumed: it comes back and drifts again. */
@@ -353,11 +384,19 @@ internal class EdgeBeamClock(private val motion: Boolean) {
         private set
     var stillNow = 0f
         private set
+    var askNow = 0f
+        private set
+    var glowNow = EdgeBeamSpec.WORK
+        private set
 
-    /** Advances to [now]: [fadeNow], [stillNow], and [phase] on by the time the rim was drifting. */
+    /** Advances to [now]: everything above, and [phase] on by the time the rim was drifting. */
     fun frame(now: Long) {
         stillNow = still.at(now)
         fadeNow = fade.at(now)
+        askNow = ask.at(now)
+        val turn = if (motion) (now - askedAt) / 1000.0 / EdgeBeamSpec.ASK_BREATH_S else 0.0
+        val breath = EdgeBeamSpec.ASK_LOW + (1f - EdgeBeamSpec.ASK_LOW) * (0.5 + 0.5 * cos(2 * PI * turn)).toFloat()
+        glowNow = EdgeBeamSpec.WORK + (breath - EdgeBeamSpec.WORK) * askNow
         if (motion && last >= 0) phase += (now - last).coerceIn(0, 100) / 1000.0 * (1f - stillNow)
         last = now
     }
@@ -370,7 +409,7 @@ internal class EdgeBeamClock(private val motion: Boolean) {
      * renderer whose picture stands still (the band below Android 13): it only needs the ramps.
      */
     fun animating(now: Long, drifts: Boolean = true): Boolean =
-        !fade.done(now) || !still.done(now) || (drifts && motion && fade.to > 0f && still.to < 1f)
+        !fade.done(now) || !still.done(now) || !ask.done(now) || (drifts && motion && fade.to > 0f && still.to < 1f)
 
     /** Faded out completely. */
     fun gone(now: Long): Boolean = fade.to == 0f && fade.done(now)

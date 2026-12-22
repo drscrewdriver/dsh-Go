@@ -17,6 +17,7 @@ import '../../state/phone_overlay_prefs.dart';
 import '../../state/phone_skills_state.dart';
 import '../../state/phone_state.dart';
 import '../../state/phone_turn_end.dart';
+import '../../state/skydive_state.dart';
 import '../common/app_sheet.dart';
 import '../common/app_dialog.dart';
 import '../common/ask_ai.dart';
@@ -27,6 +28,7 @@ import '../settings/background_guide_page.dart';
 import '../settings/index/spots.dart';
 import '../settings/index/spot_anchor.dart';
 import '../common/list_page_row.dart';
+import '../common/status_chip.dart';
 import '../common/overview_card.dart';
 import '../features/feature_kit.dart';
 import '../shell/page_frame.dart';
@@ -50,6 +52,7 @@ import 'phone_skills_page.dart';
 import 'phone_widgets.dart';
 import 'restricted_settings_guide.dart';
 import 'screen_text_sheet.dart';
+import 'skydive/skydive_lab_page.dart';
 
 extension PhoneConfirmModeText on PhoneConfirmMode {
   String get label => switch (this) {
@@ -519,6 +522,10 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
           const QuietSpinner(padding: EdgeInsets.symmetric(vertical: 32))
         else if (ready) ...[
           if (status.enabled) ..._setup(status) else const _WhatItDoes(),
+          if (ref.watch(operatingSystemProvider) == 'android') ...[
+            gap,
+            _SkydiveEntryCard(onTap: () => _push(const SkydiveLabPage())),
+          ],
           gap,
           ..._rules(state),
           gap,
@@ -1208,6 +1215,49 @@ class _SkillsRow extends ConsumerWidget {
       onTap: () =>
           Navigator.of(context)
               .push(MaterialPageRoute<void>(builder: (_) => PhoneSkillsPage(drafts: drafts > 0 && skills == 0))),
+    );
+  }
+}
+
+class _SkydiveEntryCard extends ConsumerWidget {
+  const _SkydiveEntryCard({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (creds, enabled, active, voiceEnabled, activeVoice) = ref.watch(
+      skydiveStateProvider.select(
+        (s) => (s.credentials, s.useAsExperimentalChannel, s.sessionActive, s.voiceEnabled, s.activeVoiceEnabled),
+      ),
+    );
+    final showVoiceIcon = active ? activeVoice : voiceEnabled;
+    final subtitle = active
+        ? (activeVoice ? '实时语音控屏运行中 · 点击控制' : '实时会话运行中 · 点击查看与控制')
+        : enabled && creds != null
+        ? '${voiceEnabled ? '实时语音已就绪' : '已启用实验渠道'} · ${creds.email ?? creds.planLabel}'
+        : creds != null
+        ? '已登录（${creds.planLabel}）· 点击进入实验室'
+        : '未登录 ChatGPT · 点击进入实验室';
+    final (chipTone, chipLabel) = active
+        ? (StatusTone.ok, '运行中')
+        : enabled && creds != null
+        ? (StatusTone.ok, voiceEnabled ? '语音已开' : '已启用')
+        : creds != null
+        ? (StatusTone.idle, creds.planLabel)
+        : (StatusTone.idle, '实验性');
+    return ListPageCard(
+      children: [
+        ListPageRow(
+          key: const ValueKey('phone-skydive-entry'),
+          icon: showVoiceIcon ? AppIcons.voice : AppIcons.running,
+          title: 'Skydive 实时视觉渠道',
+          subtitle: subtitle,
+          trailing: StatusChip(tone: chipTone, label: chipLabel),
+          chevron: true,
+          onTap: onTap,
+        ),
+      ],
     );
   }
 }

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { RoomLog } from '../agent-host/lib/hive/room.js';
+import { RoomLog as BridgeRoomLog } from '../bridge/dsh-go-bridge/lib/hive/room.js';
 
 const FIXTURE = new URL('../../packages/dsh_client/test/fixtures/room_conformance.json', import.meta.url);
 
@@ -34,4 +35,48 @@ test('the recordings the App is checked against are what this side says', () => 
   if (process.env.UPDATE_ROOM_CONFORMANCE) writeFileSync(FIXTURE, `${JSON.stringify(recordings)}\n`);
   assert(recordings.some(({ board }) => board.some(task => task.others.length > 0)), 'some work was done twice');
   assert.deepEqual(JSON.parse(readFileSync(FIXTURE, 'utf8')), recordings);
+});
+
+test('seat and seatRebind fold model, effort, cwd, mode, and name deterministically across arrival orders', () => {
+  const records = [
+    { id: '1.a.1', at: [1, 'a'], time: 1000, by: 'you', open: { title: 'cfg', cwd: '/repo' } },
+    {
+      id: '2.a.2', at: [2, 'a'], time: 2000, by: 'you',
+      seat: { id: 'claude', agent: 'claude', node: 'a', label: 'Claude', name: 'Lead', cwd: '/repo/a', mode: 'acceptEdits', model: 'claude-opus', effort: 'high' },
+    },
+    {
+      id: '3.a.3', at: [3, 'a'], time: 3000, by: 'you',
+      seat: { id: 'claude-2', agent: 'claude', node: 'a', label: 'Claude', cwd: '', mode: null, model: '', effort: null },
+    },
+    // Update model only: effort, cwd, mode, name stay untouched when omitted.
+    { id: '4.a.4', at: [4, 'a'], time: 4000, by: 'you', seatRebind: { seat: 'claude', model: 'claude-sonnet' } },
+    // Clear effort via null and cwd via empty string; set model+effort on claude-2.
+    { id: '5.a.5', at: [5, 'a'], time: 5000, by: 'you', seatRebind: { seat: 'claude', effort: null, cwd: '', mode: '' } },
+    { id: '6.a.6', at: [6, 'a'], time: 6000, by: 'you', seatRebind: { seat: 'claude-2', model: 'claude-haiku', effort: 'low', name: 'Fast' } },
+    // Clear model via empty string on claude, clear name via empty string on claude-2.
+    { id: '7.a.7', at: [7, 'a'], time: 7000, by: 'you', seatRebind: { seat: 'claude', model: '' } },
+    { id: '8.a.8', at: [8, 'a'], time: 8000, by: 'you', seatRebind: { seat: 'claude-2', name: '' } },
+  ];
+
+  const orders = [records, [...records].reverse(), [records[7], records[3], records[1], records[5], records[0], records[6], records[2], records[4]]];
+  for (const LogClass of [RoomLog, BridgeRoomLog]) {
+    for (const order of orders) {
+      const log = new LogClass('reader');
+      for (const rec of order) log.know(rec);
+      const seats = log.seats();
+      const s1 = seats.get('claude');
+      assert.equal(s1.name, 'Lead');
+      assert.equal(Object.hasOwn(s1, 'model'), false);
+      assert.equal(Object.hasOwn(s1, 'effort'), false);
+      assert.equal(Object.hasOwn(s1, 'cwd'), false);
+      assert.equal(Object.hasOwn(s1, 'mode'), false);
+
+      const s2 = seats.get('claude-2');
+      assert.equal(s2.name, '');
+      assert.equal(s2.model, 'claude-haiku');
+      assert.equal(s2.effort, 'low');
+      assert.equal(Object.hasOwn(s2, 'cwd'), false);
+      assert.equal(Object.hasOwn(s2, 'mode'), false);
+    }
+  }
 });

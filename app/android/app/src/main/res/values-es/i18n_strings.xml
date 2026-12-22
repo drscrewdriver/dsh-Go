@@ -136,6 +136,7 @@
     <string name="pet_wheel_settings">Ajustes</string>
     <string name="pet_companion_talk">Hablar con ella</string>
     <string name="pet_companion_hint">Dile algo</string>
+    <string name="pet_companion_answer">Respóndele</string>
     <string name="pet_companion_typing">Está escribiendo</string>
     <string name="pet_companion_room">Ir a su sala</string>
     <string name="pet_companion_unwatch">Dejar de ver la pantalla</string>

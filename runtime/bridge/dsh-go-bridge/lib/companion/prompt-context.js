@@ -350,7 +350,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
   }
   const describe = value => ({ v: 1, supported: true, instanceId, sessionId: value.agent.id,
     profileRevision: value.revision, persistence: 'connection', requestBinding: 'rpcId',
-    maxEvents: 8, hive: true,
+    maxEvents: 8, hive: true, hiveAdmin: true,
     memoryMode: value.phone ? 'phone' : value.memoryDisabled ? 'automatic' : 'query', memoryEpoch: value.memoryEpoch,
     ...(phoneSupported(value.agent)
       ? { phoneMemory: true, phoneMemoryVersion: 3, selectedPage: true } : {}),

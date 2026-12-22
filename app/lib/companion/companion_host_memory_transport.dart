@@ -39,6 +39,7 @@ class CompanionHostMemoryTransport implements CompanionAgentModelTransport {
     required List<CompanionAgentTool> tools,
     required bool Function() isCurrent,
     required void Function(String) onText,
+    void Function(String)? onThinking,
     required void Function() onDispatchUncertain,
     required void Function() onSent,
     required void Function(Map<String, Object?>) onUsage,

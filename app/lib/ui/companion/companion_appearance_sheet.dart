@@ -28,6 +28,10 @@ import '../theme/semantic_colors.dart';
 import '../theme/shapes.dart';
 import '../theme/surfaces.dart';
 import 'companion_backdrop.dart';
+import 'companion_keys.dart' show companionFade;
+import 'companion_log_entries.dart';
+import 'companion_log_rows.dart';
+import 'companion_talk.dart';
 
 /// Opens the live appearance editor for 伙伴小屋.
 Future<void> showCompanionAppearanceSheet(BuildContext context, {String? companionName}) => showAppSheet<void>(
@@ -37,21 +41,12 @@ Future<void> showCompanionAppearanceSheet(BuildContext context, {String? compani
 );
 
 /// Short summary shown on the "小屋外观" row in her panel / page.
-String companionAppearanceSummary(BuildContext context, CompanionAppearance appearance) {
-  final l10n = context.l10n;
-  final backdrop = switch (appearance.backdrop) {
-    CompanionBackdropKind.theme => l10n.companionBackdropTheme,
-    CompanionBackdropKind.water => l10n.companionBackdropWater,
-    CompanionBackdropKind.scene => _sceneLabel(l10n, appearance.scene),
-    CompanionBackdropKind.image => l10n.companionBackdropImage,
-  };
-  final accent = switch (appearance.accent) {
-    CompanionAccentChoice.follow => l10n.companionAppearanceFollowApp,
-    CompanionAccentChoice.custom => l10n.phoneAccentCustom,
-    _ => appearance.resolveAccent(AppAccent.mist).label,
-  };
-  return '$accent · $backdrop';
-}
+String companionBackdropLabel(L10n l10n, CompanionAppearance appearance) => switch (appearance.backdrop) {
+  CompanionBackdropKind.theme => l10n.companionBackdropTheme,
+  CompanionBackdropKind.water => l10n.companionBackdropWater,
+  CompanionBackdropKind.scene => _sceneLabel(l10n, appearance.scene),
+  CompanionBackdropKind.image => l10n.companionBackdropImage,
+};
 
 String _sceneLabel(L10n l10n, CompanionScenePreset scene) => switch (scene) {
   CompanionScenePreset.aurora => l10n.companionSceneAurora,
@@ -153,6 +148,20 @@ class _CompanionAppearanceSheetState extends ConsumerState<_CompanionAppearanceS
                       ),
                     ),
                     const SizedBox(height: 18),
+
+                    // ── How the conversation is set ──────────────────────────────
+                    _SectionHeading(l10n.companionAppearanceTalk),
+                    const SizedBox(height: 8),
+                    SegmentedPill<CompanionTalkStyle>(
+                      key: const ValueKey('companion-talk-pill'),
+                      segments: [
+                        PillSegment(CompanionTalkStyle.bubbles, l10n.companionTalkBubbles),
+                        PillSegment(CompanionTalkStyle.page, l10n.companionTalkPage),
+                      ],
+                      selected: appearance.talk,
+                      onChanged: (talk) => unawaited(controller.setTalk(talk)),
+                    ),
+                    const SizedBox(height: 20),
 
                     // ── Room backdrop ────────────────────────────────────────────
                     _SectionHeading(l10n.companionAppearanceBackdrop),
@@ -268,8 +277,7 @@ class _SectionHeading extends StatelessWidget {
   );
 }
 
-/// Miniature live preview of the companion room showing backdrop, top nameplate,
-/// her speech card, user bubble, and floating bottom nav.
+/// The room in small: its backdrop, her name and a few words as they are set in it.
 class _RoomPreviewCard extends StatelessWidget {
   const _RoomPreviewCard({required this.appearance, required this.name});
 
@@ -278,160 +286,55 @@ class _RoomPreviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    final cardStyle = companionCardGlass(context);
-
-    return ClipRSuperellipse(
-      borderRadius: AppShape.radiusLg,
-      child: SizedBox(
-        height: 158,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            CompanionBackdropSwatch(appearance: appearance),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Mini top nameplate
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: ShapeDecoration(
-                        color: DshSurfaces.of(context).chrome.fallbackFill.withValues(alpha: 0.78),
-                        shape: StadiumBorder(
-                          side: BorderSide(color: DshSurfaces.of(context).chrome.hairline, width: 0.5),
-                        ),
+    final bubbles = appearance.talk == CompanionTalkStyle.bubbles;
+    final hers = CompanionLogEntry.her(l10n.companionTalkSample);
+    return ExcludeSemantics(
+      child: IgnorePointer(
+        child: ClipRSuperellipse(
+          borderRadius: AppShape.radiusLg,
+          child: SizedBox(
+            height: 190,
+            child: CompanionBackdropSwatch(
+              appearance: appearance,
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(0.82)),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Center(
+                        child: Text(name, style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600)),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            name,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: scheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            width: 5,
-                            height: 5,
-                            decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  // Mini user bubble
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Container(
-                      width: 78,
-                      height: 18,
-                      margin: const EdgeInsets.only(bottom: 6),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [scheme.primary, Color.lerp(scheme.primary, scheme.primaryContainer, 0.25)!],
-                        ),
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(10),
-                          topRight: Radius.circular(10),
-                          bottomLeft: Radius.circular(10),
-                          bottomRight: Radius.circular(4),
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Mini speech card
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: cardStyle.fallbackFill.withValues(alpha: dark ? 0.84 : 0.88),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: cardStyle.hairline, width: 0.6),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 5,
-                              height: 5,
-                              decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
-                            ),
-                            const SizedBox(width: 5),
-                            Container(
-                              width: 34,
-                              height: 5,
-                              decoration: BoxDecoration(
-                                color: scheme.onSurface.withValues(alpha: 0.45),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          width: 156,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: scheme.onSurface.withValues(alpha: 0.72),
-                            borderRadius: BorderRadius.circular(3),
+                      AnimatedSwitcher(
+                        duration: AppMotion.of(context, AppMotion.standard),
+                        reverseDuration: AppMotion.of(context, AppMotion.press),
+                        transitionBuilder: companionFade,
+                        layoutBuilder: (current, previous) =>
+                            Stack(alignment: Alignment.bottomCenter, children: [...previous, ?current]),
+                        child: CompanionTalk(
+                          key: ValueKey(bubbles),
+                          bubbles: bubbles,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 13,
+                            children: [
+                              CompanionYourWords(text: l10n.companionStarterDay),
+                              bubbles ? CompanionHerTalk(entry: hers) : CompanionHerWords(entry: hers),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  // Mini floating bottom nav
-                  Center(
-                    child: Container(
-                      width: 172,
-                      height: 22,
-                      padding: const EdgeInsets.all(2.5),
-                      decoration: ShapeDecoration(
-                        color: DshSurfaces.of(context).chrome.fallbackFill.withValues(alpha: 0.84),
-                        shape: StadiumBorder(
-                          side: BorderSide(color: DshSurfaces.of(context).chrome.hairline, width: 0.5),
-                        ),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              decoration: ShapeDecoration(
-                                color: scheme.primary.withValues(alpha: dark ? 0.24 : 0.16),
-                                shape: const StadiumBorder(),
-                              ),
-                            ),
-                          ),
-                          const Expanded(child: SizedBox()),
-                          const Expanded(child: SizedBox()),
-                          const Expanded(child: SizedBox()),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            IgnorePointer(
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  shape: RoundedSuperellipseBorder(
-                    borderRadius: AppShape.radiusLg,
-                    side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.7), width: 0.7),
+                    ],
                   ),
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -524,10 +427,7 @@ class _BackdropKindCard extends StatelessWidget {
                   child: Container(
                     width: 26,
                     height: 26,
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.24),
-                      shape: BoxShape.circle,
-                    ),
+                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.24), shape: BoxShape.circle),
                     child: Icon(icon, size: 14, color: Colors.white.withValues(alpha: 0.92)),
                   ),
                 ),
@@ -702,10 +602,7 @@ class _CustomImageControls extends StatelessWidget {
           if (!hasImage)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                'PNG / JPG / WebP',
-                style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
-              ),
+              child: Text('PNG / JPG / WebP', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
             ),
         ],
       ),
@@ -764,11 +661,7 @@ class _SliderRow extends StatelessWidget {
 }
 
 class _AccentPaletteStrip extends StatelessWidget {
-  const _AccentPaletteStrip({
-    required this.appearance,
-    required this.appAccent,
-    required this.onSelect,
-  });
+  const _AccentPaletteStrip({required this.appearance, required this.appAccent, required this.onSelect});
 
   final CompanionAppearance appearance;
   final AppAccent appAccent;
@@ -808,11 +701,7 @@ class _AccentPaletteStrip extends StatelessWidget {
 
     return Column(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        rowOf(choices.sublist(0, 4)),
-        const SizedBox(height: 12),
-        rowOf(choices.sublist(4, 8)),
-      ],
+      children: [rowOf(choices.sublist(0, 4)), const SizedBox(height: 12), rowOf(choices.sublist(4, 8))],
     );
   }
 }

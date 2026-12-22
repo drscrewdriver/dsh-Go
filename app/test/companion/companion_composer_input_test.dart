@@ -2,7 +2,7 @@
 // stop / voice key follows the field (a composing IME included) and a clear.
 
 import 'package:dsh_app/l10n/gen/app_localizations.dart';
-import 'package:dsh_app/ui/companion/companion_chrome.dart';
+import 'package:dsh_app/ui/companion/companion_composer.dart';
 import 'package:dsh_app/ui/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

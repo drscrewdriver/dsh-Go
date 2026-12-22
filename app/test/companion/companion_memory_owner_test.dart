@@ -223,7 +223,7 @@ void main() {
     final phone = _Phone();
     await tester.pumpWidget(phone.app());
     await tester.pumpAndSettle();
-    expect(find.textContaining('两种模式共用'), findsOneWidget);
+    expect(find.text('保存在本机'), findsOneWidget);
     await tester.tap(find.byTooltip('添加'));
     await tester.pumpAndSettle();
     await _edit(tester, '我的咖啡甜度是无糖');
@@ -339,7 +339,8 @@ void main() {
     await tester.pumpAndSettle();
     await _menu(tester, '忘掉');
     await tester.tap(find.widgetWithText(FilledButton, '忘掉'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     expect(phone.store.cards(), isEmpty);
     expect(phone.store.archive['widget_clear_pending'], 1);
     expect(find.text('小组件上那句旧话稍后会清掉。'), findsOneWidget);

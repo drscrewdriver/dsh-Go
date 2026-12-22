@@ -6,6 +6,7 @@ analyzer:
     - android/**
     - ios/**
     - windows/**
+    - linux/**
 
 formatter:
   page_width: 120

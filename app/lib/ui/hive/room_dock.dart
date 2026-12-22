@@ -17,16 +17,16 @@ import 'package:flutter/material.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hive_state.dart';
-import '../chat/agent/agent_mark.dart';
 import '../chat/dock/dock_pill.dart';
 import '../chat/dock/dock_stack.dart';
 import '../common/expand_reveal.dart';
+import '../common/fluid_bits.dart';
 import '../common/text_shimmer.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'hive_bits.dart';
+import 'hive_comb.dart';
 import 'hive_doing.dart';
-import 'hive_map.dart' show HiveTint;
 import 'room_board.dart';
 import 'room_live.dart';
 
@@ -73,7 +73,7 @@ class RoomDock extends StatelessWidget {
             ),
           ],
           // Beside whichever card is in front, so it is at hand while the deck is folded too.
-          accessory: (tasks || who.isNotEmpty) && !still && watch != null
+          accessory: (doing || who.isNotEmpty) && !still && watch != null
               ? _Stop(onTap: () => unawaited(hiveTry(context, () => watch.stopRoom(room.id))))
               : null,
         ),
@@ -100,8 +100,6 @@ class _SlotState extends State<_Slot> {
   Widget build(BuildContext context) {
     final child = widget.child;
     if (child != null) _last = child;
-    final last = _last;
-    if (last == null) return const SizedBox(width: double.infinity);
     return ExpandReveal(
       open: child != null,
       // The deck paints what shows of a card behind itself; a clip here would cut it off.
@@ -110,7 +108,7 @@ class _SlotState extends State<_Slot> {
       curve: AppMotion.std,
       child: Padding(
         padding: const EdgeInsets.only(bottom: DockMetrics.gap),
-        child: DockCardFace(child: last),
+        child: DockCardFace(child: _last ?? const SizedBox.shrink()),
       ),
     );
   }
@@ -230,6 +228,9 @@ class _TasksState extends State<_Tasks> {
             hiveSeatName(view.seats[silent.who]!),
             hiveStillMinutes(model.cells[room.cells[silent.who]]!.still!, now),
           )
+        // What it waits for the person with stands right below, with its answers.
+        : room.question != null
+        ? l10n.roomSideTasks
         : roomStatus(l10n, room, model, now).$1;
     return _Card(
       label: l10n.roomBoard,
@@ -248,7 +249,16 @@ class _TasksState extends State<_Tasks> {
           : null,
       line: DockRow(
         leading: DockGlyph.icon(AppIcons.todo, color: scheme.onSurfaceVariant),
-        content: Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: DockText.detail(context)),
+        content: FluidTextSwap(
+          // Open, all of them stand above: the line only says what this is.
+          value: open ? '' : words,
+          child: Text(
+            open ? l10n.roomSideTasks : words,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: open ? DockText.title(context) : DockText.detail(context),
+          ),
+        ),
         accessory: tasks == 0
             ? null
             : Row(
@@ -256,7 +266,7 @@ class _TasksState extends State<_Tasks> {
                 spacing: 7,
                 children: [
                   Text('${room.done}/$tasks', style: AppType.tabular(DockText.title(context))),
-                  SizedBox(width: 34, child: HiveSegments(view)),
+                  SizedBox(width: (tasks * 10.0).clamp(34, 64), child: HiveSegments(view)),
                 ],
               ),
         trailing: opens ? _Chevron(open) : null,
@@ -277,10 +287,9 @@ class _Live extends StatefulWidget {
   State<_Live> createState() => _LiveState();
 }
 
-class _LiveState extends State<_Live> with SingleTickerProviderStateMixin {
+class _LiveState extends State<_Live> {
   /// What each did before is remembered while the lines are folded away.
   final _memory = HiveLiveMemory();
-  late final _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
   bool _open = false;
 
   /// The one on the line: who was last seen to start something.
@@ -293,22 +302,9 @@ class _LiveState extends State<_Live> with SingleTickerProviderStateMixin {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _run();
-  }
-
-  @override
   void didUpdateWidget(_Live old) {
     super.didUpdateWidget(old);
     _note();
-    _run();
-  }
-
-  @override
-  void dispose() {
-    _turn.dispose();
-    super.dispose();
   }
 
   bool _alive(HiveCell cell) => cell.busy && cell.still == null && !cell.waiting;
@@ -323,15 +319,9 @@ class _LiveState extends State<_Live> with SingleTickerProviderStateMixin {
     _lead = moved.firstOrNull?.cell.id ?? (here ? _lead : null);
   }
 
-  void _run() {
-    final alive = !AppMotion.reduced(context) && !_open && widget.who.any((each) => _alive(each.cell));
-    if (alive == _turn.isAnimating) return;
-    alive ? _turn.repeat() : _turn.stop();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n, colors = DshColors.of(context), tint = HiveTint.of(context), who = widget.who;
+    final l10n = context.l10n, colors = DshColors.of(context), who = widget.who;
     final lead =
         who.where((each) => each.cell.id == _lead).firstOrNull ??
         who.where((each) => _alive(each.cell)).firstOrNull ??
@@ -345,36 +335,18 @@ class _LiveState extends State<_Live> with SingleTickerProviderStateMixin {
     return _Card(
       label: l10n.hiveNowTitle,
       open: _open,
-      onTap: () {
-        setState(() => _open = !_open);
-        _run();
-      },
+      onTap: () => setState(() => _open = !_open),
       above: Padding(
-        padding: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.fromLTRB(12, 4, 14, 0),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.44),
           child: SingleChildScrollView(
-            child: HiveLive(who: who, now: widget.now, onOpen: widget.onOpen, memory: _memory, bare: true),
+            child: HiveLive(who: who, now: widget.now, onOpen: widget.onOpen, memory: _memory, trail: true),
           ),
         ),
       ),
       line: DockRow(
-        // Its mark in a ring; a light goes round while it works.
-        leading: DockGlyph(
-          child: CustomPaint(
-            painter: HiveLiveRing(
-              turn: alive && !_open ? _turn : null,
-              track: colors.textTertiary.withValues(alpha: 0.3),
-              light: tint.honey,
-            ),
-            child: SizedBox.square(
-              dimension: DockMetrics.glyph,
-              child: Center(
-                child: AgentGlyph(id: cell.agent, label: cell.name, size: 11),
-              ),
-            ),
-          ),
-        ),
+        leading: DockGlyph(child: HiveComb.of(cell, size: DockMetrics.glyph + 6)),
         content: AnimatedSwitcher(
           duration: AppMotion.of(context, AppMotion.quick),
           layoutBuilder: (current, previous) =>

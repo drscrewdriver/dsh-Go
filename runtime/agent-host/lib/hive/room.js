@@ -7,11 +7,11 @@
 //   {id, at: [clock, node], time, by, ...}  and one of
 //   open: {title, cwd, each}       what it is about; the first one counts. `each`: all answer
 //                                  the same on their own, then one puts it together
-//   seat: {id, agent, node, label, name, cwd, mode?} somebody takes part; the first to use an id has it.
+//   seat: {id, agent, node, label, name, cwd?, mode?, model?, effort?} somebody takes part; the first to use an id has it.
 //                                  `name` is what people call this one (room-names.js)
 //   seatMode: {seat, mode}         permission mode for a seat; last one in `before` order wins
-//   seatRebind: {seat, agent?, node?, label?, name?, cwd?, mode?, reset?}
-//                                  updates a seat's binding (or marks a fresh session); last one in `before` order wins
+//   seatRebind: {seat, agent?, node?, label?, name?, cwd?, mode?, model?, effort?, reset?}
+//                                  updates a seat's binding or config (or marks a fresh session); last one in `before` order wins
 //   seatRemove: {seat}             a seat leaves the room; permanent tombstone for that seat id
 //   say: text, to: [seat]          to nobody in particular when `to` is empty; `start` marks
 //                                  what the room was opened for, `about` the task it answers
@@ -36,6 +36,7 @@ export class RoomLog {
   records = new Map();
   clock = 0;
   #board;
+  #sorted;
 
   constructor(node) {
     this.node = node;
@@ -51,12 +52,13 @@ export class RoomLog {
     if (this.records.has(record.id)) return false;
     this.records.set(record.id, record);
     this.clock = Math.max(this.clock, record.at[0]);
-    this.#board = undefined;
+    this.#sorted = undefined;
+    if (record.add || record.on) this.#board = undefined;
     return true;
   }
 
   all() {
-    return [...this.records.values()].sort(before);
+    return this.#sorted ??= [...this.records.values()].sort(before);
   }
 
   get about() {
@@ -81,7 +83,13 @@ export class RoomLog {
     for (const record of all) {
       if (record.seat && typeof record.seat.id === 'string' && record.seat.id) {
         if (!removed.has(record.seat.id) && !seats.has(record.seat.id)) {
-          seats.set(record.seat.id, { ...record.seat });
+          const seat = { ...record.seat };
+          for (const field of ['cwd', 'mode', 'model', 'effort']) {
+            if (Object.hasOwn(seat, field) && (typeof seat[field] !== 'string' || !seat[field])) {
+              delete seat[field];
+            }
+          }
+          seats.set(record.seat.id, seat);
         }
       } else if (record.seatMode) {
         const { seat: id, mode } = record.seatMode;
@@ -90,7 +98,8 @@ export class RoomLog {
           if (seat) seat.mode = mode;
         }
       } else if (record.seatRebind) {
-        const { seat: id, agent, node, label, name, cwd, mode } = record.seatRebind;
+        const rebind = record.seatRebind;
+        const { seat: id, agent, node, label, name } = rebind;
         if (typeof id === 'string') {
           const seat = seats.get(id);
           if (seat) {
@@ -98,8 +107,12 @@ export class RoomLog {
             if (typeof node === 'string' && node) seat.node = node;
             if (typeof label === 'string' && label) seat.label = label;
             if (typeof name === 'string') seat.name = name;
-            if (typeof cwd === 'string') seat.cwd = cwd;
-            if (typeof mode === 'string' && mode) seat.mode = mode;
+            for (const field of ['cwd', 'mode', 'model', 'effort']) {
+              if (!Object.hasOwn(rebind, field) || rebind[field] === undefined) continue;
+              const value = rebind[field];
+              if (value === null || value === '') delete seat[field];
+              else if (typeof value === 'string') seat[field] = value;
+            }
           }
         }
       }

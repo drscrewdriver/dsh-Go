@@ -97,6 +97,31 @@ internal class StepHistory(private val capacity: Int = CAPACITY) {
 }
 
 /**
+ * How an island gets from one shape to the next: out to both sides first and then down, and back
+ * the other way round. The second leg sets off while the first comes to rest, so the two read as
+ * one movement.
+ */
+internal data class IslandSteps(val across: Leg, val down: Leg) {
+    /** One direction's share of the time: it waits [delay] ms and takes [ms]. */
+    data class Leg(val delay: Long, val ms: Long) {
+        fun at(elapsed: Float): Float = ((elapsed - delay) / ms).coerceIn(0f, 1f)
+    }
+
+    val total: Long get() = maxOf(across.delay + across.ms, down.delay + down.ms)
+
+    companion object {
+        /** Less left to go sideways than this isn't worth waiting for. */
+        const val NEAR_DP = 24
+
+        fun together(ms: Long) = IslandSteps(Leg(0, ms), Leg(0, ms))
+
+        fun opening(widens: Boolean) = if (widens) IslandSteps(Leg(0, 260), Leg(140, 300)) else together(300)
+
+        fun closing(narrows: Boolean) = if (narrows) IslandSteps(Leg(120, 260), Leg(0, 260)) else together(260)
+    }
+}
+
+/**
  * The header's keys, left to right: the same in the capsule and the card. 暂停 (held a second:
  * 停止) and 回到 DSH Go at the right end.
  */

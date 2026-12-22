@@ -9,7 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('any few devices fit, apart from each other and clear of their names', () {
     final random = Random(7);
-    var crossed = 0, links = 0;
+    // Where the words of a name are, for one of four letters.
+    double half(HiveName name) => min(33, name.room / 2 - 12);
+    double middle(HiveName name) => name.at.dx + name.lean * (12 + half(name));
+    var crossed = 0, straight = 0, links = 0;
     for (var round = 0; round < 120; round++) {
       final size = Size(340.0 + random.nextInt(320), 290.0 + random.nextInt(110));
       final devices = [
@@ -30,9 +33,9 @@ void main() {
           );
         }
         for (final name in layout.names) {
-          final apart = a.value - name;
+          final apart = a.value - Offset(middle(name), name.at.dy);
           expect(
-            apart.dy.abs() > layout.radius + 4 || apart.dx.abs() > layout.radius + 20,
+            apart.dy.abs() > layout.radius + 4 || apart.dx.abs() > layout.radius * 0.9 + half(name),
             isTrue,
             reason: 'a name is free',
           );
@@ -40,13 +43,17 @@ void main() {
       }
       for (final link in layout.links) {
         links++;
-        final near = link.points.any(
-          (point) => layout.names.any((name) => (point.dx - name.dx).abs() < 30 && (point.dy - name.dy).abs() < 7),
+        if (link.length < layout.radius * 1.1) straight++;
+        final near = [for (var t = 0.0; t <= 1; t += 0.05) link.at(link.length * t)].any(
+          (point) => layout.names.any(
+            (name) => (point.dx - middle(name)).abs() < half(name) && (point.dy - name.at.dy).abs() < 7,
+          ),
         );
         if (near) crossed++;
       }
     }
-    expect(crossed, lessThan(links * 0.03), reason: 'links go round the names');
+    expect(crossed, lessThan(links * 0.03), reason: 'names stand beside the links');
+    expect(straight, greaterThan(links * 0.9), reason: 'devices face each other over one gap');
   });
 
   test('words go from cell to cell along the links', () {
@@ -60,7 +67,14 @@ void main() {
       [(0, 1), (0, 2)],
     );
     final path = layout.route('b', 'e');
-    expect(path.links, {0, 1}, reason: 'through the phone: these two are not linked');
+    expect(
+      path.links,
+      contains(1),
+      reason:
+          'the way to the last one is the phone'
+          "'"
+          's: these two are not linked',
+    );
     expect((path.points.first - layout.cells['b']!).distance, closeTo(layout.radius, 0.5));
     expect((path.points.last - layout.cells['e']!).distance, closeTo(layout.radius, 0.5));
     expect(path.at(0), path.points.first);

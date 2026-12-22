@@ -19,6 +19,9 @@ String hiveDoingText(HiveDoing doing) {
   return about.isEmpty ? view.verb : '${view.verb} ${headlineOf(about)}';
 }
 
+/// The sort of thing [doing] is, in a word: 「编辑」.
+String hiveDoingVerb(HiveDoing doing) => ToolView.of(_call(doing)).verb;
+
 /// What [cell] does now for a line under its name, or that nothing was heard of it for long.
 String? hiveNowText(L10n l10n, HiveCell? cell, int now) => switch (cell) {
   HiveCell(:final still?) => l10n.hiveStill(hiveStillMinutes(still, now)),

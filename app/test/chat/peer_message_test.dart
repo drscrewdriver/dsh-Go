@@ -97,6 +97,8 @@ HiveModel _sampleHive() {
         still: null,
         asks: [],
         mode: null,
+        model: null,
+        effort: null,
         syntheticBypass: false,
       ),
       (
@@ -113,6 +115,8 @@ HiveModel _sampleHive() {
         still: null,
         asks: [],
         mode: null,
+        model: null,
+        effort: null,
         syntheticBypass: false,
       ),
       (
@@ -129,6 +133,8 @@ HiveModel _sampleHive() {
         still: null,
         asks: [],
         mode: null,
+        model: null,
+        effort: null,
         syntheticBypass: false,
       ),
     ],
@@ -190,7 +196,7 @@ void main() {
     expect(find.textContaining('What you say last', findRichText: true), findsNothing);
     expect(find.textContaining('Said in room/', findRichText: true), findsNothing);
     expect(find.textContaining('[all of it:', findRichText: true), findsNothing);
-    expect(find.byWidgetPredicate((w) => w is AgentMark && w.id == 'codex'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is AgentGlyph && w.id == 'codex'), findsOneWidget);
 
     // Room news folds into a quiet toggle beneath the bubble and expands on tap.
     final toggle = find.text('群「登录重构」 · 1 条动态');

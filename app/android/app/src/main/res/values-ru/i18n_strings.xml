@@ -144,6 +144,7 @@
     <string name="pet_wheel_settings">Настройки</string>
     <string name="pet_companion_talk">Поговорить с ней</string>
     <string name="pet_companion_hint">Скажите ей что-нибудь</string>
+    <string name="pet_companion_answer">Ответить ей</string>
     <string name="pet_companion_typing">Она печатает</string>
     <string name="pet_companion_room">В её комнату</string>
     <string name="pet_companion_unwatch">Не смотреть на экран</string>

@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "revision": "2026-11-01.0.3.0",
-  "asOf": "2026-11-01",
+  "revision": "2026-12-21.0.4.0",
+  "asOf": "2026-12-21",
   "contract": "dsh-go/media/catalog",
   "capabilities": {
     "tools": [
@@ -120,6 +120,55 @@
       "verifiedAt": "2026-10-31",
       "level": "official-page-read",
       "verification": "Lite stops new purchases; use documented Pro replacement; no paid request"
+    },
+    {
+      "id": "qwen-token-image",
+      "url": "https://docs.qianwen.com/zh-cn/token-plan/image-generation",
+      "verifiedAt": "2026-12-21",
+      "verification": "official-documentation; OpenAPI schemas for qwen-image-3.0-pro and wan2.7-image-pro; no paid request",
+      "level": "official-page-read"
+    },
+    {
+      "id": "qwen-token-video",
+      "url": "https://docs.qianwen.com/zh-cn/token-plan/video-generation",
+      "verifiedAt": "2026-12-21",
+      "verification": "official-documentation; OpenAPI schemas for wan3.0-video, happyhorse-1.1 and happywan; no paid request",
+      "level": "official-page-read"
+    },
+    {
+      "id": "zhipu-image",
+      "url": "https://docs.bigmodel.cn/api-reference/%E6%A8%A1%E5%9E%8B-api/%E5%9B%BE%E5%83%8F%E7%94%9F%E6%88%90",
+      "verifiedAt": "2026-12-21",
+      "verification": "official-documentation; GLM-Image and CogView-4/3-Flash API reference; no paid request",
+      "level": "official-page-read"
+    },
+    {
+      "id": "minimax-image",
+      "url": "https://platform.minimaxi.com/docs/api-reference/image/generation/api/h3-image-generations",
+      "verifiedAt": "2026-12-21",
+      "verification": "official-documentation; OpenAPI specs for H3-Image generations and edits; no paid request",
+      "level": "official-page-read"
+    },
+    {
+      "id": "xai-image",
+      "url": "https://docs.grok.com/developers/rest-api-reference/inference/images",
+      "verifiedAt": "2026-12-21",
+      "verification": "official-documentation; Grok Imagine image generation and editing REST reference; no paid request",
+      "level": "official-page-read"
+    },
+    {
+      "id": "ark-seedream-5-5",
+      "url": "https://www.volcengine.com/docs/82379/1541523",
+      "verifiedAt": "2026-12-21",
+      "verification": "official-documentation; Seedream 5.5 model ID and size constraints; no paid request",
+      "level": "official-page-read"
+    },
+    {
+      "id": "google-openai-images-2026",
+      "url": "https://ai.google.dev/gemini-api/docs/openai",
+      "verifiedAt": "2026-12-21",
+      "verification": "official-documentation; Gemini OpenAI compatibility image models; no paid request",
+      "level": "official-page-read"
     }
   ],
   "models": [
@@ -255,6 +304,27 @@
       ]
     },
     {
+      "id": "gemini-3-pro-image-preview",
+      "label": "Gemini 3 Pro Image",
+      "kind": "image",
+      "profile": "openai-compatible",
+      "ratios": [],
+      "sizes": [],
+      "aspectSizes": {},
+      "qualities": [],
+      "responseFormats": [
+        "b64_json"
+      ],
+      "maxN": 1,
+      "maxRefs": 0,
+      "edit": false,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "google-openai-images-2026"
+      ]
+    },
+    {
       "id": "doubao-seedream-5-0-pro-260628",
       "label": "Seedream 5.0 Pro",
       "kind": "image",
@@ -279,6 +349,49 @@
       ]
     },
     {
+      "id": "doubao-seedream-5-5-261028",
+      "label": "Seedream 5.5",
+      "kind": "image",
+      "profile": "ark-image",
+      "ratios": [
+        "1:1",
+        "4:3",
+        "3:4",
+        "16:9",
+        "9:16",
+        "3:2",
+        "2:3"
+      ],
+      "sizes": [
+        "2048x2048",
+        "2304x1728",
+        "1728x2304",
+        "2560x1440",
+        "1440x2560",
+        "2496x1664",
+        "1664x2496"
+      ],
+      "aspectSizes": {
+        "1:1": "2048x2048",
+        "4:3": "2304x1728",
+        "3:4": "1728x2304",
+        "16:9": "2560x1440",
+        "9:16": "1440x2560",
+        "3:2": "2496x1664",
+        "2:3": "1664x2496"
+      },
+      "qualities": [],
+      "maxN": 1,
+      "maxRefs": 1,
+      "edit": true,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "ark-image",
+        "ark-seedream-5-5"
+      ]
+    },
+    {
       "id": "wan2.7-image",
       "label": "万相 2.7 图像",
       "kind": "image",
@@ -300,6 +413,346 @@
       "upscale": false,
       "sources": [
         "ali-image"
+      ]
+    },
+    {
+      "id": "qwen-image-3.0-pro",
+      "label": "千问图像 3.0 Pro",
+      "kind": "image",
+      "profile": "ali-wan-image",
+      "ratios": [
+        "1:1",
+        "4:3",
+        "3:4",
+        "16:9",
+        "9:16",
+        "3:2",
+        "2:3"
+      ],
+      "sizes": [
+        "1024x1024",
+        "1536x1152",
+        "1152x1536",
+        "1920x1080",
+        "1080x1920",
+        "1536x1024",
+        "1024x1536"
+      ],
+      "aspectSizes": {
+        "1:1": "1024x1024",
+        "4:3": "1536x1152",
+        "3:4": "1152x1536",
+        "16:9": "1920x1080",
+        "9:16": "1080x1920",
+        "3:2": "1536x1024",
+        "2:3": "1024x1536"
+      },
+      "qualities": [],
+      "maxN": 4,
+      "maxRefs": 1,
+      "edit": true,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "qwen-token-image"
+      ]
+    },
+    {
+      "id": "wan2.7-image-pro",
+      "label": "万相 2.7 图像 Pro",
+      "kind": "image",
+      "profile": "ali-wan-image",
+      "ratios": [
+        "1:1"
+      ],
+      "sizes": [
+        "2048x2048",
+        "4096x4096"
+      ],
+      "editSizes": [
+        "2048x2048"
+      ],
+      "aspectSizes": {
+        "1:1": "2048x2048"
+      },
+      "qualities": [],
+      "maxN": 4,
+      "maxRefs": 1,
+      "edit": true,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "qwen-token-image",
+        "ali-image"
+      ]
+    },
+    {
+      "id": "glm-image",
+      "label": "智谱 GLM Image",
+      "kind": "image",
+      "profile": "zhipu-image",
+      "ratios": [
+        "1:1",
+        "4:3",
+        "3:4",
+        "16:9",
+        "9:16",
+        "3:2",
+        "2:3"
+      ],
+      "sizes": [
+        "1280x1280",
+        "1536x1152",
+        "1152x1536",
+        "2048x1152",
+        "1152x2048",
+        "1536x1024",
+        "1024x1536"
+      ],
+      "aspectSizes": {
+        "1:1": "1280x1280",
+        "4:3": "1536x1152",
+        "3:4": "1152x1536",
+        "16:9": "2048x1152",
+        "9:16": "1152x2048",
+        "3:2": "1536x1024",
+        "2:3": "1024x1536"
+      },
+      "qualities": [
+        "hd"
+      ],
+      "maxN": 1,
+      "maxRefs": 0,
+      "edit": false,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "zhipu-image"
+      ]
+    },
+    {
+      "id": "cogview-4-250304",
+      "label": "智谱 CogView 4",
+      "kind": "image",
+      "profile": "zhipu-image",
+      "ratios": [
+        "1:1",
+        "4:3",
+        "3:4",
+        "16:9",
+        "9:16",
+        "3:2",
+        "2:3",
+        "2:1",
+        "1:2"
+      ],
+      "sizes": [
+        "1024x1024",
+        "1152x864",
+        "864x1152",
+        "1280x720",
+        "720x1280",
+        "1536x1024",
+        "1024x1536",
+        "1440x720",
+        "720x1440"
+      ],
+      "aspectSizes": {
+        "1:1": "1024x1024",
+        "4:3": "1152x864",
+        "3:4": "864x1152",
+        "16:9": "1280x720",
+        "9:16": "720x1280",
+        "3:2": "1536x1024",
+        "2:3": "1024x1536",
+        "2:1": "1440x720",
+        "1:2": "720x1440"
+      },
+      "qualities": [
+        "standard",
+        "hd"
+      ],
+      "maxN": 1,
+      "maxRefs": 0,
+      "edit": false,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "zhipu-image"
+      ]
+    },
+    {
+      "id": "cogview-3-flash",
+      "label": "智谱 CogView 3 Flash",
+      "kind": "image",
+      "profile": "zhipu-image",
+      "ratios": [
+        "1:1",
+        "4:3",
+        "3:4",
+        "16:9",
+        "9:16",
+        "3:2",
+        "2:3",
+        "2:1",
+        "1:2"
+      ],
+      "sizes": [
+        "1024x1024",
+        "1152x864",
+        "864x1152",
+        "1280x720",
+        "720x1280",
+        "1536x1024",
+        "1024x1536",
+        "1440x720",
+        "720x1440"
+      ],
+      "aspectSizes": {
+        "1:1": "1024x1024",
+        "4:3": "1152x864",
+        "3:4": "864x1152",
+        "16:9": "1280x720",
+        "9:16": "720x1280",
+        "3:2": "1536x1024",
+        "2:3": "1024x1536",
+        "2:1": "1440x720",
+        "1:2": "720x1440"
+      },
+      "qualities": [],
+      "maxN": 1,
+      "maxRefs": 0,
+      "edit": false,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "zhipu-image"
+      ]
+    },
+    {
+      "id": "MiniMax-H3-Image",
+      "label": "MiniMax H3 Image",
+      "kind": "image",
+      "profile": "minimax-image",
+      "ratios": [
+        "1:1",
+        "16:9",
+        "9:16",
+        "4:3",
+        "3:4",
+        "3:2",
+        "2:3",
+        "21:9"
+      ],
+      "sizes": [],
+      "aspectSizes": {},
+      "qualities": [
+        "1k",
+        "2k",
+        "4k"
+      ],
+      "maxN": 4,
+      "maxRefs": 1,
+      "edit": true,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "minimax-image"
+      ]
+    },
+    {
+      "id": "MiniMax-H3-Image-Highspeed",
+      "label": "MiniMax H3 Image Highspeed",
+      "kind": "image",
+      "profile": "minimax-image",
+      "ratios": [
+        "1:1",
+        "16:9",
+        "9:16",
+        "4:3",
+        "3:4",
+        "3:2",
+        "2:3",
+        "21:9"
+      ],
+      "sizes": [],
+      "aspectSizes": {},
+      "qualities": [
+        "1k",
+        "2k",
+        "4k"
+      ],
+      "maxN": 4,
+      "maxRefs": 1,
+      "edit": true,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "minimax-image"
+      ]
+    },
+    {
+      "id": "grok-imagine-image-2.0",
+      "label": "Grok Imagine 2.0",
+      "kind": "image",
+      "profile": "xai-image",
+      "ratios": [
+        "1:1",
+        "3:4",
+        "4:3",
+        "9:16",
+        "16:9",
+        "2:3",
+        "3:2",
+        "1:2",
+        "2:1",
+        "21:9"
+      ],
+      "sizes": [],
+      "aspectSizes": {},
+      "qualities": [
+        "1k",
+        "2k"
+      ],
+      "maxN": 4,
+      "maxRefs": 1,
+      "edit": true,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "xai-image"
+      ]
+    },
+    {
+      "id": "grok-imagine-image",
+      "label": "Grok Imagine",
+      "kind": "image",
+      "profile": "xai-image",
+      "ratios": [
+        "1:1",
+        "3:4",
+        "4:3",
+        "9:16",
+        "16:9",
+        "2:3",
+        "3:2",
+        "1:2",
+        "2:1",
+        "21:9"
+      ],
+      "sizes": [],
+      "aspectSizes": {},
+      "qualities": [
+        "1k",
+        "2k"
+      ],
+      "maxN": 4,
+      "maxRefs": 1,
+      "edit": true,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "xai-image"
       ]
     },
     {
@@ -379,6 +832,9 @@
       "label": "万相 2.7 文生视频",
       "kind": "video",
       "profile": "ali-video",
+      "hosts": [
+        "dashscope.aliyuncs.com"
+      ],
       "ratios": [
         "16:9",
         "9:16",
@@ -408,6 +864,9 @@
       "label": "万相 2.7 图生视频",
       "kind": "video",
       "profile": "ali-video",
+      "hosts": [
+        "dashscope.aliyuncs.com"
+      ],
       "ratios": [],
       "sizes": [],
       "aspectSizes": {},
@@ -428,6 +887,196 @@
         "ali-i2v"
       ],
       "requiresRef": true
+    },
+    {
+      "id": "wan3.0-video",
+      "label": "万相 3.0 视频",
+      "kind": "video",
+      "profile": "ali-video",
+      "hosts": [
+        "token-plan.maas.qianwenaiapi.com",
+        "cn-beijing.maas.qianwenaiapi.com"
+      ],
+      "ratios": [
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:3",
+        "3:4",
+        "21:9"
+      ],
+      "sizes": [],
+      "aspectSizes": {},
+      "qualities": [],
+      "durations": [
+        5,
+        10,
+        15
+      ],
+      "resolutions": [
+        "720p",
+        "1080p",
+        "480p"
+      ],
+      "maxN": 1,
+      "maxRefs": 1,
+      "edit": false,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "qwen-token-video"
+      ]
+    },
+    {
+      "id": "happyhorse-1.1-t2v",
+      "label": "HappyHorse 1.1 文生视频",
+      "kind": "video",
+      "profile": "ali-video",
+      "hosts": [
+        "token-plan.maas.qianwenaiapi.com",
+        "cn-beijing.maas.qianwenaiapi.com"
+      ],
+      "ratios": [
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:3",
+        "3:4",
+        "21:9"
+      ],
+      "sizes": [],
+      "aspectSizes": {},
+      "qualities": [],
+      "durations": [
+        5,
+        10,
+        15
+      ],
+      "resolutions": [
+        "720p",
+        "1080p",
+        "480p"
+      ],
+      "maxN": 1,
+      "maxRefs": 0,
+      "edit": false,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "qwen-token-video"
+      ]
+    },
+    {
+      "id": "happyhorse-1.1-i2v",
+      "label": "HappyHorse 1.1 图生视频",
+      "kind": "video",
+      "profile": "ali-video",
+      "hosts": [
+        "token-plan.maas.qianwenaiapi.com",
+        "cn-beijing.maas.qianwenaiapi.com"
+      ],
+      "ratios": [],
+      "sizes": [],
+      "aspectSizes": {},
+      "qualities": [],
+      "durations": [
+        5,
+        10,
+        15
+      ],
+      "resolutions": [
+        "720p",
+        "1080p",
+        "480p"
+      ],
+      "maxN": 1,
+      "maxRefs": 1,
+      "edit": false,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "qwen-token-video"
+      ],
+      "requiresRef": true
+    },
+    {
+      "id": "happyhorse-1.1-r2v",
+      "label": "HappyHorse 1.1 参考视频",
+      "kind": "video",
+      "profile": "ali-video",
+      "hosts": [
+        "token-plan.maas.qianwenaiapi.com",
+        "cn-beijing.maas.qianwenaiapi.com"
+      ],
+      "ratios": [
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:3",
+        "3:4",
+        "21:9"
+      ],
+      "sizes": [],
+      "aspectSizes": {},
+      "qualities": [],
+      "durations": [
+        5,
+        10,
+        15
+      ],
+      "resolutions": [
+        "720p",
+        "1080p",
+        "480p"
+      ],
+      "maxN": 1,
+      "maxRefs": 1,
+      "edit": false,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "qwen-token-video"
+      ],
+      "requiresRef": true
+    },
+    {
+      "id": "happywan",
+      "label": "HappyWan 视频",
+      "kind": "video",
+      "profile": "ali-video",
+      "hosts": [
+        "token-plan.maas.qianwenaiapi.com",
+        "cn-beijing.maas.qianwenaiapi.com"
+      ],
+      "ratios": [
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:3",
+        "3:4",
+        "21:9"
+      ],
+      "sizes": [],
+      "aspectSizes": {},
+      "qualities": [],
+      "durations": [
+        5,
+        10,
+        15
+      ],
+      "resolutions": [
+        "720p",
+        "1080p",
+        "480p"
+      ],
+      "maxN": 1,
+      "maxRefs": 1,
+      "edit": false,
+      "extend": false,
+      "upscale": false,
+      "sources": [
+        "qwen-token-video"
+      ]
     },
     {
       "id": "Wan-AI/Wan2.2-T2V-A14B",
@@ -501,6 +1150,7 @@
       "baseUrl": "https://ark.cn-beijing.volces.com",
       "responseFormat": "",
       "models": [
+        "doubao-seedream-5-5-261028",
         "doubao-seedream-5-0-pro-260628"
       ],
       "kind": "image",
@@ -529,7 +1179,9 @@
       "baseUrl": "https://dashscope.aliyuncs.com",
       "responseFormat": "",
       "models": [
-        "wan2.7-image"
+        "wan2.7-image",
+        "wan2.7-image-pro",
+        "qwen-image-3.0-pro"
       ],
       "kind": "image",
       "keyGroup": "aliyun"
@@ -548,6 +1200,86 @@
       ],
       "kind": "video",
       "keyGroup": "aliyun"
+    },
+    {
+      "id": "qwen-token-plan-image",
+      "label": "千问 Token Plan · 图片",
+      "labelEn": "Qwen Token Plan · Image",
+      "provider": "qwen-token-plan",
+      "profile": "ali-wan-image",
+      "baseUrl": "https://token-plan.maas.qianwenaiapi.com",
+      "responseFormat": "",
+      "models": [
+        "qwen-image-3.0-pro",
+        "wan2.7-image-pro",
+        "wan2.7-image"
+      ],
+      "kind": "image",
+      "keyGroup": "qwen-token-plan"
+    },
+    {
+      "id": "qwen-token-plan-video",
+      "label": "千问 Token Plan · 视频",
+      "labelEn": "Qwen Token Plan · Video",
+      "provider": "qwen-token-plan",
+      "profile": "ali-video",
+      "baseUrl": "https://token-plan.maas.qianwenaiapi.com",
+      "responseFormat": "",
+      "models": [
+        "wan3.0-video",
+        "happyhorse-1.1-t2v",
+        "happyhorse-1.1-i2v",
+        "happyhorse-1.1-r2v",
+        "happywan"
+      ],
+      "kind": "video",
+      "keyGroup": "qwen-token-plan"
+    },
+    {
+      "id": "zhipu-image",
+      "label": "智谱 BigModel · 图片",
+      "labelEn": "Zhipu BigModel · Image",
+      "provider": "zhipu",
+      "profile": "zhipu-image",
+      "baseUrl": "https://open.bigmodel.cn",
+      "responseFormat": "",
+      "models": [
+        "glm-image",
+        "cogview-4-250304",
+        "cogview-3-flash"
+      ],
+      "kind": "image",
+      "keyGroup": "zhipu"
+    },
+    {
+      "id": "minimax-image",
+      "label": "MiniMax · 图片",
+      "labelEn": "MiniMax · Image",
+      "provider": "minimax",
+      "profile": "minimax-image",
+      "baseUrl": "https://api.minimaxi.com",
+      "responseFormat": "",
+      "models": [
+        "MiniMax-H3-Image",
+        "MiniMax-H3-Image-Highspeed"
+      ],
+      "kind": "image",
+      "keyGroup": "minimax"
+    },
+    {
+      "id": "xai-image",
+      "label": "xAI Grok · 图片",
+      "labelEn": "xAI Grok · Image",
+      "provider": "xai",
+      "profile": "xai-image",
+      "baseUrl": "https://api.x.ai",
+      "responseFormat": "",
+      "models": [
+        "grok-imagine-image-2.0",
+        "grok-imagine-image"
+      ],
+      "kind": "image",
+      "keyGroup": "xai"
     },
     {
       "id": "siliconflow-image",
@@ -604,7 +1336,8 @@
       "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
       "responseFormat": "b64_json",
       "models": [
-        "gemini-2.5-flash-image"
+        "gemini-2.5-flash-image",
+        "gemini-3-pro-image-preview"
       ],
       "kind": "image",
       "keyGroup": "gemini"
@@ -632,7 +1365,9 @@
       "origin": "https://dashscope.aliyuncs.com",
       "path": "/api/v1/services/aigc/multimodal-generation/generation",
       "hosts": [
-        "dashscope.aliyuncs.com"
+        "dashscope.aliyuncs.com",
+        "token-plan.maas.qianwenaiapi.com",
+        "cn-beijing.maas.qianwenaiapi.com"
       ],
       "workspaceHostSuffix": ".cn-beijing.maas.aliyuncs.com",
       "cancel": "none"
@@ -642,10 +1377,41 @@
       "path": "/api/v1/services/aigc/video-generation/video-synthesis",
       "queryPath": "/api/v1/tasks/{id}",
       "hosts": [
-        "dashscope.aliyuncs.com"
+        "dashscope.aliyuncs.com",
+        "token-plan.maas.qianwenaiapi.com",
+        "cn-beijing.maas.qianwenaiapi.com"
       ],
       "workspaceHostSuffix": ".cn-beijing.maas.aliyuncs.com",
       "cancel": "queued-only"
+    },
+    "zhipu-image": {
+      "origin": "https://open.bigmodel.cn",
+      "path": "/api/paas/v4/images/generations",
+      "hosts": [
+        "open.bigmodel.cn"
+      ],
+      "cancel": "none"
+    },
+    "minimax-image": {
+      "origin": "https://api.minimaxi.com",
+      "path": "/v1/images/generations",
+      "editPath": "/v1/images/edits",
+      "hosts": [
+        "api.minimaxi.com",
+        "api.minimax.cn",
+        "api.minimax.io"
+      ],
+      "cancel": "none"
+    },
+    "xai-image": {
+      "origin": "https://api.x.ai",
+      "path": "/v1/images/generations",
+      "editPath": "/v1/images/edits",
+      "hosts": [
+        "api.x.ai",
+        "api.grok.com"
+      ],
+      "cancel": "none"
     },
     "silicon-image": {
       "origin": "https://api.siliconflow.cn",

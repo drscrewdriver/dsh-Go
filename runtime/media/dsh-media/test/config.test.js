@@ -53,7 +53,7 @@ test('schema serialization preserves extra catalog without creating a catalog va
   const metadata = restored.dict.services.meta.extra[CATALOG_META_KEY];
   assert.deepEqual(metadata, CATALOG);
   assert.deepEqual(metadata.presets, CATALOG.presets);
-  assert.equal(metadata.presets.length, 8);
+  assert.equal(metadata.presets.length, 13);
   assert.equal(restored.dict.services.meta.volatile, true);
   assert.equal(Object.hasOwn(restored.dict, 'catalog'), false);
   assert.equal(Object.hasOwn(restored.dict, 'presets'), false);
@@ -111,7 +111,7 @@ test('catalog entries have explicit evidence, conservative supported dimensions 
       const source = CATALOG.sources.find(item => item.id === id);
       assert.ok(source);
       assert.equal(source.level, 'official-page-read');
-      assert.match(source.retrieved ?? source.verifiedAt, /^2026-10-(28|30)$/);
+      assert.match(source.retrieved ?? source.verifiedAt, /^2026-(10-(28|30)|12-21)$/);
     }
     for (const [ratio, size] of Object.entries(model.aspectSizes)) {
       const [a, b] = ratio.split(':').map(Number);
@@ -202,16 +202,26 @@ test('catalog rejects values or identities the header cannot faithfully express'
   }
 });
 
-test('catalog publishes exactly the eight provider presets the settings page offers', () => {
+test('catalog publishes the verified provider presets the settings page offers', () => {
   const expected = [
     ['ark-image', '火山方舟 · 图片', 'Volcengine Ark · Image', 'ark', 'ark-image',
-      'https://ark.cn-beijing.volces.com', '', ['doubao-seedream-5-0-pro-260628'], 'image', 'ark'],
+      'https://ark.cn-beijing.volces.com', '', ['doubao-seedream-5-5-261028', 'doubao-seedream-5-0-pro-260628'], 'image', 'ark'],
     ['ark-video', '火山方舟 · 视频', 'Volcengine Ark · Video', 'ark', 'ark-video',
       'https://ark.cn-beijing.volces.com', '', ['doubao-seedance-2-5-260628'], 'video', 'ark'],
     ['aliyun-image', '阿里云百炼 · 图片', 'Alibaba Model Studio · Image', 'aliyun', 'ali-wan-image',
-      'https://dashscope.aliyuncs.com', '', ['wan2.7-image'], 'image', 'aliyun'],
+      'https://dashscope.aliyuncs.com', '', ['wan2.7-image', 'wan2.7-image-pro', 'qwen-image-3.0-pro'], 'image', 'aliyun'],
     ['aliyun-video', '阿里云百炼 · 视频', 'Alibaba Model Studio · Video', 'aliyun', 'ali-video',
       'https://dashscope.aliyuncs.com', '', ['wan2.7-t2v-2026-06-12', 'wan2.7-i2v-2026-04-25'], 'video', 'aliyun'],
+    ['qwen-token-plan-image', '千问 Token Plan · 图片', 'Qwen Token Plan · Image', 'qwen-token-plan', 'ali-wan-image',
+      'https://token-plan.maas.qianwenaiapi.com', '', ['qwen-image-3.0-pro', 'wan2.7-image-pro', 'wan2.7-image'], 'image', 'qwen-token-plan'],
+    ['qwen-token-plan-video', '千问 Token Plan · 视频', 'Qwen Token Plan · Video', 'qwen-token-plan', 'ali-video',
+      'https://token-plan.maas.qianwenaiapi.com', '', ['wan3.0-video', 'happyhorse-1.1-t2v', 'happyhorse-1.1-i2v', 'happyhorse-1.1-r2v', 'happywan'], 'video', 'qwen-token-plan'],
+    ['zhipu-image', '智谱 BigModel · 图片', 'Zhipu BigModel · Image', 'zhipu', 'zhipu-image',
+      'https://open.bigmodel.cn', '', ['glm-image', 'cogview-4-250304', 'cogview-3-flash'], 'image', 'zhipu'],
+    ['minimax-image', 'MiniMax · 图片', 'MiniMax · Image', 'minimax', 'minimax-image',
+      'https://api.minimaxi.com', '', ['MiniMax-H3-Image', 'MiniMax-H3-Image-Highspeed'], 'image', 'minimax'],
+    ['xai-image', 'xAI Grok · 图片', 'xAI Grok · Image', 'xai', 'xai-image',
+      'https://api.x.ai', '', ['grok-imagine-image-2.0', 'grok-imagine-image'], 'image', 'xai'],
     ['siliconflow-image', '硅基流动 · 图片', 'SiliconFlow · Image', 'siliconflow', 'silicon-image',
       'https://api.siliconflow.cn', '', ['Qwen/Qwen-Image', 'Qwen/Qwen-Image-Edit-2509'], 'image', 'siliconflow'],
     ['siliconflow-video', '硅基流动 · 视频', 'SiliconFlow · Video', 'siliconflow', 'silicon-video',
@@ -219,7 +229,7 @@ test('catalog publishes exactly the eight provider presets the settings page off
     ['openai-image', 'OpenAI · 图片', 'OpenAI · Image', 'openai', 'openai-gpt-image',
       'https://api.openai.com/v1', '', ['gpt-image-2', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-flare'], 'image', 'openai'],
     ['gemini-image', 'Gemini · 图片', 'Gemini · Image', 'gemini', 'openai-compatible',
-      'https://generativelanguage.googleapis.com/v1beta/openai', 'b64_json', ['gemini-2.5-flash-image'], 'image', 'gemini'],
+      'https://generativelanguage.googleapis.com/v1beta/openai', 'b64_json', ['gemini-2.5-flash-image', 'gemini-3-pro-image-preview'], 'image', 'gemini'],
   ];
   assert.deepEqual(CATALOG.presets.map(preset => [
     preset.id, preset.label, preset.labelEn, preset.provider, preset.profile,
@@ -243,7 +253,7 @@ test('preset validation rejects templates the App could not safely instantiate',
   const preset = overrides => ({ ...structuredClone(CATALOG.presets[0]), ...overrides });
   const invalidMessage = { message: '图像服务配置无效，请检查服务、模型和凭据引用。' };
   assert.deepEqual(validatePresets([]), []);
-  assert.equal(validatePresets(structuredClone(CATALOG.presets)).length, 8);
+  assert.equal(validatePresets(structuredClone(CATALOG.presets)).length, 13);
   for (const build of [
     () => validatePresets({}),
     () => validatePresets(Array.from({ length: 17 }, (_, index) => preset({ id: 'preset-' + index }))),

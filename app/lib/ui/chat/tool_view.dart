@@ -132,7 +132,11 @@ class ToolView {
   /// 建视图,只读 [command],不该每次把 write 的整份内容解析一遍。
   late final Map<String, Object?>? args = _decode(item.arguments);
 
+  /// 解析后的 JSON 对象结果(非 JSON 对象时为 null)。
+  late final Map<String, Object?>? resultJson = _decode(item.resultText);
+
   String get name => item.name;
+  String get canonicalName => ToolGlyphs.canonicalName(name);
 
   /// 输入没变就复用(结果片段、meta 来自事件对象,身份稳定)。
   bool matches(ToolChatItem other) => _locale == AppLocale.current && sameInput(item, other);
@@ -323,7 +327,7 @@ class ToolView {
       return truncated ? '$normalized…' : normalized;
     }
 
-    switch (name) {
+    switch (canonicalName) {
       case 'bash' || 'pwsh':
         return oneLine(arg('command') ?? arg('description') ?? '');
       // present: `files: [{path, description?}]` (the declared deliverables).
@@ -376,6 +380,36 @@ class ToolView {
           _ => const <Object>[],
         };
         return headlineOf(arg('title') ?? arg('done') ?? arg('ask') ?? arg('drop') ?? titles.join(' · '));
+      case 'hive_look':
+        return _hiveLookSummary();
+      case 'hive_start':
+        return _hiveStartSummary(oneLine);
+      case 'hive_say':
+        return _hiveSaySummary(oneLine);
+      case 'hive_answer':
+        return _hiveAnswerSummary(oneLine);
+      case 'hive_stop':
+        return _jsonText(resultJson, 'title') ?? '';
+      case 'hive_invite':
+        return _hiveInviteSummary();
+      case 'hive_kick':
+        return _hiveKickSummary();
+      case 'hive_member_config':
+        return _hiveMemberConfigSummary();
+      case 'hive_task':
+        return _hiveTaskSummary(oneLine);
+      case 'hive_delete':
+        return _jsonText(resultJson, 'title') ?? '';
+      case 'remember' || 'recall' || 'forget':
+        return oneLine(arg('content') ?? arg('text') ?? arg('query') ?? arg('summary') ?? arg('topic') ?? '');
+      case 'reminder':
+        return oneLine(arg('title') ?? arg('text') ?? arg('message') ?? '');
+      case 'map_open':
+        return oneLine(arg('address') ?? arg('query') ?? arg('place') ?? arg('name') ?? arg('destination') ?? '');
+      case 'photo_view':
+        return oneLine(arg('question') ?? arg('query') ?? arg('label') ?? '');
+      case final other when other.startsWith('photos_'):
+        return oneLine(arg('query') ?? arg('label') ?? '');
     }
     for (final key in const [
       'command',
@@ -398,6 +432,182 @@ class ToolView {
       }
     }
     return '';
+  }
+
+  static String? _jsonText(Map<String, Object?>? map, String key) {
+    final value = map?[key];
+    return value is String && value.trim().isNotEmpty ? value.trim() : null;
+  }
+
+  static Map<String, Object?>? _asMap(Object? value) =>
+      value is Map ? value.map((k, v) => MapEntry('$k', v)) : null;
+
+  static String _shortModel(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final slash = trimmed.lastIndexOf('/');
+    return slash >= 0 && slash + 1 < trimmed.length ? trimmed.substring(slash + 1) : trimmed;
+  }
+
+  static String _folderTail(String path) =>
+      path.split(RegExp(r'[/\\]')).where((part) => part.isNotEmpty).lastOrNull ?? path;
+
+  static String _effortWord(String raw) => switch (raw.trim().toLowerCase()) {
+    'off' || 'none' => appL10n.botsEffortOff,
+    'minimal' => appL10n.botsEffortMinimal,
+    'low' => appL10n.botsEffortLow,
+    'medium' => appL10n.botsEffortMedium,
+    'high' => appL10n.botsEffortHigh,
+    'max' || 'xhigh' => appL10n.botsEffortMax,
+    _ => raw.trim(),
+  };
+
+  static String _modeWord(String raw) => switch (raw.trim()) {
+    'bypassPermissions' || 'full-access' || 'danger-full-access' || 'yolo' => appL10n.hiveModeBypass,
+    'acceptEdits' || 'accept-edits' || 'auto' => appL10n.hiveModeAuto,
+    'plan' => appL10n.hiveModePlan,
+    'read-only' => appL10n.hiveModeReadOnly,
+    _ => appL10n.hiveModeAsk,
+  };
+
+  static bool _isResetDefault(Object? value) =>
+      value == null || (value is String && (value.trim().isEmpty || value.trim().toLowerCase() == 'default'));
+
+  static String _memberDisplay(Object? raw) {
+    if (raw is String && raw.trim().isNotEmpty) return raw.trim();
+    final map = _asMap(raw);
+    if (map == null) return '';
+    final name = _jsonText(map, 'name') ?? _jsonText(map, 'agent') ?? '';
+    if (name.isEmpty) return '';
+    final model = _jsonText(map, 'model');
+    final effort = _jsonText(map, 'effort');
+    final extras = [
+      if (model != null) _shortModel(model),
+      if (effort != null) _effortWord(effort),
+    ];
+    return extras.isEmpty ? name : '$name (${extras.join(' · ')})';
+  }
+
+  String _hiveLookSummary() {
+    final title = _jsonText(resultJson, 'title');
+    if (title != null) return title;
+    final devices = resultJson?['devices'];
+    final rooms = resultJson?['rooms'];
+    if (devices is List || rooms is List) {
+      final deviceCount = devices is List ? devices.length : 0;
+      final roomCount = resultJson?['totalRooms'] is int
+          ? resultJson!['totalRooms']! as int
+          : (rooms is List ? rooms.length : 0);
+      return appL10n.companionToolHiveLookCounts(deviceCount, roomCount);
+    }
+    return '';
+  }
+
+  String _hiveStartSummary(String Function(String) oneLine) {
+    final title = _jsonText(resultJson, 'title') ?? _jsonText(args, 'title') ?? headlineOf(arg('job') ?? '');
+    final rawMembers = resultJson?['members'] ?? resultJson?['agents'] ?? args?['members'] ?? args?['agents'];
+    final names = <String>[
+      if (rawMembers is List)
+        for (final entry in rawMembers)
+          if (_memberDisplay(entry) case final label when label.isNotEmpty) label,
+    ];
+    final cleanTitle = oneLine(title);
+    if (cleanTitle.isNotEmpty && names.isNotEmpty) {
+      final list = names.length > 3 ? '${names.take(3).join('、')}…' : names.join('、');
+      return '$cleanTitle · $list';
+    }
+    if (cleanTitle.isNotEmpty) return cleanTitle;
+    return names.join('、');
+  }
+
+  String _hiveSaySummary(String Function(String) oneLine) {
+    final to = _jsonText(resultJson, 'to') ?? _jsonText(args, 'to');
+    final text = oneLine(arg('text') ?? '');
+    final title = _jsonText(resultJson, 'title');
+    if (to != null && text.isNotEmpty) return '@$to $text';
+    if (text.isNotEmpty) return title != null ? '$title · $text' : text;
+    return title ?? '';
+  }
+
+  String _hiveAnswerSummary(String Function(String) oneLine) {
+    final text = oneLine(arg('text') ?? '');
+    final taskTitle = _jsonText(resultJson, 'taskTitle');
+    if (taskTitle != null && text.isNotEmpty) return '$taskTitle · $text';
+    if (text.isNotEmpty) return text;
+    return taskTitle ?? _jsonText(resultJson, 'title') ?? '';
+  }
+
+  String _hiveInviteSummary() {
+    final raw = resultJson?['added'] ?? args?['members'] ?? args?['agents'];
+    final members = <String>[
+      if (raw is List)
+        for (final entry in raw)
+          if (_memberDisplay(entry) case final label when label.isNotEmpty) label,
+    ];
+    final title = _jsonText(resultJson, 'title');
+    final joined = members.join('、');
+    if (title != null && joined.isNotEmpty) return '$title · $joined';
+    return joined.isNotEmpty ? joined : (title ?? '');
+  }
+
+  String _hiveKickSummary() {
+    final removed = _asMap(resultJson?['removed']);
+    final member =
+        _jsonText(removed, 'name') ??
+        _jsonText(resultJson, 'member') ??
+        _jsonText(args, 'member');
+    final title = _jsonText(resultJson, 'title');
+    return [?title, ?member].join(' · ');
+  }
+
+  String _hiveMemberConfigSummary() {
+    final current = _asMap(resultJson?['current']);
+    final member =
+        _jsonText(resultJson, 'member') ??
+        _jsonText(current, 'name') ??
+        _jsonText(args, 'member');
+    final changes = _asMap(resultJson?['changes']) ?? args;
+    final parts = <String>[];
+    if (changes != null) {
+      if (changes.containsKey('name')) {
+        final next = changes['name'];
+        parts.add(_isResetDefault(next) ? appL10n.companionToolBadgeDefault : '$next'.trim());
+      }
+      if (changes.containsKey('model')) {
+        final next = changes['model'];
+        parts.add(_isResetDefault(next) ? appL10n.companionToolBadgeDefault : _shortModel('$next'));
+      }
+      if (changes.containsKey('effort')) {
+        final next = changes['effort'];
+        parts.add(_isResetDefault(next) ? appL10n.companionToolBadgeDefault : _effortWord('$next'));
+      }
+      if (changes.containsKey('cwd')) {
+        final next = changes['cwd'];
+        parts.add(_isResetDefault(next) ? appL10n.roomMemberCwdFollowRoom : _folderTail('$next'));
+      }
+      if (changes.containsKey('mode')) {
+        final next = changes['mode'];
+        parts.add(_isResetDefault(next) ? appL10n.companionToolBadgeDefault : _modeWord('$next'));
+      }
+      if (changes['reset'] == true || resultJson?['reset'] == true) {
+        parts.add(appL10n.companionToolBadgeResetSession);
+      }
+    }
+    if (member != null && parts.isNotEmpty) return '$member · ${parts.join(' · ')}';
+    if (parts.isNotEmpty) return parts.join(' · ');
+    return member ?? _jsonText(resultJson, 'title') ?? '';
+  }
+
+  String _hiveTaskSummary(String Function(String) oneLine) {
+    final taskTitle = _jsonText(resultJson, 'taskTitle') ?? _jsonText(args, 'title') ?? '';
+    final to = _jsonText(resultJson, 'to') ?? _jsonText(args, 'to');
+    final roomTitle = _jsonText(resultJson, 'title');
+    final cleanTask = oneLine(taskTitle);
+    return [
+      if (cleanTask.isNotEmpty) cleanTask,
+      if (to != null) '→ $to',
+      if (cleanTask.isEmpty && roomTitle != null) roomTitle,
+    ].join(' · ');
   }
 
   /// 参数的可读形式(展开区"参数"一栏)。

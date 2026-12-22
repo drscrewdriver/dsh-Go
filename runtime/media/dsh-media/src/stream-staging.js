@@ -79,30 +79,32 @@ export function createStreamStager({ allowLoopback = false, lookup = dnsLookup }
         const current = await lstat(path, { bigint: true });
         if (!identity || !same(current, identity) || !current.isFile() || current.isSymbolicLink()) return false;
         await unlink(path);
-        await directoryHandle.sync();
+        if (directoryHandle) await directoryHandle.sync();
         return true;
       } catch (error) { return error?.code === 'ENOENT'; }
     }
     try {
       dirIdentity = await lstat(directory, { bigint: true });
       if (!dirIdentity.isDirectory() || dirIdentity.isSymbolicLink() || await realpath(directory) !== directory) fail('permission');
-      directoryHandle = await open(directory, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0));
-      if (!same(await directoryHandle.stat({ bigint: true }), dirIdentity)) fail('permission');
-      // Probe/sync even an existing directory. Existence is not a durability receipt.
-      await storageOperation(directoryHandle.sync());
-      // The installed Direct root already has a durability barrier. Repair every
-      // ancestor below it, including entries another creator left unsynced.
-      // Paths outside that root retain the full filesystem-root barrier.
-      const directRoot = globalThis[Symbol.for('dsh.go.direct')]?.root;
-      for (let ancestor = directory; ancestor !== directRoot && dirname(ancestor) !== ancestor;) {
-        ancestor = dirname(ancestor);
-        const parent = await storageOperation(open(ancestor, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0)));
-        try {
-          await storageOperation(parent.sync());
-        } finally {
-          await storageOperation(parent.close());
+      if (process.platform !== 'win32') {
+        directoryHandle = await open(directory, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0));
+        if (!same(await directoryHandle.stat({ bigint: true }), dirIdentity)) fail('permission');
+        // Probe/sync even an existing directory. Existence is not a durability receipt.
+        await storageOperation(directoryHandle.sync());
+        // The installed Direct root already has a durability barrier. Repair every
+        // ancestor below it, including entries another creator left unsynced.
+        // Paths outside that root retain the full filesystem-root barrier.
+        const directRoot = globalThis[Symbol.for('dsh.go.direct')]?.root;
+        for (let ancestor = directory; ancestor !== directRoot && dirname(ancestor) !== ancestor;) {
+          ancestor = dirname(ancestor);
+          const parent = await storageOperation(open(ancestor, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0)));
+          try {
+            await storageOperation(parent.sync());
+          } finally {
+            await storageOperation(parent.close());
+          }
+          active();
         }
-        active();
       }
       await guardDirectory();
       const literal = isIP(host);
@@ -153,7 +155,7 @@ export function createStreamStager({ allowLoopback = false, lookup = dnsLookup }
       await storageOperation(handle.sync());
       await storageOperation(handle.close());
       handle = undefined;
-      await storageOperation(directoryHandle.sync());
+      if (directoryHandle) await storageOperation(directoryHandle.sync());
       await guardFile();
       const receipt = { kind: 'private-download', path, bytes, sha256: hash.digest('hex') };
       // Keep cleanup ownership and the directory handle until the store accepts
@@ -161,8 +163,10 @@ export function createStreamStager({ allowLoopback = false, lookup = dnsLookup }
       await ownDownload?.(receipt);
       active();
       // Close failures are not silently turned into a successful receipt.
-      await storageOperation(directoryHandle.close());
-      directoryHandle = undefined;
+      if (directoryHandle) {
+        await storageOperation(directoryHandle.close());
+        directoryHandle = undefined;
+      }
       active();
       success = true;
       return receipt;

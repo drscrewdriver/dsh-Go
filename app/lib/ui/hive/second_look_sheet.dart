@@ -70,7 +70,10 @@ class _SecondLookSheetState extends ConsumerState<_SecondLookSheet> {
                   for (final agent in agents)
                     HiveKey(
                       label: agent.name,
-                      leading: HiveMark(agent.id, name: agent.name),
+                      leading: Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 4),
+                        child: HiveGlyph(agent.id, name: agent.name, size: 17),
+                      ),
                       on: picked.contains(agent.id),
                       height: 36,
                       onTap: () => setState(
