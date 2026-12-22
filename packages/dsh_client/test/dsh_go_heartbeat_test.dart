@@ -188,6 +188,7 @@ class _Harness {
   Future<void> drainProbeIfSent() async {
     // Advance real I/O only for bytes this version actually sent. The base
     // has no probe; it still reaches the same final link-state assertion.
+    final armedBeforeReply = clock.count(const Duration(seconds: 30));
     final sent = socket.sent.where((m) => m['t'] == 'ping').length;
     while (host.current.messages.all.where((m) => m['t'] == 'ping').length < sent) {
       await host.current.messages.nextWhere((m) => m['t'] == 'ping');
@@ -195,6 +196,13 @@ class _Harness {
     if (!host.answerProbe) return;
     while (socket.incoming.all.where((m) => m['t'] == 'pong').length < sent) {
       await socket.incoming.nextWhere((m) => m['t'] == 'pong');
+    }
+    // Receiving the pong re-arms the client's quiet window. The socket observer
+    // above sees the frame before DshGoStream's listen callback runs; without
+    // waiting for that re-arm a fast fake-clock advance can fire the old
+    // deadline and turn a healthy pong into a spurious reconnect.
+    if (sent > 0) {
+      await clock.whenCount(const Duration(seconds: 30), armedBeforeReply + 1).timeout(_watchdog);
     }
   }
 }
@@ -299,7 +307,16 @@ class _HostConnection {
   final WebSocket socket;
   final messages = _Inbox<Map<String, Object?>>();
   final closed = Completer<int?>();
-  void send(Map<String, Object?> message) => socket.add(jsonEncode(message));
+  void send(Map<String, Object?> message) {
+    // A probe can arrive while teardown is closing the host side. That late
+    // reply has no reader left; dropping it must not fail the test zone.
+    if (socket.readyState == WebSocket.closing || socket.readyState == WebSocket.closed) return;
+    try {
+      socket.add(jsonEncode(message));
+    } on StateError {
+      // The sink closed between the readyState check and add.
+    }
+  }
 }
 
 class _Inbox<T> {
