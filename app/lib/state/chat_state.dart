@@ -1266,6 +1266,23 @@ class ChatController extends Notifier<ChatState> {
     });
   }
 
+  /// Render a host-folded adapter envelope through the same [items] surface.
+  ///
+  /// `replace` installs the authoritative snapshot (or first page); otherwise
+  /// the envelope is applied incrementally. A resync envelope returns false
+  /// without touching rows or advancing the cursor.
+  bool applyHostDisplay(MobileMessagesResponse envelope, {bool replace = false}) {
+    if (envelope.resyncRequired) return false;
+    final changed = replace
+        ? (() {
+            _transcript.replaceHostDisplay(envelope);
+            return true;
+          })()
+        : _transcript.applyHostDisplay(envelope);
+    if (changed) _schedule();
+    return changed;
+  }
+
   void _publish({bool freshSnapshot = false}) {
     _dirty = false;
     _moving.removeWhere((_, operation) => !_currentOperation(operation));

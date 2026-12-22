@@ -11,6 +11,7 @@ import 'dart:collection';
 import 'goals_api.dart';
 import 'json.dart';
 import 'models.dart';
+import 'session_sync.dart';
 import 'todos_fold.dart';
 
 sealed class ChatItem {
@@ -176,6 +177,9 @@ class ChatTranscript {
   List<ChatItem>? _durable;
   // The live projection also stays stable until its durable base or drafts change.
   List<ChatItem>? _items;
+  // Host-folded display rows. Non-null means the adapter's projection is the
+  // render source: raw-log folding stays available for rollback/legacy paths.
+  Map<String, ChatItem>? _hostRows;
   _DurableFold? _durableFold;
   final List<SessionLogEvent> _durableTail = [];
   bool? _derivedRunning;
@@ -331,6 +335,7 @@ class ChatTranscript {
   }
 
   List<ChatItem> get items {
+    if (_hostRows case final rows?) return rows.values.toList(growable: false);
     final durable = _durable ??= _build();
     if (_drafts.isEmpty) return durable;
     if (_items case final cached?) return cached;
@@ -344,6 +349,152 @@ class ChatTranscript {
       ...durable,
       for (final draft in _drafts.values) ...draft.items(useRowKey: identical(latest[draft.rowKey], draft)),
     ];
+  }
+
+  /// Whether the adapter's host-folded projection currently drives [items].
+  bool get usesHostDisplay => _hostRows != null;
+
+  /// Replace the render source with an authoritative adapter snapshot.
+  ///
+  /// Display rows are addressed by their stable `id`; cursor and history flags
+  /// come from the envelope, never from a wall-clock timestamp.
+  void replaceHostDisplay(MobileMessagesResponse snapshot) {
+    if (snapshot.resyncRequired) return;
+    final rows = <String, ChatItem>{};
+    for (final item in snapshot.items) {
+      final mapped = _chatItemFromHostRow(item);
+      if (mapped != null) rows[item.id] = mapped;
+    }
+    _patchHostRows(rows, snapshot.toolResults);
+    _hostRows = rows;
+    cursor = snapshot.lastSeq;
+    hasMoreHistory = snapshot.hasMore;
+    _items = null;
+  }
+
+  /// Apply one incremental envelope on top of host display rows.
+  ///
+  /// Returns false while no host projection exists or when the adapter asked
+  /// for an authoritative resync; the caller must then fetch a snapshot.
+  bool applyHostDisplay(MobileMessagesResponse delta) {
+    final rows = _hostRows;
+    if (rows == null) return false;
+    if (delta.resyncRequired) return false;
+    var changed = false;
+    for (final item in delta.items) {
+      final mapped = _chatItemFromHostRow(item);
+      if (mapped == null) continue;
+      // Durable display rows are immutable by seq. Only structural rows
+      // (compaction / command) are re-sent with an old seq so their folded
+      // state can be repaired in place by id.
+      if (!item.structural && item.seq <= cursor) continue;
+      rows[item.id] = mapped;
+      changed = true;
+    }
+    if (_patchHostRows(rows, delta.toolResults)) changed = true;
+    if (delta.lastSeq > cursor) {
+      cursor = delta.lastSeq;
+      changed = true;
+    }
+    hasMoreHistory = delta.hasMore;
+    if (changed) _items = null;
+    return changed;
+  }
+
+  bool _patchHostRows(
+    Map<String, ChatItem> rows,
+    List<SyncToolPatch> patches,
+  ) {
+    var changed = false;
+    for (final patch in patches) {
+      final old = rows[patch.itemId];
+      if (old is! ToolChatItem) continue;
+      final status = switch (patch.state) {
+        'failed' => ToolStatus.failed,
+        _ => ToolStatus.succeeded,
+      };
+      rows[patch.itemId] = ToolChatItem(
+        callId: old.callId,
+        name: old.name,
+        arguments: old.arguments,
+        status: status,
+        seq: old.seq,
+        resultParts: patch.output != null ? [TextPart(patch.output!)] : old.resultParts,
+        failure: status == ToolStatus.failed ? old.failure : null,
+      );
+      changed = true;
+    }
+    return changed;
+  }
+
+  ChatItem? _chatItemFromHostRow(SyncDisplayItem row) {
+    final raw = row.raw;
+    final seq = row.seq;
+    final time = DateTime.fromMillisecondsSinceEpoch(0);
+    switch (row.kind) {
+      case 'message':
+        final text = raw['text'] as String? ?? '';
+        if (raw['role'] == 'assistant') {
+          return AssistantChatItem(
+            id: '${row.id}:a',
+            rowKey: 'm${raw['turn'] ?? ''}.${raw['step'] ?? ''}',
+            seq: seq,
+            time: time,
+            text: text,
+            reasoning: '',
+          );
+        }
+        return UserChatItem(
+          seq: seq,
+          time: time,
+          text: text,
+          images: const [],
+          files: const [],
+          sourceKind: raw['sourceKind'] as String? ?? 'user',
+        );
+      case 'tool':
+        final tool = asMap(raw['tool']);
+        if (tool == null) return null;
+        final state = tool['state'] as String? ?? 'running';
+        final status = switch (state) {
+          'failed' => ToolStatus.failed,
+          'succeeded' => ToolStatus.succeeded,
+          _ => ToolStatus.running,
+        };
+        final output = tool['output'] as String?;
+        return ToolChatItem(
+          callId: tool['callId'] as String? ?? row.id,
+          name: tool['name'] as String? ?? '',
+          arguments: tool['arguments'] as String? ?? '',
+          status: status,
+          seq: seq,
+          resultParts: output == null ? const [] : [TextPart(output)],
+        );
+      case 'compaction':
+        final compaction = asMap(raw['compaction']);
+        if (compaction == null) return null;
+        final failed = compaction['state'] == 'failed';
+        final summary = compaction['summary'] as String? ?? '';
+        final error = compaction['error'] as String? ?? '';
+        return NoticeChatItem(
+          seq: seq,
+          kind: failed ? 'error' : 'compacted',
+          text: failed ? (error.isEmpty ? 'Compaction failed' : error) : summary,
+        );
+      case 'command':
+        final command = asMap(raw['command']);
+        if (command == null) return null;
+        final name = command['name'] as String? ?? '';
+        final args = command['args'] as String? ?? '';
+        final outcome = command['outcome'] as String?;
+        return NoticeChatItem(
+          seq: seq,
+          kind: outcome == null ? 'command' : 'command:$outcome',
+          text: '/$name${args.isEmpty ? '' : ' $args'}',
+        );
+      default:
+        return null;
+    }
   }
 
   /// Applies one event; returns `true` when [items] may have changed.
