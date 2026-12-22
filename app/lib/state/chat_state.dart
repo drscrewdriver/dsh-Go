@@ -10,6 +10,7 @@ import '../l10n/l10n.dart';
 import '../usage/usage_stats.dart';
 import 'attachments.dart';
 import 'chat_error_text.dart';
+import 'chat_transcript_cache.dart';
 import 'connection_state.dart';
 import 'hosts_state.dart';
 import 'models_state.dart';
@@ -292,6 +293,7 @@ class ChatState {
     this.todos,
     this.goal,
     this.clockSkew = Duration.zero,
+    this.staleCache = false,
   });
 
   final List<ChatItem> items;
@@ -363,6 +365,9 @@ class ChatState {
   /// Device clock minus Host clock, estimated from live events (zero on the
   /// on-device engine). Live timers subtract it from `DateTime.now()`.
   final Duration clockSkew;
+  /// True only while painting a persisted transcript before the first live
+  /// snapshot arrives. A fresh snapshot clears it.
+  final bool staleCache;
 
   /// The running turn's trace; null when idle.
   TurnTrace? get runningTurn {
@@ -399,6 +404,7 @@ class ChatState {
     bool? autoApprove,
     Set<String>? autoAnswered,
     List<CommandNotice>? commands,
+    bool? staleCache,
   }) => ChatState(
     items: items,
     running: running,
@@ -426,6 +432,7 @@ class ChatState {
     todos: todos,
     goal: goal,
     clockSkew: clockSkew,
+    staleCache: staleCache ?? this.staleCache,
   );
 }
 
@@ -517,6 +524,9 @@ class ChatController extends Notifier<ChatState> {
   Object _approvalScope = Object();
   final _commands = CommandLog();
   var _localCommands = 0;
+  Timer? _cacheWrite;
+  String _cacheHostKey = '';
+  bool _cacheRestoreStarted = false;
 
   /// A send whose outcome is unknown (the connection dropped mid-call).
   /// Retrying its draft reuses the request id, which DSH dedups; on iOS a
@@ -572,6 +582,8 @@ class ChatController extends Notifier<ChatState> {
     // rebuild may reuse this Notifier for an identically named session there.
     // Reconnecting to the same Host keeps the existing conversation consent.
     final host = ref.watch(activeHostProvider);
+    _cacheHostKey = host.encode();
+    _cacheRestoreStarted = false;
     if (_approvalHost != host) {
       // These requests belong to the previous Host, even if the new Host has
       // the same session id. A new watch replays its own mux's pending requests.
@@ -623,9 +635,11 @@ class ChatController extends Notifier<ChatState> {
       _flush = null;
       _stopTimeout?.cancel();
       _awayTimer?.cancel();
+      _cacheWrite?.cancel();
       unawaited(_sub?.cancel());
       unawaited(_states?.cancel());
     });
+    unawaited(_restoreWarmCache(host));
     // Not connected is a screen state (the composer explains it), not an
     // error. What was loaded stays until a new snapshot replaces it.
     if (client == null) return _retained(loading: false);
@@ -692,7 +706,7 @@ class ChatController extends Notifier<ChatState> {
 
   /// The loaded conversation without its live parts (running, approvals,
   /// questions), across a new or a lost connection.
-  ChatState _retained({required bool loading}) => ChatState(
+  ChatState _retained({required bool loading, bool staleCache = false}) => ChatState(
     items: _transcript.items,
     title: _transcript.title,
     turns: _transcript.turns,
@@ -707,8 +721,85 @@ class ChatController extends Notifier<ChatState> {
     pending: _placePending(),
     autoApprove: _autoApprove,
     autoAnswered: _autoAnswered,
+    staleCache: staleCache,
     clockSkew: _skew ?? Duration.zero,
   );
+
+  /// Paint the persisted durable log before the first live snapshot. Only a
+  /// cache for the same host and session is eligible; live state wins races.
+  Future<void> _restoreWarmCache(HostRef host) async {
+    if (_cacheRestoreStarted) return;
+    _cacheRestoreStarted = true;
+    final owner = ref;
+    final encodedHost = host.encode();
+    final session = sessionId;
+    try {
+      final cache = await owner.read(chatTranscriptCacheProvider.future);
+      if (!owner.mounted ||
+          _cacheHostKey != encodedHost ||
+          _synchronized ||
+          _transcript.events.isNotEmpty) {
+        return;
+      }
+      final raw = cache.load(encodedHost, session);
+      if (raw == null) return;
+      final decodedEvents = jsonDecode(raw.eventsJson) as List;
+      final header = SessionHeader.fromJson(jsonDecode(raw.headerJson));
+      if (header.id != session) return;
+      final projections = SessionProjections.fromJson(jsonDecode(raw.projectionsJson));
+      final events = <SessionLogEvent>[
+        for (final item in decodedEvents)
+          if (SessionLogEvent.fromJson(item) case final event when event.seq >= 0) event,
+      ];
+      if (events.isEmpty) return;
+      _transcript.restoreCached(
+        header: header,
+        projections: projections,
+        cursor: raw.cursor,
+        hasMore: raw.hasMore,
+        events: events,
+      );
+      state = _retained(loading: _transcript.items.isEmpty, staleCache: true);
+    } catch (_) {
+      // A cache miss or a corrupt local DB must never block live loading.
+    }
+  }
+
+  void _scheduleCacheWrite() {
+    _cacheWrite?.cancel();
+    _cacheWrite = Timer(const Duration(milliseconds: 350), () => unawaited(_persistTranscriptCache()));
+  }
+
+  Future<void> _persistTranscriptCache() async {
+    final owner = ref;
+    final header = _transcript.header;
+    if (header == null) return;
+    final encodedHost = _cacheHostKey;
+    final session = sessionId;
+    try {
+      final cache = await owner.read(chatTranscriptCacheProvider.future);
+      if (!owner.mounted || _cacheHostKey != encodedHost) return;
+      cache.save(
+        encodedHost: encodedHost,
+        sessionId: session,
+        header: header,
+        projections: _transcript.projections,
+        cursor: _transcript.cursor,
+        hasMore: _transcript.hasMoreHistory,
+        events: _transcript.events,
+      );
+    } catch (_) {
+      // Best-effort write-behind: persistence failure never affects the chat.
+    }
+  }
+
+  Future<void> _deleteTranscriptCache() async {
+    _cacheWrite?.cancel();
+    try {
+      final cache = await ref.read(chatTranscriptCacheProvider.future);
+      cache.deleteSession(sessionId);
+    } catch (_) {}
+  }
 
   void _markSyncing({SessionFollowEpoch? epoch, bool building = false}) {
     _finishUsageTurn(UsageOutcome.unknown);
@@ -857,6 +948,7 @@ class ChatController extends Notifier<ChatState> {
             final before = reconcile ? _inboxIds() : const <String>{};
             if (event is SessionSnapshotEvent) _trackSnapshotClaims(event.events);
             final changed = _transcript.apply(event);
+            if (changed || event is SessionSnapshotEvent) _scheduleCacheWrite();
             if (_awayLong && !_quiet && _transcript.running) scheduleMicrotask(_quietIfRunning);
             if (reconcile) {
               final removed = before.difference(_inboxIds());
@@ -925,6 +1017,7 @@ class ChatController extends Notifier<ChatState> {
             if (!_syncReady.isCompleted) _syncReady.complete(false);
             // Deleted elsewhere: back to a new chat, nothing to report.
             if (e is DshRemoteException && e.code == 'session/not-found') {
+              unawaited(_deleteTranscriptCache());
               if (ref.read(currentSessionProvider) == sessionId) {
                 ref.read(currentSessionProvider.notifier).select(null);
               }
@@ -2250,6 +2343,7 @@ class ChatController extends Notifier<ChatState> {
       );
       if (!current()) return;
       _transcript.prependHistory(page);
+      _scheduleCacheWrite();
       _dropEchoed(page.events);
       // A done event may have arrived before its run was loaded. Fold the
       // merged log in seq order so paging cannot resurrect a finished command.

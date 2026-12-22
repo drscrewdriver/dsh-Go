@@ -723,6 +723,17 @@ class SessionHeader {
   final String? parentSession;
   final String? origin;
   final String? agentPreset;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'version': version,
+    'createdAt': createdAt.millisecondsSinceEpoch,
+    'isSeeded': isSeeded,
+    if (cwd != null) 'cwd': cwd,
+    if (parentSession != null) 'parentSession': parentSession,
+    if (origin != null) 'origin': origin,
+    if (agentPreset != null) 'agentPreset': agentPreset,
+  };
 }
 
 class HistoryPage {
@@ -1343,6 +1354,22 @@ sealed class SessionLogEvent extends DshEvent {
 
   /// The raw `data` object (kept for forward compatibility and debugging).
   final Map<String, Object?> data;
+
+  /// Wire form consumed by [SessionLogEvent.fromJson]. This preserves the
+  /// fields the reducer reads for the transition-version transcript cache.
+  Map<String, Object?> toWireJson() {
+    final wire = <String, Object?>{
+      'type': type,
+      'seq': seq,
+      'time': time.millisecondsSinceEpoch,
+      'data': data,
+    };
+    if (this is ToolResultEvent) {
+      final callSeq = (this as ToolResultEvent).callSeq;
+      if (callSeq != null && callSeq >= 0) wire['sourceEventSeqs'] = [callSeq];
+    }
+    return wire;
+  }
 
   /// Parses one `SessionWireEvent`; never throws.
   static SessionLogEvent fromJson(Object? json) {
