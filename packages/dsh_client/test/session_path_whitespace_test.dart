@@ -4,7 +4,9 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('an absolute trailing space keeps two existing files distinct', () async {
+  test(
+    'an absolute trailing space keeps two existing files distinct',
+    () async {
     final directory = await Directory.systemTemp.createTemp('session-path-whitespace-');
     addTearDown(() => directory.delete(recursive: true));
     final ordinary = File('${directory.path}/report.pdf');
@@ -16,7 +18,14 @@ void main() {
     expect(await File(resolved).readAsString(), 'requested trailing-space file');
     expect(resolved, spaced.path);
     expect(await ordinary.readAsString(), 'ordinary sibling');
-  });
+    },
+    // Windows normalizes trailing spaces away before the filesystem sees the
+    // name, so two sibling files cannot be created at all. The resolver logic
+    // itself is still covered below; this filesystem experiment is POSIX-only.
+    skip: Platform.isWindows
+        ? 'Windows filesystems cannot create trailing-space sibling names'
+        : false,
+  );
 
   test('relative path boundary whitespace belongs to the filename', () {
     for (final name in [' report.pdf', 'report.pdf ', ' report.pdf ', 'report.pdf\u00a0']) {
