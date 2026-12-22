@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../state/chat_state.dart';
 import '../../../state/goal_dock_state.dart';
 import 'dock_pill.dart';
+import 'extension_dock.dart';
 import 'goal_bar.dart';
 import 'goal_sheet.dart';
 import 'todo_bar.dart';
@@ -31,6 +32,7 @@ class ChatDock extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          ExtensionDockSlot(sessionId: sessionId),
           TodoDockSlot(sessionId: sessionId),
           GoalDockSlot(sessionId: sessionId),
         ],

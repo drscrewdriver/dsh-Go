@@ -195,6 +195,31 @@ class ChatTranscript {
   bool hasMoreHistory = false;
   DshConnectionState? connectionState;
 
+  /// Paint a persisted durable log before the network snapshot arrives.
+  /// Drafts, approvals and questions are live-only and are not restored.
+  void restoreCached({
+    required SessionHeader header,
+    required SessionProjections projections,
+    required int cursor,
+    required bool hasMore,
+    required Iterable<SessionLogEvent> events,
+  }) {
+    _log.clear();
+    _drafts.clear();
+    _approvals.clear();
+    _questions.clear();
+    for (final event in events) {
+      _log[event.seq] = event;
+    }
+    this.header = header;
+    this.projections = projections;
+    _inbox = projections.inbox;
+    this.cursor = cursor;
+    hasMoreHistory = hasMore;
+    _runningOverride = null;
+    _logChanged();
+  }
+
   String? get title => _title ?? projections.title;
   int? get oldestSeq => _log.isEmpty ? null : _log.firstKey();
   int? get newestSeq => _log.isEmpty ? null : _log.lastKey();
