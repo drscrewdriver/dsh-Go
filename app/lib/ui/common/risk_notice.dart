@@ -1,5 +1,5 @@
 // Risk notices: what happens before an action that widens what AI may do on
-// its own, or hands it private data (docs/design/risk-notices-and-ask-ai.md).
+// its own, or hands it private data.
 //
 //   high    每次确认  every time; the main key in the danger colour, nothing
 //                     to silence it
@@ -33,6 +33,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/ask_ai.dart';
 import '../../state/risk_notice_store.dart';
@@ -149,6 +150,15 @@ abstract final class RiskNotices {
     ask: AskAiTopic.allowForChat,
   );
 
+  /// Hive ask's 本房间放行 `[name]`: this room member only, reversible from member permissions.
+  static RiskNotice allowForRoom(String name) => RiskNotice(
+    id: 'hive.allow-for-room',
+    level: RiskLevel.medium,
+    title: appL10n.riskAllowForRoomTitle(name),
+    body: appL10n.riskAllowForRoomBody(name),
+    action: appL10n.riskAllowForRoomAction(name),
+  );
+
   /// 不打扰模式 › Root and 自动恢复无障碍's 申请 root 授权: the root manager's
   /// own prompt comes next.
   static RiskNotice get rootChannel => RiskNotice(
@@ -166,6 +176,54 @@ abstract final class RiskNotices {
     title: appL10n.riskPetOverlayTitle,
     body: appL10n.riskPetOverlayBody,
     action: appL10n.riskPetOverlayAction,
+  );
+
+  // Plugin-gated Root: the copy is the app's own; a plugin can ask for these
+  // sheets (`hostRoot` effects) but never word them.
+
+  /// Root 权限 › 申请授权 / 允许插件请求, and a plugin's `authorize`.
+  static RiskNotice get rootAuthorize => RiskNotice(
+    id: 'root.authorize',
+    level: RiskLevel.high,
+    title: appL10n.rootAuthorizeRiskTitle,
+    body: appL10n.rootAuthorizeRiskBody,
+    action: appL10n.rootAuthorizeRiskAction,
+  );
+
+  /// Root 权限 › 确认方式, away from 每次都确认.
+  static RiskNotice get rootPolicyLoosen => RiskNotice(
+    id: 'root.policy-loosen',
+    level: RiskLevel.high,
+    title: appL10n.rootPolicyRiskTitle,
+    body: appL10n.rootPolicyRiskBody,
+    action: appL10n.rootPolicyRiskAction,
+  );
+
+  /// Before the Root terminal opens.
+  static RiskNotice get rootTerminal => RiskNotice(
+    id: 'root.terminal',
+    level: RiskLevel.high,
+    title: appL10n.rootTerminalRiskTitle,
+    body: appL10n.rootTerminalRiskBody,
+    action: appL10n.rootTerminalRiskAction,
+  );
+
+  /// Android Shell › 后端 › Root (and enabling it there).
+  static RiskNotice get androidShellRoot => RiskNotice(
+    id: 'phone.android-shell.root',
+    level: RiskLevel.high,
+    title: appL10n.androidShellRootRiskTitle,
+    body: appL10n.androidShellRootRiskBody,
+    action: appL10n.androidShellRootRiskAction,
+  );
+
+  /// 更新 › 安装路线 › Root, before installing.
+  static RiskNotice get selfUpdateRoot => RiskNotice(
+    id: 'update.root',
+    level: RiskLevel.high,
+    title: appL10n.selfUpdateRootRiskTitle,
+    body: appL10n.selfUpdateRootRiskBody,
+    action: appL10n.selfUpdateRootRiskAction,
   );
 }
 
@@ -317,7 +375,10 @@ class SilenceToggle extends StatelessWidget {
           child: InkWell(
             key: const ValueKey('risk-silence'),
             borderRadius: AppShape.radiusSm,
-            onTap: () => onChanged(!value),
+            onTap: () {
+              Feel.toggle(!value);
+              onChanged(!value);
+            },
             child: Padding(
               padding: const EdgeInsetsDirectional.only(end: 10),
               child: Row(
@@ -325,7 +386,7 @@ class SilenceToggle extends StatelessWidget {
                 children: [
                   Checkbox(
                     value: value,
-                    onChanged: (v) => onChanged(v ?? false),
+                    onChanged: feelCheck((v) => onChanged(v ?? false)),
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     visualDensity: VisualDensity.compact,
                   ),

@@ -27,6 +27,7 @@ export 'package:dsh_client/dsh_client.dart'
         piAiDefaultMaxTokens,
         piAiThinkingLevels;
 
+export 'format_units.dart' show formatTokens;
 export 'provider_backend.dart';
 
 // ── Model ────────────────────────────────────────────────────────────────────
@@ -377,15 +378,6 @@ String? tokenCountError(String raw) {
   return parseTokenCount(raw) == null ? appL10n.stateProviderTokenCountInvalid : null;
 }
 
-/// `262144` → `256K`, `128000` → `128K`, `1000000` → `1M`.
-String formatTokens(int value) {
-  if (value >= 1000000 && value % 1000000 == 0) return '${value ~/ 1000000}M';
-  if (value >= 1048576 && value % 1048576 == 0) return '${value ~/ 1048576}M';
-  if (value >= 1000 && value % 1000 == 0) return '${value ~/ 1000}K';
-  if (value >= 1024 && value % 1024 == 0) return '${value ~/ 1024}K';
-  return '$value';
-}
-
 // ── Errors ───────────────────────────────────────────────────────────────────
 
 /// A failure already worded for the user.
@@ -631,6 +623,11 @@ class ProviderActions {
         headers: draft.headers,
         expectedRevision: before?.revision,
       );
+      if (backend.isLocal) {
+        await _ref
+            .read(settingsProvider.notifier)
+            .followProvider(id, api: draft.api, baseUrl: draft.baseUrl, headers: draft.headers);
+      }
     }
     try {
       if (draft.apiKey.isNotEmpty) {

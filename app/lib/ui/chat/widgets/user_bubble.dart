@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: MIT
 // See THIRD_PARTY_NOTICES.md.
 
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 
+import '../../../state/chat_state.dart';
 import '../../../state/composer_quote.dart' show splitQuote;
 import '../../common/expand_reveal.dart';
+import '../../plugins/native/message_plugin_menu.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../media/generate_header.dart';
@@ -35,15 +38,21 @@ class UserBubble extends StatelessWidget {
   const UserBubble({
     super.key,
     required this.text,
+    this.item,
     this.attachments,
     this.pendingLabel,
     this.pendingIcon = AppIcons.queued,
     this.pendingActions = const [],
     this.onEdit,
     this.onQuote,
+    this.onTap,
+    this.stamp,
   });
 
   final String text;
+
+  /// Durable transcript item; null for optimistic pending bubbles or standalone previews.
+  final UserChatItem? item;
 
   /// Images and file cards, shown right-aligned above the bubble (附件不塞进
   /// 气泡里)。
@@ -63,6 +72,12 @@ class UserBubble extends StatelessWidget {
   /// "引用" in the long-press menu (and in 选择文字); null leaves it out.
   final ValueChanged<String>? onQuote;
 
+  /// A tap on the bubble (its text or its padding); the list opens [stamp].
+  final VoidCallback? onTap;
+
+  /// The line under the bubble that a tap opens (when it was sent).
+  final Widget? stamp;
+
   /// What the bubble shows: a generation request without its header.
   String get _shown => GenerateHeader.parse(text)?.description ?? text;
 
@@ -74,6 +89,7 @@ class UserBubble extends StatelessWidget {
       // 菜单顶部的预览也是显示,同样遮挡;预览会把 `**` 当粗体删掉,
       // 所以这里用 •。
       text: maskSecrets(_shown, mark: '•'),
+      extra: item == null ? const [] : nativeUserMessageMenuGroups(context, item!, text: _shown),
       actions: [
         MessageAction.copy,
         MessageAction.selectText,
@@ -92,7 +108,11 @@ class UserBubble extends StatelessWidget {
       case MessageAction.quote:
         // The message's own words: an earlier quote it opened with stays out.
         onQuote?.call(splitQuote(_shown).body);
-      case MessageAction.share || MessageAction.readAloud || MessageAction.regenerate || MessageAction.branch:
+      case MessageAction.share ||
+          MessageAction.readAloud ||
+          MessageAction.secondLook ||
+          MessageAction.regenerate ||
+          MessageAction.branch:
         break;
     }
   }
@@ -171,18 +191,35 @@ class UserBubble extends StatelessWidget {
       container: true,
       header: true,
       onLongPress: () => _menu(context),
-      child: DecoratedBox(
-        decoration: bubbleDecoration,
-        child: Padding(
-          padding: themeStyle.pack == null
-              ? const EdgeInsets.symmetric(horizontal: 16, vertical: 8)
-              : EdgeInsets.symmetric(horizontal: themeStyle.shapes.bubblePadH, vertical: themeStyle.shapes.bubblePadV),
-          child: MessageSelection(
-            text: _shown,
-            onQuote: onQuote,
-            onEdit: onEdit,
-            onMore: () => _menu(context),
-            child: content,
+      // The padding's taps; the text's come through MessageSelection.
+      child: GestureDetector(
+        onTap: onTap,
+        child: DecoratedBox(
+          decoration: bubbleDecoration,
+          child: Padding(
+            padding: themeStyle.pack == null
+                ? const EdgeInsets.symmetric(horizontal: 16, vertical: 8)
+                : EdgeInsets.symmetric(
+                    horizontal: themeStyle.shapes.bubblePadH,
+                    vertical: themeStyle.shapes.bubblePadV,
+                  ),
+            child: MessageSelection(
+              text: _shown,
+              onQuote: onQuote,
+              onEdit: onEdit,
+              onMore: () => _menu(context),
+              onTap: onTap,
+              extraActions: item == null
+                  ? null
+                  : (selected, clearSelection) => nativeSelectionToolbarItems(
+                      context,
+                      resolveMessageId: (ref, sessionId) =>
+                          ref.read(chatProvider(sessionId).notifier).userMessageId(item!),
+                      selected: selected,
+                      clearSelection: clearSelection,
+                    ),
+              child: content,
+            ),
           ),
         ),
       ),
@@ -227,6 +264,7 @@ class UserBubble extends StatelessWidget {
                     child: GenerateParamsLine(header: header),
                   ),
                 ),
+              ?stamp,
               _PendingSlot(label: pendingLabel, icon: pendingIcon, actions: pendingActions),
             ],
           ),

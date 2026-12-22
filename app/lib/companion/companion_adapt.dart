@@ -1,4 +1,4 @@
-// Fitting a model to her with the person's own AI (docs/design/companion-adapt.md).
+// Fitting a model to her with the person's own AI (docs/design/companion.md).
 //
 // The stage reports what the model is (its probe: parameters with the names
 // the editor gave them, expressions, motions, what the rules already linked).
@@ -36,7 +36,7 @@ class CompanionAdaptError implements Exception {
 /// an answer that can't be used.
 Future<Map<String, Object?>> companionAdaptAsk({
   required http.Client client,
-  required String apiKey,
+  required CompanionMind mind,
   required CompanionProbe probe,
   String? note,
   Map<String, Object?>? current,
@@ -48,7 +48,7 @@ Future<Map<String, Object?>> companionAdaptAsk({
   final text = StringBuffer();
   await for (final delta in streamCompanionReply(
     client: client,
-    apiKey: apiKey,
+    mind: mind,
     system: companionAdaptSystem,
     lines: [CompanionLine.user(companionAdaptRequest(probe, note: note, current: current, evidence: evidence))],
     maxTokens: 3000,

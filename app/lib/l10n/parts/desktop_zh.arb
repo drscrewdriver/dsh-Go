@@ -1,0 +1,286 @@
+{
+  "desktopChats": "对话",
+  "desktopDevices": "设备",
+  "desktopAgents": "Agent",
+  "desktopFoldSidebar": "收起侧栏",
+  "desktopUnfoldSidebar": "展开侧栏",
+  "desktopResizeSidebar": "拖动调整侧栏宽度",
+  "desktopMinimize": "最小化",
+  "desktopMaximize": "最大化",
+  "desktopRestore": "还原",
+  "desktopClose": "关闭",
+  "desktopRecent": "最近",
+  "desktopThisComputer": "这台电脑",
+  "desktopStarting": "正在启动",
+  "desktopFailed": "没有启动",
+  "desktopFailedText": "这台电脑的主机没能启动",
+  "desktopDevicesOnline": "{count} 台设备在线",
+  "@desktopDevicesOnline": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopNoDeviceOnline": "没有设备在线",
+  "desktopShortcuts": "快捷键",
+  "desktopKeySearch": "搜索对话",
+  "desktopKeyNewChat": "新对话",
+  "desktopKeySections": "切换对话、蜂巢、设备、Agent",
+  "desktopKeySidebar": "收起或展开侧栏",
+  "desktopKeySettings": "设置",
+  "desktopKeyBack": "返回",
+  "desktopKeySend": "发送",
+  "desktopKeyNewLine": "换行",
+  "desktopKeyHelp": "快捷键",
+  "desktopRenameComputer": "给这台电脑改名",
+  "desktopComputerName": "电脑名",
+  "desktopPairTitle": "连接手机",
+  "desktopPairHint": "用手机版 DSH Go 扫一扫",
+  "desktopPairExpires": "{time} 后失效",
+  "@desktopPairExpires": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopPairExpired": "已失效",
+  "desktopPairRenew": "换一个",
+  "desktopPairCopy": "复制链接",
+  "desktopPaired": "已连上",
+  "desktopPairAnother": "再连一台",
+  "desktopDevicesKnown": "已连接的设备",
+  "desktopDevicesKnownHint": "它们能看到这台电脑上的 Agent",
+  "desktopDevicesNone": "还没有设备",
+  "desktopDevicesNoneHint": "扫左边的码，手机就连上了",
+  "desktopOnline": "在线",
+  "desktopAway": "离线",
+  "desktopAwaySince": "离线 · {ago}",
+  "@desktopAwaySince": {
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopPathLan": "局域网",
+  "desktopPathP2p": "直连",
+  "desktopPathRelay": "中转",
+  "desktopRemove": "移除",
+  "desktopRemoveAsk": "移除「{name}」？",
+  "@desktopRemoveAsk": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemoveText": "会马上断开，再连要重新扫码",
+  "desktopJoin": "加入另一台电脑",
+  "desktopJoinHint": "粘贴那台电脑的配对链接",
+  "desktopJoinAction": "加入",
+  "desktopJoinFailed": "没有加入，链接可能已失效",
+  "desktopHiveRooms": "群",
+  "desktopHiveActivity": "动态",
+  "desktopDshRunning": "在运行",
+  "desktopDshFound": "已找到",
+  "desktopNeedsPart": "还差一个运行组件",
+  "desktopWelcome": "欢迎使用 DSH Go",
+  "desktopWelcomeText": "先看看这台电脑上有什么，再连上手机",
+  "desktopStepComputer": "这台电脑",
+  "desktopStepPhone": "手机",
+  "desktopStepStart": "开始",
+  "desktopScanTitle": "这台电脑上的 Agent",
+  "desktopScanText": "找到的都能直接用，也能和手机上的一起干活",
+  "desktopScanLooking": "正在查看…",
+  "desktopCanInstall": "可以装上",
+  "desktopSignIn": "登录",
+  "desktopNext": "下一步",
+  "desktopSkip": "跳过",
+  "desktopStart": "开始",
+  "desktopPhoneTitle": "连上手机",
+  "desktopReadyTitle": "准备好了",
+  "desktopReadyText": "以后在「设备」里连手机",
+  "desktopReadyAgents": "{count} 个 Agent 可用",
+  "@desktopReadyAgents": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopReadyPhone": "已连上 {name}",
+  "@desktopReadyPhone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopTipSteer": "生成中右键发送键，可以插话、排队或打断",
+  "desktopTipReplyMenu": "右键 AI 的回复，可以复制、引用或重新生成",
+  "desktopTipEditResend": "右键自己的消息，可以改写后重发，原对话不动",
+  "desktopTipDrawerMenu": "右键侧栏里的对话，可以置顶、改名或归档",
+  "desktopTipCopyPath": "改动卡里右键某个文件，可以复制它的路径",
+  "desktopTipShortcuts": "Enter 发送、Shift+Enter 换行，按 Ctrl+/ 查看全部快捷键",
+  "desktopTipSearch": "按 Ctrl+K 搜索对话，方向键选中后回车直接打开",
+  "desktopAgentRunningHintBusy": "生成中 · 右键发送可打断",
+  "desktopActivityTipSpeed": "右键胶囊，可看实时出字速度",
+  "desktopActivityTipSendModes": "右键发送键，可选排队或中断",
+  "desktopActivityTipFork": "右键回复，可分叉或重新回答",
+  "desktopActivityTipEditResend": "右键已发消息，可编辑后重发",
+  "desktopActivityTipSearch": "按 Ctrl+K 快速搜索历史对话",
+  "desktopActivityTipShortcuts": "按 Ctrl+/ 查看全部快捷键",
+  "desktopFirewallMissingTitle": "允许局域网访问",
+  "desktopFirewallMissingBody": "要让同一个 Wi-Fi 里的手机找到这台电脑，Windows 需要允许 DSH Go 主机接入专用网络，要你确认一次。",
+  "desktopFirewallMissingAction": "允许通过防火墙",
+  "desktopFirewallBlockedTitle": "Windows 防火墙正在阻止连接",
+  "desktopFirewallBlockedBody": "Windows 里有一条阻止规则，同一个 Wi-Fi 里的手机暂时找不到这台电脑。确认后会自动换成专用网络放行规则。",
+  "desktopFirewallBlockedAction": "修复防火墙规则",
+  "desktopFirewallAllowing": "等待确认…",
+  "desktopFirewallCancelled": "已取消确认。这台电脑照常用，只是手机暂时连不上，随时可再点一次。",
+  "desktopFirewallFailed": "没能添加防火墙规则，请稍后再试。",
+  "desktopCloseToTray": "关闭窗口时收进托盘",
+  "desktopCloseToTrayHint": "主机继续在后台运行，从托盘可随时重新打开；关闭后点窗口关闭键会直接退出",
+  "desktopFeelSoundsHint": "发送、回复完成或停下、等你确认、提问、出错和切换模式时的提示音",
+  "desktopEnterSends": "按 Enter 发送",
+  "desktopEnterSendsHint": "开启后，Enter 发送、Shift+Enter 换行；关闭后，Ctrl/⌘+Enter 发送。",
+  "desktopSoundsSection": "声音",
+  "desktopKeyPasteAttachment": "粘贴图片或文件",
+  "desktopDropTitle": "松手添加附件",
+  "desktopDropTitleCount": "松手添加 {count} 个附件",
+  "@desktopDropTitleCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopDropHint": "支持图片和常见文件",
+  "desktopDropImagesOnlyHint": "当前仅支持图片",
+  "desktopFoldersNotSupported": "暂不支持直接附加文件夹",
+  "desktopStepPrefs": "偏好",
+  "desktopBack": "上一步",
+  "desktopAutoStart": "开机自动启动",
+  "desktopAutoStartHint": "登录 Windows 时自动启动并最小化到系统托盘，保持本机主机随时在线",
+  "desktopReopenWizard": "重新打开安装向导",
+  "desktopReopenWizardHint": "再次检查本机 Agent、桌面偏好、手机配对与防火墙设置",
+  "desktopPrefsTitle": "按你的习惯配置桌面端",
+  "desktopPrefsText": "现在就能即时预览外观与后台习惯，之后随时可在设置里调整。",
+  "desktopPrefsAutoUpdate": "自动检查桌面端更新",
+  "desktopPrefsAutoUpdateHint": "每天静默检查新版本，支持应用内一键下载并无感覆盖升级",
+  "desktopScanSummaryReady": "{count} 个已就绪",
+  "@desktopScanSummaryReady": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopScanSummaryInstallable": "{count} 个可一键安装",
+  "@desktopScanSummaryInstallable": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopScanSummarySignIn": "{count} 个待登录",
+  "@desktopScanSummarySignIn": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopPhoneStepsTitle": "三步完成配对",
+  "desktopPhoneStep1": "打开手机端 DSH Go，进入「设备」页",
+  "desktopPhoneStep2": "点右上角扫码，对准左侧二维码",
+  "desktopPhoneStep3": "同一局域网即扫即连；如需外出跨网，可在「设备」开启自建中继或 DSH Remote",
+  "desktopFirewallAllowed": "已放行局域网入站连接",
+  "desktopReadyCardAgents": "本机 Agent",
+  "desktopReadyCardAgentsNone": "随时可在 Agent 页一键安装",
+  "desktopReadyCardDesktop": "桌面偏好",
+  "desktopReadyCardPhone": "手机配对",
+  "desktopReadyCardPhoneLater": "稍后可在设备页扫码",
+  "desktopUpdateAvailablePill": "发现新版本 {version}",
+  "@desktopUpdateAvailablePill": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopUpdateReadyPill": "新版本 {version} 已就绪",
+  "@desktopUpdateReadyPill": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopCrossNetworkSection": "跨网连接",
+  "desktopRelayTitle": "自建中继",
+  "desktopRelayNoLoginBadge": "免登录",
+  "desktopRelayHint": "无需账号，填自己的中继地址即可跨网加密直连",
+  "desktopRelayDeployNote": "支持 Docker 或 Cloudflare Worker 独立部署，不依赖 DSH Remote",
+  "desktopRelayStatusOff": "已关闭",
+  "desktopRelayStatusStandby": "待机",
+  "desktopRelayStatusConnecting": "正在连接…",
+  "desktopRelayStatusConnected": "已连接",
+  "desktopRelayStatusError": "连接出错",
+  "desktopRelayConfigure": "配置",
+  "desktopRelayUrlLabel": "中继地址",
+  "desktopRelayUrlHint": "https://relay.example.com",
+  "desktopRelayInvalidUrl": "请输入有效的 https:// 中继地址（仅本机或局域网允许 http://）",
+  "desktopRelayTokenLabel": "访问令牌（可选）",
+  "desktopRelayTokenHint": "仅中继启用 RELAY_TOKEN 时填写",
+  "desktopRelayTokenKeepHint": "已配置，留空保持不变",
+  "desktopRelayTokenConfigured": "已配置令牌",
+  "desktopRelayTokenClear": "清除令牌",
+  "desktopRelayTokenWillClear": "保存后将清除已配置令牌",
+  "desktopRelaySaveFailed": "没能保存中继配置，请稍后再试",
+  "desktopJoinRelayTokenBody": "该链接指向的中继需要访问令牌，请输入后继续加入。",
+  "desktopJoinRelayAuthFailed": "中继访问令牌无效，没能加入",
+  "desktopRemoteAccountTitle": "DSH Remote",
+  "desktopRemoteOptionalBadge": "可选",
+  "desktopRemoteAccountHint": "用同一账号跨网连多台电脑，也支持自建服务端",
+  "desktopRemoteHostOnline": "主机已上线",
+  "desktopRemoteHostOnlyBadge": "配对主机模式",
+  "desktopRemoteHostOnlyHint": "当前通过手机扫码配对上线，手机可远程连接此电脑；完整账号登录后可加入其他主机的蜂巢",
+  "desktopRemoteServerLabel": "服务器地址",
+  "desktopRemoteServerApply": "应用",
+  "desktopRemoteInvalidServer": "请输入有效的 https:// 服务器地址（仅本机或局域网允许 http://）",
+  "desktopRemoteOAuthWaiting": "请在浏览器中完成授权登录…",
+  "desktopRemotePairStart": "手机扫码配对",
+  "desktopRemotePairQrHint": "用手机版 DSH Go 扫一扫，输入手机上显示的 8 位验证码完成绑定",
+  "desktopRemotePairClaimedBy": "已由「{name}」扫码",
+  "@desktopRemotePairClaimedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemotePairCodeHint": "输入 8 位验证码",
+  "desktopRemotePairConfirm": "确认绑定",
+  "desktopRemotePasswordLogin": "邮箱密码登录",
+  "desktopRemote2faHint": "请输入两步验证码",
+  "desktopRemote2faSubmit": "验证并登录",
+  "desktopRemoteSiblingHosts": "同账号的其他主机",
+  "desktopRemoteNoSiblingHosts": "暂无其他主机，点刷新获取最新列表",
+  "desktopRemoteJoinHive": "加入蜂巢",
+  "desktopRemoteDisconnectHive": "断开",
+  "desktopRemoteInHive": "已加入蜂巢",
+  "desktopRemoteActionFailed": "操作没能完成，请稍后重试",
+  "desktopRemoteCollapse": "收起",
+  "desktopSshTitle": "SSH 主机",
+  "desktopSshHint": "直连自有服务器，无需中继，也可免装 DSH",
+  "desktopSshLeaveHive": "移出蜂巢",
+  "desktopSshHiveEnabled": "已启用蜂巢",
+  "desktopSshHiveUnverified": "待验证指纹",
+  "desktopPairScopeLanOnly": "当前二维码仅限局域网 · 开启右侧「自建中继」或「DSH Remote」即可跨网",
+  "desktopPairScopeRelay": "已附带自建中继 · 支持跨网连接",
+  "desktopPairScopeLanWithRemote": "二维码仅局域网 · 已通过 DSH Remote 支持跨网"
+}

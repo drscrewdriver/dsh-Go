@@ -6,10 +6,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart' show kLongPressTimeout, kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../../desktop/platform.dart';
+import '../../../desktop/ui/right_click.dart';
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../speech/speech_ui.dart';
@@ -33,7 +36,9 @@ class MessageSelection extends StatefulWidget {
     this.onQuote,
     this.onEdit,
     this.onMore,
+    this.onTap,
     this.live = false,
+    this.extraActions,
   });
 
   /// The whole message: 朗读 finds its credentials here, where a selected
@@ -45,10 +50,21 @@ class MessageSelection extends StatefulWidget {
   final VoidCallback? onEdit;
   final VoidCallback? onMore;
 
+  /// A tap on the text that selects nothing. The region keeps the tap (its own
+  /// recognizer counts taps, so a double tap still selects a word): this only
+  /// watches for a pointer that went down and up in place and the region then
+  /// settling. Links and buttons in the text win their taps and the region
+  /// never settles. A tap that clears a selection is only that.
+  final VoidCallback? onTap;
+
   /// Still being written. Selecting works as on a finished message, but the
   /// text is handed to the selection only once a finger comes down on it or
   /// the writing stops ([_HeldSelectables]), not with every delta.
   final bool live;
+
+  /// Extra toolbar items for a non-empty selection, evaluated lazily when the
+  /// selection toolbar opens.
+  final List<ContextMenuButtonItem> Function(String selected, VoidCallback clearSelection)? extraActions;
 
   @override
   State<MessageSelection> createState() => _MessageSelectionState();
@@ -60,6 +76,37 @@ class _MessageSelectionState extends State<MessageSelection> with AutomaticKeepA
   /// What is selected right now (plain text).
   String _selected = '';
 
+  /// The region's selection status, watched for [MessageSelection.onTap].
+  ValueListenable<SelectableRegionSelectionStatus>? _status;
+  PointerDownEvent? _down;
+  bool _hadSelection = false;
+
+  /// A pointer just came up where it went down: the region's own tap, if it
+  /// takes it, settles within the same event.
+  bool _tapUp = false;
+
+  void _watch(ValueListenable<SelectableRegionSelectionStatus>? status) {
+    if (identical(status, _status)) return;
+    _status?.removeListener(_onStatus);
+    _status = status?..addListener(_onStatus);
+  }
+
+  void _onStatus() {
+    if (!_tapUp || _status?.value != SelectableRegionSelectionStatus.finalized) return;
+    _tapUp = false;
+    if (!_hadSelection && _selected.isEmpty) widget.onTap?.call();
+  }
+
+  void _onPointerUp(PointerUpEvent event) {
+    final down = _down;
+    _down = null;
+    if (down == null || down.pointer != event.pointer) return;
+    if ((event.position - down.position).distance > kTouchSlop) return;
+    if (event.timeStamp - down.timeStamp >= kLongPressTimeout) return;
+    _tapUp = true;
+    scheduleMicrotask(() => _tapUp = false);
+  }
+
   @override
   bool get wantKeepAlive => _selected.isNotEmpty;
 
@@ -69,11 +116,15 @@ class _MessageSelectionState extends State<MessageSelection> with AutomaticKeepA
     final has = _selected.isNotEmpty;
     // 选词的那一下给个轻触觉:手柄弹出来的动画对不上手指,震动对得上。
     if (!had && has) Feel.tick();
-    if (had != has) updateKeepAlive();
+    if (had != has) {
+      updateKeepAlive();
+      if (isDesktop && widget.onMore != null && mounted) setState(() {});
+    }
   }
 
   @override
   void dispose() {
+    _status?.removeListener(_onStatus);
     _edgeSelection.dispose();
     super.dispose();
   }
@@ -118,7 +169,7 @@ class _MessageSelectionState extends State<MessageSelection> with AutomaticKeepA
       // Keep the full menu visible when edit takes a slot on a narrow screen.
       if (onEdit != null) ?more,
       ?item(ContextMenuButtonType.share),
-      if (some)
+      if (some && !isDesktop)
         ContextMenuButtonItem(
           label: MessageAction.readAloud.label,
           onPressed: () {
@@ -128,6 +179,7 @@ class _MessageSelectionState extends State<MessageSelection> with AutomaticKeepA
           },
         ),
       if (onEdit == null) ?more,
+      if (some) ...?widget.extraActions?.call(selected, region.clearSelection),
       ?item(ContextMenuButtonType.selectAll),
       ...system.where((i) => !ours.contains(i.type)),
     ]);
@@ -137,8 +189,43 @@ class _MessageSelectionState extends State<MessageSelection> with AutomaticKeepA
   Widget build(BuildContext context) {
     super.build(context);
     final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
-    final content = _HeldSelectables(live: widget.live, child: widget.child);
-    return SelectionArea(
+    final content = _HeldSelectables(
+      live: widget.live,
+      // Always there, so a reply that turns tappable when it finishes keeps
+      // its text's subtree.
+      child: Builder(
+        builder: (inner) {
+          _watch(SelectableRegionSelectionStatusScope.maybeOf(inner));
+          final onTap = widget.onTap;
+          return Semantics(
+            // A screen reader's activation sends no pointer: the same tap.
+            onTap: onTap == null ? null : () => _selected.isEmpty ? onTap() : null,
+            child: GestureDetector(
+              // On desktop, right-clicking unselected text opens the full message menu directly
+              // without letting SelectionArea simultaneously highlight a random word and open its
+              // own toolbar. Once text is selected, secondary taps fall through to SelectionArea's
+              // context menu (Copy, Quote, Edit, More).
+              behavior: HitTestBehavior.translucent,
+              onSecondaryTapDown: isDesktop && widget.onMore != null && _selected.isEmpty ? (_) {} : null,
+              onSecondaryTapUp: isDesktop && widget.onMore != null && _selected.isEmpty
+                  ? (_) => widget.onMore!()
+                  : null,
+              child: Listener(
+                onPointerDown: (event) {
+                  _down = event;
+                  _hadSelection = _selected.isNotEmpty;
+                  _tapUp = false;
+                },
+                onPointerUp: _onPointerUp,
+                onPointerCancel: (_) => _down = null,
+                child: widget.child,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    final area = SelectionArea(
       selectionControls: glassSelectionControls,
       onSelectionChanged: _onSelectionChanged,
       contextMenuBuilder: _toolbar,
@@ -153,6 +240,8 @@ class _MessageSelectionState extends State<MessageSelection> with AutomaticKeepA
               },
             ),
     );
+    // Prevent RightClickAsLongPress from double-firing the message menu on top of SelectionArea.
+    return isDesktop ? TakesRightClick(child: area) : area;
   }
 }
 

@@ -14,6 +14,7 @@ import '../../l10n/l10n.dart';
 import '../../state/adaptive_layout_state.dart';
 import '../../state/agents_state.dart';
 import '../../state/app_notes.dart';
+import '../../state/chat_reveal.dart';
 import '../../state/chat_state.dart';
 import '../../state/features_state.dart';
 import '../../state/session_detail_state.dart';
@@ -42,6 +43,7 @@ import '../common/sheet_title_bar.dart';
 import '../common/side_insets.dart';
 import '../common/status_chip.dart';
 import '../common/tool_glyph.dart';
+import '../features/feature_format.dart' show formatWhen;
 import '../features/jobs_page.dart' show JobCards;
 import '../plugins/seats/session_plugins_tab.dart';
 import '../shell/adaptive/adaptive_layout.dart' show DetailPresentation;
@@ -151,6 +153,8 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
   bool _jobs = false;
   late List<SessionTab> _tabs;
   late TabController _controller;
+  // The tab last felt, so a swipe and a tap each tick once as the tab changes.
+  int _feltTab = 0;
   final _scroll = ScrollController();
   final _offset = ValueNotifier(0.0);
   final _heroKey = GlobalKey();
@@ -185,6 +189,7 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
       vsync: this,
       initialIndex: _tabs.contains(initial) ? _tabs.indexOf(initial) : 0,
     )..addListener(_onTab);
+    _feltTab = _controller.index;
     _scroll.addListener(() => _offset.value = _scroll.hasClients ? _scroll.offset : 0);
   }
 
@@ -192,6 +197,10 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
   // opened again, comes back on the same one.
   void _onTab() {
     if (!mounted) return;
+    if (_controller.index != _feltTab) {
+      _feltTab = _controller.index;
+      Feel.tick();
+    }
     ref.read(sessionDetailTabProvider.notifier).select(_tabs[_controller.index]);
   }
 
@@ -219,6 +228,7 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
       vsync: this,
       initialIndex: next.contains(shown) ? next.indexOf(shown) : 0,
     )..addListener(_onTab);
+    _feltTab = _controller.index;
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
 
@@ -282,37 +292,10 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
     ),
   );
 
-  /// The panel's bar, on the chat header's line: the panel's name where the
-  /// hero's text starts, the terminal, and the key that folds the panel —
-  /// on the window's corner, where the header's key brings it back.
-  Widget _panelBar(BuildContext context, double height) => SizedBox(
-    key: const ValueKey('panel-bar'),
+  /// The panel's bar, with the terminal.
+  Widget _panelBar(BuildContext context, double height) => DetailPanelBar(
     height: height,
-    child: BackdropGroup(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(
-          children: [
-            const SizedBox(width: 12),
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  context.l10n.hubSessionDetails,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GlassIconButton(icon: AppIcons.terminal, tooltip: context.l10n.hubTerminal, onPressed: _openTerminal),
-            const SizedBox(width: 8),
-            const DetailPanelCollapseKey(),
-          ],
-        ),
-      ),
-    ),
+    actions: [GlassIconButton(icon: AppIcons.terminal, tooltip: context.l10n.hubTerminal, onPressed: _openTerminal)],
   );
 
   @override
@@ -332,6 +315,17 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
       jobs: ref.watch(jobsProvider(widget.sessionId).select((jobs) => jobs.value?.isNotEmpty ?? false)),
       plugins: !ref.watch(sessionPluginPlanProvider(widget.sessionId)).isEmpty,
     );
+    // A turn picked to read in the chat: a page or a sheet over the chat steps
+    // back for it (the list lands while the page leaves); beside it, it stays.
+    ref.listen(chatRevealProvider, (_, reveal) {
+      if (reveal != null &&
+          reveal.toTurn &&
+          reveal.sessionId == widget.sessionId &&
+          _mode != SessionDetailMode.panel &&
+          (ModalRoute.of(context)?.isCurrent ?? false)) {
+        Navigator.of(context).pop();
+      }
+    });
     final theme = Theme.of(context);
     final surfaces = DshSurfaces.of(context);
     final padding = MediaQuery.paddingOf(context);
@@ -486,6 +480,48 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
   }
 }
 
+/// 对话详情's bar beside the chat, on the chat header's line: the panel's name
+/// where the hero's text starts, [actions], and the key that folds the panel —
+/// on the window's corner, where the header's key brings it back.
+class DetailPanelBar extends StatelessWidget {
+  const DetailPanelBar({super.key, required this.height, this.actions = const []});
+
+  final double height;
+
+  /// Keys before the fold key.
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    key: const ValueKey('panel-bar'),
+    height: height,
+    child: BackdropGroup(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            const SizedBox(width: 12),
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  context.l10n.hubSessionDetails,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            ),
+            for (final action in actions) ...[const SizedBox(width: 8), action],
+            const SizedBox(width: 8),
+            const DetailPanelCollapseKey(),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// A fixed-height pinned header.
 class _PinnedBox extends SliverPersistentHeaderDelegate {
   _PinnedBox({required this.extent, required this.child});
@@ -524,6 +560,8 @@ class _SolidTop extends StatelessWidget {
 }
 
 /// Content fades out over its top 12dp instead of being cut by the tabs.
+/// Kept permanently mounted around [TabBarView] so child glass cards keep
+/// consistent backdrop isolation at scroll offset 0 and during scrolling.
 class _FadeTop extends StatelessWidget {
   const _FadeTop({required this.child});
 
@@ -637,7 +675,6 @@ class GlassSegments extends StatelessWidget {
   final List<String> labels;
 
   void _select(int i) {
-    if (controller.index != i) Feel.tick();
     controller.animateTo(i);
   }
 
@@ -823,14 +860,16 @@ class TrajectoryTab extends ConsumerWidget {
       for (final item in items)
         if (item is UserChatItem) item,
     ];
-    String? promptOf(TurnTrace trace) {
+    UserChatItem? promptOf(TurnTrace trace) {
       for (final p in prompts) {
-        if (p.seq >= trace.startSeq && (trace.endSeq == null || p.seq <= trace.endSeq!)) {
-          return withoutAppNotes(p.text);
-        }
+        if (p.seq >= trace.startSeq && (trace.endSeq == null || p.seq <= trace.endSeq!)) return p;
       }
       return null;
     }
+
+    // Read in the chat, its prompt at the top; what covers the chat steps back.
+    void open(UserChatItem prompt) =>
+        ref.read(chatRevealProvider.notifier).reveal(sessionId, promptSeq: prompt.seq, toTurn: true);
 
     final ordered = turns.reversed.toList();
     return ListView(
@@ -842,14 +881,20 @@ class TrajectoryTab extends ConsumerWidget {
             index: i,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: _TurnCard(
-                sessionId: sessionId,
-                trace: trace,
-                prompt: promptOf(trace),
-                tools: tools,
-                skew: skew,
-                initiallyExpanded: i == 0,
-              ),
+              child: switch (promptOf(trace)) {
+                final prompt => _TurnCard(
+                  sessionId: sessionId,
+                  trace: trace,
+                  prompt: prompt == null ? null : withoutAppNotes(prompt.text),
+                  onOpen: prompt == null ? null : () => open(prompt),
+                  tools: tools,
+                  skew: skew,
+                  // A list of turns to pick from: finished ones start folded,
+                  // so the older ones are a short scroll away. One still
+                  // running starts open, its steps arriving live.
+                  initiallyExpanded: trace.running,
+                ),
+              },
             ),
           ),
         if (more.$1)
@@ -869,6 +914,9 @@ class TrajectoryTab extends ConsumerWidget {
   }
 }
 
+/// One turn: its number and when it started, what was asked, what it took. A
+/// tap reads it in the chat ([onOpen]); the chevron's strip at the right opens
+/// its steps here. Without a prompt to land on, the whole card opens the steps.
 class _TurnCard extends StatefulWidget {
   const _TurnCard({
     required this.sessionId,
@@ -876,12 +924,14 @@ class _TurnCard extends StatefulWidget {
     required this.tools,
     required this.skew,
     this.prompt,
+    this.onOpen,
     this.initiallyExpanded = false,
   });
 
   final String sessionId;
   final TurnTrace trace;
   final String? prompt;
+  final VoidCallback? onOpen;
   final Map<String, ToolChatItem> tools;
   final Duration skew;
   final bool initiallyExpanded;
@@ -935,6 +985,77 @@ class _TurnCardState extends State<_TurnCard> {
         ? LiveElapsed(since: trace.start, skew: widget.skew, builder: (context, elapsed) => child(elapsed))
         : child(null);
 
+    void toggle() => setState(() => _expanded = !_expanded);
+    final onOpen = widget.onOpen;
+    final label = AppType.tabular(theme.textTheme.labelMedium!.copyWith(color: dsh.textTertiary));
+
+    final summary = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              // On a narrow screen the time gives way first; the duration and
+              // the chevron keep their place at the end.
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        l10n.hubSessionTurn(trace.turn),
+                        style: label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Flexible(
+                      child: Text(
+                        ' · ${formatWhen(trace.start, now: runClock())}',
+                        style: label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (state != null && tone != null) ...[
+                      const SizedBox(width: 8),
+                      StatusChip(tone: tone, label: state),
+                    ],
+                  ],
+                ),
+              ),
+              live(duration),
+              const SizedBox(width: 2),
+              AnimatedRotation(
+                turns: _expanded ? 0.5 : 0,
+                duration: AppMotion.of(context, AppMotion.collapse),
+                curve: AppMotion.collapseCurve,
+                child: Icon(AppIcons.expand, size: 18, color: colors.onSurfaceVariant),
+              ),
+            ],
+          ),
+          if (prompt != null && prompt.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              prompt,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyLarge?.copyWith(fontSize: 15, height: 1.5, color: colors.onSurface),
+            ),
+          ],
+          if (facts.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              facts.join(' · '),
+              style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: dsh.textTertiary)),
+            ),
+          ],
+        ],
+      ),
+    );
+
     return GlassSurface(
       tier: GlassTier.card,
       borderRadius: AppShape.radiusLg,
@@ -946,62 +1067,38 @@ class _TurnCardState extends State<_TurnCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Semantics(
-              button: true,
-              expanded: _expanded,
-              child: InkWell(
-                onTap: () => setState(() => _expanded = !_expanded),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            l10n.hubSessionTurn(trace.turn),
-                            style: AppType.tabular(theme.textTheme.labelMedium!.copyWith(color: dsh.textTertiary)),
-                          ),
-                          if (state != null && tone != null) ...[
-                            const SizedBox(width: 8),
-                            StatusChip(tone: tone, label: state),
-                          ],
-                          const Spacer(),
-                          live(duration),
-                          const SizedBox(width: 2),
-                          AnimatedRotation(
-                            turns: _expanded ? 0.5 : 0,
-                            duration: AppMotion.of(context, AppMotion.collapse),
-                            curve: AppMotion.collapseCurve,
-                            child: Icon(AppIcons.expand, size: 18, color: colors.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                      if (prompt != null && prompt.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          prompt,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontSize: 15,
-                            height: 1.5,
-                            color: colors.onSurface,
-                          ),
-                        ),
-                      ],
-                      if (facts.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          facts.join(' · '),
-                          style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: dsh.textTertiary)),
-                        ),
-                      ],
-                    ],
+            if (onOpen == null)
+              Semantics(
+                button: true,
+                expanded: _expanded,
+                child: InkWell(onTap: toggle, child: summary),
+              )
+            else
+              // The chevron draws where it always has; its strip lies over the
+              // card's right edge and takes the taps there.
+              Stack(
+                children: [
+                  Semantics(
+                    container: true,
+                    button: true,
+                    hint: l10n.hubSessionShowInChat,
+                    child: InkWell(onTap: onOpen, child: summary),
                   ),
-                ),
+                  PositionedDirectional(
+                    top: 0,
+                    bottom: 0,
+                    end: 0,
+                    width: 48,
+                    child: Semantics(
+                      container: true,
+                      button: true,
+                      expanded: _expanded,
+                      label: _expanded ? l10n.commonCollapse : l10n.hubSessionShowSteps,
+                      child: InkWell(onTap: toggle),
+                    ),
+                  ),
+                ],
               ),
-            ),
             ExpandReveal(
               open: _expanded,
               child: Column(
@@ -1048,19 +1145,12 @@ class _ChangesTabState extends ConsumerState<ChangesTab> {
     if (identical(_inputs, inputs) || _inputs == inputs) return;
     _inputs = inputs;
     _files = sessionChangesOf(tools);
-    final turnOf = <String, int>{
-      for (final trace in turns)
-        for (final span in trace.spans)
-          if (span.callId != null) span.callId!: trace.turn,
-    };
-    _lastTurn = {for (final file in _files) file.shownPath: ?turnOf[file.lastCallId]};
+    _lastTurn = changesLastTurn(_files, turns);
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final dsh = DshColors.of(context);
     final tools = watchToolItems(ref, widget.sessionId);
     final turns = ref.watch(chatProvider(widget.sessionId).select((s) => s.turns));
     _derive(tools, turns);
@@ -1068,10 +1158,54 @@ class _ChangesTabState extends ConsumerState<ChangesTab> {
     if (files.isEmpty) {
       return _Empty(l10n.hubSessionNoChanges, icon: AppIcons.diff, message: l10n.hubSessionShellChangesHint);
     }
+    return ChangesList(
+      files: files,
+      lastTurn: _lastTurn,
+      padding: _listPadding(context),
+      sessionId: widget.sessionId,
+      backend: 'dsh',
+    );
+  }
+}
+
+/// The round that last changed each of [files] (by its shown path), from [turns].
+Map<String, int> changesLastTurn(List<FileChange> files, List<TurnTrace> turns) {
+  final turnOf = <String, int>{
+    for (final trace in turns)
+      for (final span in trace.spans)
+        if (span.callId != null) span.callId!: trace.turn,
+  };
+  return {for (final file in files) file.shownPath: ?turnOf[file.lastCallId]};
+}
+
+/// [files] (not empty) as 改动 lists them: how many and how much, then a row per
+/// file opening its merged diff, tagged with the round that last changed it
+/// ([lastTurn]), and where the figures come from.
+class ChangesList extends StatelessWidget {
+  const ChangesList({
+    super.key,
+    required this.files,
+    required this.lastTurn,
+    required this.padding,
+    this.sessionId,
+    this.backend = 'dsh',
+  });
+
+  final List<FileChange> files;
+  final Map<String, int> lastTurn;
+  final EdgeInsetsGeometry padding;
+  final String? sessionId;
+  final String backend;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final dsh = DshColors.of(context);
     final added = files.fold(0, (sum, f) => sum + f.added);
     final removed = files.fold(0, (sum, f) => sum + f.removed);
     return ListView(
-      padding: _listPadding(context),
+      padding: padding,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
@@ -1097,14 +1231,20 @@ class _ChangesTabState extends ConsumerState<ChangesTab> {
                   title: file.fileName,
                   subtitle: [
                     if (file.directory.isNotEmpty) file.directory,
-                    if (_lastTurn[file.shownPath] case final turn?) l10n.hubSessionTurn(turn),
+                    if (lastTurn[file.shownPath] case final turn?) l10n.hubSessionTurn(turn),
                     if (file.edits > 1) l10n.hubSessionEditCount(file.edits),
                   ].join(' · '),
                   trailing: DiffCounts(added: file.added, removed: file.removed),
                   chevron: true,
-                  onTap: () =>
-                      Navigator.of(context)
-                          .push(ChangeDiffPage.route(files, initialIndex: i, title: l10n.hubSessionChanges)),
+                  onTap: () => Navigator.of(context).push(
+                    ChangeDiffPage.route(
+                      files,
+                      initialIndex: i,
+                      title: l10n.hubSessionChanges,
+                      sessionId: sessionId,
+                      backend: backend,
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -1119,23 +1259,31 @@ class _ChangesTabState extends ConsumerState<ChangesTab> {
 // 进度 (progress)
 
 /// How far [goal] is: its glyph, colour and word, and the rounds it has run.
-IconData goalIcon(SessionGoal goal) => switch (goal.phase) {
+IconData goalIcon(SessionGoal goal) => goalPhaseIcon(goal.phase);
+
+Color goalColor(BuildContext context, SessionGoal goal) => goalPhaseColor(context, goal.phase);
+
+String goalState(SessionGoal goal) => goalPhaseState(goal.phase, blockedReason: goal.blockedReason);
+
+/// A goal's glyph, colour and word by its phase (`active` / `paused` / `blocked` /
+/// `complete`), for any agent's goal.
+IconData goalPhaseIcon(String phase) => switch (phase) {
   'complete' => AppIcons.success,
   'blocked' => AppIcons.error,
   'paused' => AppIcons.paused,
   _ => AppIcons.goal,
 };
 
-Color goalColor(BuildContext context, SessionGoal goal) => switch (goal.phase) {
+Color goalPhaseColor(BuildContext context, String phase) => switch (phase) {
   'complete' => DshColors.of(context).success,
   'blocked' => DshColors.of(context).warning,
   'paused' => Theme.of(context).colorScheme.onSurfaceVariant,
   _ => Theme.of(context).colorScheme.primary,
 };
 
-String goalState(SessionGoal goal) => switch (goal.phase) {
+String goalPhaseState(String phase, {String? blockedReason}) => switch (phase) {
   'complete' => appL10n.commonCompleted,
-  'blocked' => switch (goal.blockedReason) {
+  'blocked' => switch (blockedReason) {
     final reason? => appL10n.hubSessionBlockedReason(reason),
     null => appL10n.hubSessionBlocked,
   },
@@ -1158,9 +1306,7 @@ class ProgressTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final dsh = DshColors.of(context);
+    final colors = Theme.of(context).colorScheme;
     final panels = ref.watch(sessionPanelsProvider(sessionId));
     final logged = ref.watch(chatProvider(sessionId).select((s) => s.todos));
     final todos = panels.todos ?? logged ?? const <TodoItem>[];
@@ -1168,22 +1314,13 @@ class ProgressTab extends ConsumerWidget {
     if (goal == null && todos.isEmpty && !panels.planActive) {
       return _Empty(l10n.hubSessionNoGoal, icon: AppIcons.todo, message: l10n.hubSessionGoalHint);
     }
-    final done = todos.where((t) => t.status == 'completed').length;
     final sections = <Widget>[
       if (goal != null)
-        ListPageCard(
-          title: l10n.hubSessionGoal,
-          children: [
-            _TextBlock(
-              child: Text(goal.objective, style: theme.textTheme.bodyLarge?.copyWith(fontSize: 15, height: 1.6)),
-            ),
-            ListPageRow(
-              icon: goalIcon(goal),
-              iconColor: goalColor(context, goal),
-              title: goalState(goal),
-              meta: goalRounds(goal),
-            ),
-          ],
+        GoalCard(
+          objective: goal.objective,
+          phase: goal.phase,
+          blockedReason: goal.blockedReason,
+          meta: goalRounds(goal),
         ),
       if (panels.planActive || panels.planPending)
         ListPageCard(
@@ -1196,23 +1333,7 @@ class ProgressTab extends ConsumerWidget {
             ),
           ],
         ),
-      if (todos.isNotEmpty)
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: Row(
-                children: [
-                  Text(l10n.hubSessionTodos, style: theme.textTheme.labelLarge?.copyWith(color: dsh.textTertiary)),
-                  const Spacer(),
-                  TodoProgress(done: done, total: todos.length, barWidth: 64, showLabel: false),
-                ],
-              ),
-            ),
-            ListPageCard(children: [for (final todo in todos) _TodoRow(todo: todo)]),
-          ],
-        ),
+      if (todos.isNotEmpty) TodoListSection(todos: todos),
     ];
     return ListView(
       padding: _listPadding(context),
@@ -1221,6 +1342,65 @@ class ProgressTab extends ConsumerWidget {
           if (i > 0) const SizedBox(height: 24),
           FadeSlideIn(index: i, child: section),
         ],
+      ],
+    );
+  }
+}
+
+/// 目标: what it is after, then how far it is ([phase], see [goalPhaseState]) and
+/// [meta] beside it (the rounds it has run, the budget spent).
+class GoalCard extends StatelessWidget {
+  const GoalCard({super.key, required this.objective, required this.phase, this.blockedReason, this.meta});
+
+  final String objective;
+  final String phase;
+  final String? blockedReason;
+  final String? meta;
+
+  @override
+  Widget build(BuildContext context) => ListPageCard(
+    title: context.l10n.hubSessionGoal,
+    children: [
+      _TextBlock(
+        child: Text(objective, style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontSize: 15, height: 1.6)),
+      ),
+      ListPageRow(
+        icon: goalPhaseIcon(phase),
+        iconColor: goalPhaseColor(context, phase),
+        title: goalPhaseState(phase, blockedReason: blockedReason),
+        meta: meta,
+      ),
+    ],
+  );
+}
+
+/// 待办 with how many are done, then every item ([todos] is not empty).
+class TodoListSection extends StatelessWidget {
+  const TodoListSection({super.key, required this.todos});
+
+  final List<TodoItem> todos;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final done = todos.where((t) => t.status == 'completed').length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+          child: Row(
+            children: [
+              Text(
+                context.l10n.hubSessionTodos,
+                style: theme.textTheme.labelLarge?.copyWith(color: DshColors.of(context).textTertiary),
+              ),
+              const Spacer(),
+              TodoProgress(done: done, total: todos.length, barWidth: 64, showLabel: false),
+            ],
+          ),
+        ),
+        ListPageCard(children: [for (final todo in todos) _TodoRow(todo: todo)]),
       ],
     );
   }

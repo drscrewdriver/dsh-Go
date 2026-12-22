@@ -111,6 +111,7 @@
   "pluginsHostInstallBlocked": "这台主机不能从这里安装插件",
   "pluginsInstallFailed": "安装失败",
   "pluginsAfterRestart": "重启后生效",
+  "pluginsPhoneSkillNotCarried": "已导入文件；手机技能不会随分享生效，要在这台手机上重新学",
   "pluginsSettingsChanged": "设置刚被改过",
   "pluginsWriteFailed": "没能写入",
   "pluginsHostUnreachable": "没能连上主机",
@@ -155,11 +156,14 @@
   "pluginsMarketLoadFailed": "插件目录没打开",
   "pluginsMarketInvalid": "目录格式有误",
   "pluginsAll": "全部",
-  "pluginsMarketCount": "{count} 个插件 · 来自 dshfind",
+  "pluginsMarketCount": "{count} 个插件 · 来自 {source}",
   "@pluginsMarketCount": {
     "placeholders": {
       "count": {
         "type": "int"
+      },
+      "source": {
+        "type": "String"
       }
     }
   },
@@ -560,6 +564,16 @@
   "pluginsBackgroundNoApprovalAlerts": "后台运行时，待确认操作不会提醒",
   "pluginsDoneNotificationsOff": "「一轮结束」通知已关闭",
   "pluginsBackgroundNoDoneAlerts": "后台运行时，任务完成或出错不会提醒",
+  "pluginsFailedNotificationsOff": "「出错提醒」通知已关闭",
+  "pluginsBackgroundNoFailedAlerts": "后台运行时，任务出错不会提醒",
+  "pluginsSendTestNotification": "发送测试通知",
+  "pluginsSendTestNotificationSubtitle": "验证声音、横幅和锁屏提醒是否正常",
+  "pluginsSendTestAction": "测试",
+  "pluginsTestNotificationTitle": "测试通知",
+  "pluginsTestNotificationBody": "通知、声音与横幅已正常工作",
+  "pluginsTestNotificationPublic": "DSH 通知测试",
+  "pluginsTestNotificationSent": "已发送测试通知",
+  "pluginsTestNotificationBlocked": "系统通知未开启，无法显示测试通知",
   "pluginsTurnOn": "去开启",
   "pluginsNotificationsDescription": "完成回复或需要你确认时提醒",
   "pluginsAllowNotifications": "允许通知",
@@ -848,6 +862,69 @@
         "type": "int"
       },
       "total": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginsWorkshopSection": "创意工坊作品",
+  "pluginsWorkshopCount": "{count} 件工坊作品",
+  "@pluginsWorkshopCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginsWorkshopNotFound": "工坊目录中未找到",
+  "pluginsWorkshopUnavailable": "当前无法从工坊安装",
+  "pluginsWorkshopNeedHostForPlugins": "需要连接可安装插件的主机",
+  "pluginsWorkshopShareTitle": "分享桌搭",
+  "pluginsWorkshopShareDefaultName": "我的桌搭",
+  "pluginsWorkshopShareNameHint": "合集名称（选填）",
+  "pluginsWorkshopKindPet": "像素宠物",
+  "pluginsWorkshopKindCompanion": "伙伴",
+  "pluginsWorkshopKindTheme": "主题包",
+  "pluginsWorkshopInstallFailed": "没能从工坊安装",
+  "connectorsTitle": "连接器与 MCP",
+  "connectorsEntrySubtitle": "官方连接器的账号，和主机上的 MCP 服务器",
+  "connectorsHint": "飞书、钉钉这些官方连接器，和主机上运行的 MCP 服务器。点开一个连接器登录它的账号。",
+  "connectorsAccounts": "账号",
+  "connectorsServers": "MCP 服务器",
+  "connectorsEmpty": "还没有连接器或 MCP 服务器",
+  "connectorsEmptyHint": "在插件里打开飞书、钉钉、Notion 这类官方连接器，或在主机配置里加 MCP 服务器",
+  "connectorsFailed": "没成功，请重试",
+  "connectorsActions": "更多操作",
+  "connectorsProbe": "测试连接",
+  "connectorsRestart": "重启",
+  "connectorsStateConnected": "已连接",
+  "connectorsStateConnecting": "连接中",
+  "connectorsStateAuthorize": "需要授权",
+  "connectorsStateFailed": "出错了",
+  "connectorsStateStopped": "已停止",
+  "connectorsRemoved": "已从配置里删除，清理没完成",
+  "connectorsProbeOk": "连通了，用了 {ms} 毫秒",
+  "@connectorsProbeOk": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "connectorsProbeFailed": "没连通",
+  "connectorsTools": "提供 {count} 个工具",
+  "@connectorsTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connectorsToolsTruncated": "工具太多，只列出了一部分",
+  "connectorsStateTools": "已连接 · {count} 个工具",
+  "connectorsStateCredentials": "缺少凭据",
+  "@connectorsStateTools": {
+    "placeholders": {
+      "count": {
         "type": "int"
       }
     }

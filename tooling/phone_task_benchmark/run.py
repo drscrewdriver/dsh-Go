@@ -132,13 +132,13 @@ async def scenario_run(scenario, args):
             "native_internal_output_chars": report["native"]["native_output_chars"],
             "elapsed_ms": report["native"]["elapsed_ms"],
         }
-    except Exception as error:
+    except (Exception, asyncio.CancelledError) as error:
         report["fixture_error"] = f"{type(error).__name__}: {error}"
         report["main_mcp"] = records
         raise
     finally:
         try:
-            (folder / "result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+            (folder / "result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         finally:
             try:
                 if dart is not None:

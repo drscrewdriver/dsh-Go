@@ -41,16 +41,18 @@ import '../common/page_hero.dart' show HeroStat;
 import '../common/think_glyph.dart';
 import '../features/feature_format.dart' show agentPresetName, permissionName;
 import '../features/jobs_page.dart' show JobRow, openJobOutput;
+import '../plugins/native/native_context_actions.dart' show NativeOverviewCards;
 import '../plugins/native/native_taps.dart' show runNativeAction;
 import '../shell/adaptive/adaptive_layout.dart' show DetailPresentation;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../workspace/text_prompt.dart';
+import 'exec_host_sheet.dart';
 import 'pull_request_panel.dart';
 import 'session_detail_page.dart';
 
 /// How many rows a card lists before 「还有 N 个」.
-const _rows = 3;
+const panelCardRows = 3;
 
 class ConversationOverview extends ConsumerWidget {
   const ConversationOverview({super.key, required this.sessionId});
@@ -68,6 +70,7 @@ class ConversationOverview extends ConsumerWidget {
         _Title(sessionId: sessionId, listed: summary?.title),
         _Figures(sessionId: sessionId),
         _Basics(sessionId: sessionId, cwd: summary?.cwd),
+        NativeOverviewCards(sessionId: sessionId),
         _Progress(sessionId: sessionId),
         _Jobs(sessionId: sessionId),
         _Subagents(sessionId: sessionId),
@@ -102,8 +105,8 @@ void _openTab(BuildContext context, String sessionId, SessionTab tab) => openCon
 
 /// A card on the panel's 16 edge, rows touching, [title] (if any) small above it,
 /// leading to the full tab.
-class _Card extends StatelessWidget {
-  const _Card({required this.children, this.title, this.summary, this.onMore});
+class PanelCard extends StatelessWidget {
+  const PanelCard({super.key, required this.children, this.title, this.summary, this.onMore});
 
   final String? title;
 
@@ -186,8 +189,8 @@ class _Card extends StatelessWidget {
 }
 
 /// 「还有 N 个」 at a card's foot, to the full tab.
-class _More extends StatelessWidget {
-  const _More({required this.label, required this.onTap});
+class PanelMore extends StatelessWidget {
+  const PanelMore({super.key, required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
@@ -327,8 +330,6 @@ class _Figures extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final dsh = DshColors.of(context);
     final turns = ref.watch(chatProvider(sessionId).select((s) => s.turns));
     final skew = ref.watch(chatProvider(sessionId).select((s) => s.clockSkew));
     final files = sessionChangesOf(watchToolItems(ref, sessionId)).length;
@@ -361,11 +362,11 @@ class _Figures extends ConsumerWidget {
       l10n.hubSessionChangedFiles,
       l10n.hubSessionTokenSpeed,
     ];
-    return _Card(
+    return PanelCard(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-          child: _FourOrTwo(
+          child: PanelFigures(
             labels: labels,
             labelStyle: small,
             children: [
@@ -401,62 +402,107 @@ class _Figures extends ConsumerWidget {
             ],
           ),
         ),
-        InkWell(
-          key: const ValueKey('overview-context'),
+        PanelContextRow(
+          fraction: fraction,
+          used: usage.contextTokens,
+          window: window,
+          hasTokens: usage.hasTokens,
+          facts: facts,
           onTap: () => _openTab(context, sessionId, SessionTab.context),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Text(l10n.hubTabContext, style: theme.textTheme.bodyMedium),
-                    const Spacer(),
-                    if (fraction != null && window != null)
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: formatPercent(fraction),
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: fraction >= 0.6 ? contextTone(context, fraction) : colors.onSurface,
-                              ),
-                            ),
-                            TextSpan(text: '  ${formatTokens(usage.contextTokens ?? 0)} / ${formatTokens(window)}'),
-                          ],
-                        ),
-                        style: AppType.tabular(small.copyWith(color: colors.onSurfaceVariant)),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                UsageBar(fraction: fraction ?? 0, color: contextTone(context, fraction ?? 0)),
-                const SizedBox(height: 8),
-                Text(
-                  fraction == null
-                      ? (usage.hasTokens ? l10n.activityUsageWaiting : l10n.activityUsageAfterMessage)
-                      : fraction > 0.85
-                      ? l10n.activityUsageContextFull
-                      : facts.join(' · '),
-                  style: AppType.tabular(
-                    small.copyWith(color: fraction != null && fraction > 0.85 ? dsh.warning : dsh.textTertiary),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
       ],
     );
   }
 }
 
+/// The figures card's 上下文 row: how full the window is, its bar, and under it the
+/// tokens spent (or that it is nearly full, or still waiting for a figure).
+class PanelContextRow extends StatelessWidget {
+  const PanelContextRow({
+    super.key,
+    required this.fraction,
+    required this.used,
+    required this.window,
+    required this.hasTokens,
+    required this.facts,
+    required this.onTap,
+  });
+
+  final double? fraction;
+  final int? used;
+  final int? window;
+
+  /// Tokens have been counted: a missing [fraction] is on its way.
+  final bool hasTokens;
+
+  /// The line under the bar while the window has room.
+  final List<String> facts;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dsh = DshColors.of(context);
+    final small = theme.textTheme.bodySmall!;
+    final (fraction, window) = (this.fraction, this.window);
+    return InkWell(
+      key: const ValueKey('overview-context'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(l10n.hubTabContext, style: theme.textTheme.bodyMedium),
+                const Spacer(),
+                if (fraction != null && window != null)
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: formatPercent(fraction),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: fraction >= 0.6 ? contextTone(context, fraction) : colors.onSurface,
+                          ),
+                        ),
+                        TextSpan(text: '  ${formatTokens(used ?? 0)} / ${formatTokens(window)}'),
+                      ],
+                    ),
+                    style: AppType.tabular(small.copyWith(color: colors.onSurfaceVariant)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            UsageBar(fraction: fraction ?? 0, color: contextTone(context, fraction ?? 0)),
+            if (fraction == null || fraction > 0.85 || facts.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                fraction == null
+                    ? (hasTokens ? l10n.activityUsageWaiting : l10n.activityUsageAfterMessage)
+                    : fraction > 0.85
+                    ? l10n.activityUsageContextFull
+                    : facts.join(' · '),
+                style: AppType.tabular(
+                  small.copyWith(color: fraction != null && fraction > 0.85 ? dsh.warning : dsh.textTertiary),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Four figures in a row while the widest label fits a quarter of the card, two by
 /// two when it doesn't (a narrow panel, large text, longer words).
-class _FourOrTwo extends StatelessWidget {
-  const _FourOrTwo({required this.labels, required this.labelStyle, required this.children});
+class PanelFigures extends StatelessWidget {
+  const PanelFigures({super.key, required this.labels, required this.labelStyle, required this.children});
 
   final List<String> labels;
   final TextStyle labelStyle;
@@ -499,6 +545,11 @@ class _FourOrTwo extends StatelessWidget {
 // Where and how it runs: workspace, model, thinking depth, permissions, plan mode,
 // preset, host and its version; what is scheduled for it, what plugins can do to it.
 
+/// Narrow for the text size (the card is the panel less its 16 edges): a settings
+/// row's value goes under its label, where both keep their words instead of squeezing.
+bool panelValueUnder(BuildContext context, BoxConstraints constraints) =>
+    constraints.maxWidth - 32 < MediaQuery.textScalerOf(context).scale(250);
+
 class _Basics extends ConsumerWidget {
   const _Basics({required this.sessionId, required this.cwd});
 
@@ -536,9 +587,7 @@ class _Basics extends ConsumerWidget {
     final effective = model ?? catalog?.defaultSelection;
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Narrow for the text size (the card is the panel less its 16 edges): a value
-        // goes under its label, where both keep their words instead of squeezing.
-        final under = constraints.maxWidth - 32 < MediaQuery.textScalerOf(context).scale(250);
+        final under = panelValueUnder(context, constraints);
         return _settings(context, ref, under: under, readOnly: readOnly, effective: effective, catalog: catalog);
       },
     );
@@ -587,7 +636,7 @@ class _Basics extends ConsumerWidget {
       subtitle: under ? value : null,
       onTap: onTap,
     );
-    return _Card(
+    return PanelCard(
       children: [
         if (workspace != null)
           setting(
@@ -635,6 +684,7 @@ class _Basics extends ConsumerWidget {
           title: l10n.shellPanelHost,
           value: connection?.label ?? l10n.commonThisPhone,
         ),
+        ExecHostRow(sessionId: sessionId, under: under, readOnly: readOnly),
         if (version != null)
           setting(
             key: const ValueKey('overview-version'),
@@ -677,18 +727,13 @@ class _Progress extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final dsh = DshColors.of(context);
     final panels = ref.watch(sessionPanelsProvider(sessionId));
     final logged = ref.watch(chatProvider(sessionId).select((s) => s.todos));
     final todos = panels.todos ?? logged ?? const <TodoItem>[];
     final goal = panels.goal;
     if (goal == null && todos.isEmpty) return const SizedBox.shrink();
-    final done = todos.where((t) => t.status == 'completed').length;
-    final open = [...todos.where((t) => t.status != 'completed')];
     void more() => _openTab(context, sessionId, SessionTab.progress);
-    return _Card(
+    return PanelCard(
       title: l10n.hubTabProgress,
       onMore: more,
       children: [
@@ -702,39 +747,49 @@ class _Progress extends ConsumerWidget {
             onTap: more,
             chevron: false,
           ),
-        if (todos.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(ListPageRow.horizontal, 12, ListPageRow.horizontal, 8),
-            child: Row(
-              children: [
-                Text(l10n.hubSessionTodos, style: theme.textTheme.bodyMedium),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: UsageBar(
-                    fraction: done / todos.length,
-                    color: done == todos.length ? dsh.success : colors.primary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  '$done/${todos.length}',
-                  style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: colors.onSurfaceVariant)),
-                ),
-              ],
-            ),
-          ),
-          for (final todo in open.take(_rows))
-            ListPageRow(
-              icon: todo.status == 'in_progress' ? AppIcons.inProgress : AppIcons.pending,
-              iconColor: todo.status == 'in_progress' ? colors.primary : dsh.textTertiary,
-              title: todo.content,
-              titleMaxLines: 2,
-            ),
-          if (open.length > _rows) _More(label: l10n.shellPanelTodosLeft(open.length - _rows), onTap: more),
-        ],
+        if (todos.isNotEmpty) ...panelTodoRows(context, todos, onMore: more),
       ],
     );
   }
+}
+
+/// The 进度 card's to-do list: 「待办 ▬▬▬ 2/5」, then the first open items and
+/// 「还有 N 项待办」 ([onMore]). [todos] is not empty.
+List<Widget> panelTodoRows(BuildContext context, List<TodoItem> todos, {required VoidCallback onMore}) {
+  final l10n = context.l10n;
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  final dsh = DshColors.of(context);
+  final done = todos.where((t) => t.status == 'completed').length;
+  final open = [...todos.where((t) => t.status != 'completed')];
+  return [
+    Padding(
+      padding: const EdgeInsets.fromLTRB(ListPageRow.horizontal, 12, ListPageRow.horizontal, 8),
+      child: Row(
+        children: [
+          Text(l10n.hubSessionTodos, style: theme.textTheme.bodyMedium),
+          const SizedBox(width: 12),
+          Expanded(
+            child: UsageBar(fraction: done / todos.length, color: done == todos.length ? dsh.success : colors.primary),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            '$done/${todos.length}',
+            style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: colors.onSurfaceVariant)),
+          ),
+        ],
+      ),
+    ),
+    for (final todo in open.take(panelCardRows))
+      ListPageRow(
+        icon: todo.status == 'in_progress' ? AppIcons.inProgress : AppIcons.pending,
+        iconColor: todo.status == 'in_progress' ? colors.primary : dsh.textTertiary,
+        title: todo.content,
+        titleMaxLines: 2,
+      ),
+    if (open.length > panelCardRows)
+      PanelMore(label: l10n.shellPanelTodosLeft(open.length - panelCardRows), onTap: onMore),
+  ];
 }
 
 // -----------------------------------------------------------------------------
@@ -752,18 +807,19 @@ class _Jobs extends ConsumerWidget {
     if (jobs.isEmpty) return const SizedBox.shrink();
     final live = jobs.where((job) => job.live).length;
     void more() => _openTab(context, sessionId, SessionTab.jobs);
-    return _Card(
+    return PanelCard(
       title: l10n.featuresJobs,
       summary: live > 0 ? Text(l10n.botsRunningCount(live)) : null,
       onMore: more,
       children: [
-        for (final job in jobs.take(_rows))
+        for (final job in jobs.take(panelCardRows))
           JobRow(
             key: ValueKey('overview-job|${job.id}'),
             job: job,
             onTap: () => openJobOutput(context, sessionId, job),
           ),
-        if (jobs.length > _rows) _More(label: l10n.shellPanelMore(jobs.length - _rows), onTap: more),
+        if (jobs.length > panelCardRows)
+          PanelMore(label: l10n.shellPanelMore(jobs.length - panelCardRows), onTap: more),
       ],
     );
   }
@@ -783,12 +839,12 @@ class _Subagents extends ConsumerWidget {
     final nodes = ref.watch(subagentLineageProvider(sessionId));
     if (nodes.isEmpty) return const SizedBox.shrink();
     void more() => _openTab(context, sessionId, SessionTab.subagents);
-    return _Card(
+    return PanelCard(
       title: l10n.hubTabSubagents,
       summary: Text(lineageSubtitle(nodes) ?? lineageTitle(nodes)),
       onMore: more,
       children: [
-        for (final node in nodes.take(_rows))
+        for (final node in nodes.take(panelCardRows))
           SubagentRow(
             node: node,
             onOpen: (node) {
@@ -796,7 +852,8 @@ class _Subagents extends ConsumerWidget {
               ConversationPanelClose.of(context);
             },
           ),
-        if (nodes.length > _rows) _More(label: l10n.shellPanelMore(nodes.length - _rows), onTap: more),
+        if (nodes.length > panelCardRows)
+          PanelMore(label: l10n.shellPanelMore(nodes.length - panelCardRows), onTap: more),
       ],
     );
   }

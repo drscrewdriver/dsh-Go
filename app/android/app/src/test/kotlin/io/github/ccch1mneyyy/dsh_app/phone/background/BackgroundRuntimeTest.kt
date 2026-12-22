@@ -1,12 +1,84 @@
 package io.github.ccch1mneyyy.dsh_app.phone.background
 
 import io.github.ccch1mneyyy.dsh_app.phone.ActionResult
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneCore
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneScreen
 import io.github.ccch1mneyyy.dsh_app.phone.ScreenSnapshot
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class BackgroundRuntimeTest {
+    @Test fun aPartialPostreadGetsOneFreshSampleWithoutAnotherPollingWindow() {
+        for (recovers in listOf(false, true)) {
+            var time = 0L
+            var reads = 0
+            val partial = frame(listOf(fact(1)), complete = false)
+            val complete = frame(listOf(fact(1), fact(2)), id = "b2")
+            val result = BackgroundRuntime.poll(partial, 3_000, { 10_000 - time }, { time },
+                sleep = { time += it }, cancelled = { false },
+                read = { reads++; if (recovers && reads == 2) complete else partial },
+                ready = { it.complete && it.formatted.hidden == 0 },
+                same = BackgroundRuntime::same, changed = { true }, refreshIncomplete = true)
+            assertEquals(if (recovers) complete else partial, result.value)
+            assertEquals(2, reads)
+            assertEquals(250L, time)
+            assertEquals(250L, result.waitMs)
+            assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
+        }
+    }
+
+    @Test fun aPartialPostreadDoesNotReadAgainAtTheOriginalDeadline() {
+        var time = 0L
+        var reads = 0
+        val partial = frame(listOf(fact(1)), complete = false)
+        val result = BackgroundRuntime.poll(partial, 250, { 10_000 - time }, { time },
+            sleep = { time += it }, cancelled = { false }, read = { reads++; partial },
+            ready = { false }, same = BackgroundRuntime::same, changed = { true }, refreshIncomplete = true)
+        assertSame(partial, result.value)
+        assertEquals(0, reads)
+        assertEquals(250L, result.waitMs)
+    }
+
+    @Test fun repairTargetIdentityIgnoresOnlyTheOptionalBackgroundDismissalPermission() {
+        val node = Element(2, "按钮", "Continue", Region.MIDDLE, packageName = "example.app",
+            viewId = "example.app:id/continue", bounds = ElementBounds(10, 20, 100, 70))
+        fun captured(element: Element = node, descriptionSafe: Boolean) = frame(listOf(
+            BackgroundRuntime.Fact(element, true, false, false, dismissDescriptionSafe = descriptionSafe)))
+            .formatted.elements.single()
+        // Normal screen() keeps this positive permission in a safe single-window context.
+        // detailedElements() for the same dispatch tree omits it by default.
+        val published = captured(descriptionSafe = true)
+        val dispatch = captured(descriptionSafe = false)
+        assertNotEquals(published.fingerprint, dispatch.fingerprint)
+        assertEquals(published.observationKey, dispatch.observationKey)
+        assertTrue(PhoneCore.sameRepairDispatchTarget(PhoneScreen.BACKGROUND, published, dispatch))
+        assertFalse(PhoneCore.sameRepairDispatchTarget(PhoneScreen.MAIN, published, dispatch))
+        for (other in listOf(node.copy(viewId = "example.app:id/other"), node.copy(label = "Other"),
+            node.copy(role = "文本"), node.copy(bounds = ElementBounds(10, 120, 100, 170)))) {
+            assertFalse(PhoneCore.sameRepairDispatchTarget(PhoneScreen.BACKGROUND, published,
+                captured(other, descriptionSafe = false)))
+        }
+    }
+
+    @Test fun adaptedInputKeepsTheNativeIdentityWhenItsFocusAndBoundsChange() {
+        val original = Element(1, "输入框", "Query", Region.MIDDLE, packageName = "example.app",
+            isEditable = true, viewId = "example.app:id/query", bounds = ElementBounds(10, 20, 100, 70),
+            nativeWindowId = 7, nativeBounds = ElementBounds(10, 20, 100, 70),
+            nativeLabelHash = "full-query-label", nativeIdentityCount = 1, nativeCaptureComplete = true)
+        val moved = original.copy(bounds = ElementBounds(10, 120, 100, 170), nativeBounds = ElementBounds(10, 120, 100, 170))
+        val before = frame(listOf(BackgroundRuntime.Fact(original, false, false, false))).formatted.elements.single()
+        val after = frame(listOf(BackgroundRuntime.Fact(moved, false, false, true))).formatted.elements.single()
+        assertEquals(BackgroundTargetMatch.reference(original)!!.identity, before.dispatchIdentity)
+        assertEquals(before.dispatchIdentity, after.dispatchIdentity)
+        assertEquals(1, before.dispatchIdentityCount)
+        assertTrue(before.dispatchCaptureComplete)
+        assertNotEquals(before.observationKey, after.observationKey)
+        val another = frame(listOf(BackgroundRuntime.Fact(moved.copy(nativeLabelHash = "other-full-label"),
+            false, false, true))).formatted.elements.single()
+        assertNotEquals(after.dispatchIdentity, another.dispatchIdentity)
+    }
+
     private fun fact(id: Int, label: String = "item", indent: Int = 0, list: Boolean = false,
                      input: Boolean = false, focused: Boolean = false, password: Boolean = false,
                      secret: Boolean = false, marked: Boolean = false, sensitive: Boolean = false) = BackgroundRuntime.Fact(
@@ -16,13 +88,13 @@ class BackgroundRuntimeTest {
         dismissDescriptionSafe = true)
 
     private fun frame(facts: List<BackgroundRuntime.Fact>, complete: Boolean = true, hidden: Int = 0,
-                      id: String = "b1", keyboard: Boolean? = false, secure: Boolean = false, singleWindow: Boolean = true) =
-        BackgroundRuntime.frame(ScreenSnapshot(id, "screen $id", "Example", "example.app", secure = secure),
+                      id: String = "b1", keyboard: Boolean? = false, secure: Boolean = false, singleWindow: Boolean = true, contentHidden: Boolean = false) =
+        BackgroundRuntime.frame(ScreenSnapshot(id, "screen $id", "Example", "example.app", secure = secure, hidden = contentHidden),
             facts, complete, hidden, true, keyboard, singleWindow)
 
-    @Test fun theSameFreshSensitiveCaptureRefusesBeforeDispatchAndPublishesARealId() {
-        for (secure in listOf(false, true)) {
-            val fresh = frame(listOf(fact(1, input = true, password = !secure)), id = "b0", secure = secure)
+    @Test fun onlyHiddenContentRefusesBeforeDispatchAndPublishesARealId() {
+        for (hidden in listOf(false, true)) {
+            val fresh = frame(listOf(fact(1, input = true, password = !hidden)), id = "b0", contentHidden = hidden)
             var reads = 0; var publications = 0; var dispatches = 0
             var accepted: RuntimeFrame? = null
             val wait = RuntimeWait({ 1_000 }, onBeforeDispatch = { accepted = it }, stopOnSensitive = true)
@@ -32,12 +104,12 @@ class BackgroundRuntimeTest {
                 it.snapshot.copy(id = "b7")
             })
             val result = refused ?: run { dispatches++; ActionResult(true, "dispatched") }
-            assertFalse(result.ok)
-            assertEquals("b7", result.screen?.id)
+            assertEquals(!hidden, result.ok)
+            assertEquals(if (hidden) "b7" else null, result.screen?.id)
             assertSame(fresh, accepted)
             assertEquals(1, reads)
-            assertEquals(1, publications)
-            assertEquals(0, dispatches)
+            assertEquals(if (hidden) 1 else 0, publications)
+            assertEquals(if (hidden) 0 else 1, dispatches)
         }
     }
 
@@ -52,6 +124,24 @@ class BackgroundRuntimeTest {
         assertEquals(1, reads)
         assertEquals(1, accepted)
         assertEquals(1, dispatches)
+    }
+
+    @Test fun aScreenshotRefusalDoesNotHideTheNativeBaselineOrItsOrdinaryTargets() {
+        for (passwordElsewhere in listOf(false, true)) {
+            val facts = listOf(fact(1, "Continue")) +
+                if (passwordElsewhere) listOf(fact(2, "Password", input = true, password = true)) else emptyList()
+            val fresh = frame(facts, secure = true)
+            var reads = 0
+            assertTrue(fresh.complete)
+            val refused = BackgroundRuntime.beforeDispatch(
+                RuntimeWait({ 1_000 }, onBeforeDispatch = { assertSame(fresh, it) }, stopOnSensitive = true),
+                read = { reads++; fresh }, frame = { it },
+                publish = { error("A readable baseline must not publish a refusal") })
+            assertNull(refused)
+            assertEquals(1, reads)
+            assertEquals(1, (PhoneSelector.resolve(PlanSelector.Literal(text = "Continue"), fresh.formatted)
+                as SelectorResolution.Found).element.id)
+        }
     }
 
     @Test fun theRunSensitiveFlagAloneDoesNotAddAFreshReadWithoutChanged() {
@@ -152,7 +242,7 @@ class BackgroundRuntimeTest {
     @Test fun absenceNeedsACompleteUntruncatedKnownApplicationRead() {
         val gone = PlanCondition.Gone(PlanSelector.Literal(text = "absent"))
         for (current in listOf(frame(emptyList(), complete = false), frame(emptyList(), hidden = 2),
-            frame(emptyList(), secure = true), BackgroundRuntime.frame(
+            frame(emptyList(), contentHidden = true), BackgroundRuntime.frame(
                 ScreenSnapshot("b1", "no app", null, null), emptyList(), true, 0, null, null))) {
             assertFalse(current.complete)
             assertEquals(ConditionCheck.Pending, RuntimeConditions.check(gone, current, null))
@@ -187,6 +277,38 @@ class BackgroundRuntimeTest {
             condition = { ConditionCheck.Ambiguous(candidates) })
         assertEquals(candidates, result.candidates)
         assertEquals(WaitedFor.EXPECT, result.waitedFor)
+    }
+
+    @Test fun onlyAConditionEvaluatedWithinTheWaitCanReturnCandidates() {
+        val candidates = listOf(PlanCandidate(1, "same", "button"), PlanCandidate(2, "same", "button"))
+        for ((readMs, matchMs) in listOf(1L to 8L, 1L to 9L, 1L to 10L, 11L to 0L)) {
+            var now = 0L
+            var reads = 0
+            var checks = 0
+            val result = BackgroundRuntime.poll<String>(null, 10, { 1000L }, { now },
+                sleep = { error("unexpected wait") }, cancelled = { false },
+                read = { reads++; now += readMs; "same" },
+                condition = { checks++; now += matchMs; ConditionCheck.Ambiguous(candidates) })
+            val onTime = readMs + matchMs <= 10
+            assertEquals(if (onTime) WaitedFor.EXPECT else WaitedFor.TIMEOUT, result.waitedFor)
+            assertEquals(if (onTime) candidates else emptyList(), result.candidates)
+            assertEquals(1, reads)
+            assertEquals(if (readMs <= 10) 1 else 0, checks)
+        }
+    }
+
+    @Test fun anInitialFrameSharesTheDeadlineAndElapsedTimeOfTheOriginalPoll() {
+        for (gap in listOf(9L, 10L, 11L, 30L)) {
+            var started = false
+            var checks = 0
+            val result = BackgroundRuntime.poll("initial", 10, { 1000L },
+                nowMs = { if (started) gap else 0L.also { started = true } },
+                sleep = { error("unexpected wait") }, cancelled = { false },
+                read = { error("unexpected read") }, condition = { checks++; ConditionCheck.Met })
+            assertEquals(if (gap <= 10) WaitedFor.EXPECT else WaitedFor.TIMEOUT, result.waitedFor)
+            assertEquals(if (gap <= 10) 1 else 0, checks)
+            assertEquals(gap, result.waitMs)
+        }
     }
 
     @Test fun pendingConditionsUseBoundedQuarterSecondSampling() {

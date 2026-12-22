@@ -17,14 +17,14 @@ internal object LocalDismissCandidates {
     private val checkRoles = setOf("开关", "勾选框", "单选", "switch", "checkbox", "radio") // l10n:keep external UI matcher
 
     fun find(frame: RuntimeFrame): ScreenElement? {
-        if (!frame.complete || frame.formatted.hidden != 0 || frame.snapshot.secure || frame.hasSecretFields) return null
+        if (!frame.complete || frame.formatted.hidden != 0 || frame.snapshot.secure || frame.snapshot.hidden || frame.hasSecretFields) return null
         return frame.formatted.elements.filter { element ->
             element.kind == ElementKind.ITEM && element.clickable && element.enabled && !element.editable &&
                 !element.checkable && element.role !in checkRoles && !element.password && !element.secret &&
                 element.label in labels && element.nativeDismissAllowed && !element.nativeSensitive && element.sensitiveWord == null &&
-                SensitiveWords.confirmHit(element.label, element.viewId) == null &&
-                SensitiveWords.confirmHit(element.fullText, null) == null &&
-                SensitiveWords.confirmHit(element.description, null) == null &&
+                !SensitiveWords.autoTapBlocked(element.label, element.viewId) &&
+                !SensitiveWords.autoTapBlocked(element.fullText, null) &&
+                !SensitiveWords.autoTapBlocked(element.description, null) &&
                 SensitiveWords.secretHit(element.label, element.description, element.viewId) == null
         }.singleOrNull()
     }

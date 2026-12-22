@@ -10,8 +10,13 @@ T _field<T>(SkillWireMap map, String key) {
 List<T> _items<T>(SkillWireMap map, String key, T Function(Object?) parse) =>
     List.unmodifiable(_field<List<Object?>>(map, key).map(parse));
 
-T _enum<T extends Enum>(SkillWireMap map, String key, List<T> values) =>
-    values.asNameMap()[_field<String>(map, key)] ?? (throw FormatException('Invalid skill field: $key'));
+T _enum<T extends Enum>(SkillWireMap map, String key, List<T> values) {
+  final name = _field<String>(map, key);
+  for (final value in values) {
+    if (value.name == name) return value;
+  }
+  throw FormatException('Invalid skill field: $key');
+}
 
 enum PhoneSkillState { trial, active, suspended }
 
@@ -63,6 +68,21 @@ class PhoneSkillSections {
   };
 }
 
+/// The normalized content native would save, without persisting or running it.
+class PhoneSkillImportPreview {
+  PhoneSkillImportPreview.fromMap(SkillWireMap map)
+    : name = _field(map, 'name'),
+      display = _field(map, 'display'),
+      description = _field(map, 'description'),
+      whenToUse = _field(map, 'whenToUse'),
+      apps = _items(map, 'apps', (v) => v as String),
+      sections = PhoneSkillSections.fromMap(_field(map, 'sections'));
+
+  final String name, display, description, whenToUse;
+  final List<String> apps;
+  final PhoneSkillSections sections;
+}
+
 class PhoneSkillScriptParameter {
   PhoneSkillScriptParameter.fromMap(SkillWireMap map) : name = _field(map, 'name'), label = _field(map, 'label');
   final String name, label;
@@ -92,6 +112,25 @@ class PhoneSkillScript {
   final List<PhoneSkillScriptParameter> parameters;
   final List<SkillWireMap> steps;
   final List<PhoneSkillScriptApp> apps;
+
+  /// Carry the actions leading up to the last use. Other parameters may be renamed in another view.
+  Map<String, Object?> renameTarget(PhoneSkillScriptParameter parameter) {
+    bool uses(Object? value) => switch (value) {
+      Map() => value['parameter'] == parameter.name || value.values.any(uses),
+      List() => value.any(uses),
+      _ => false,
+    };
+    final last = steps.lastIndexWhere(uses);
+    return {
+      'label': parameter.label,
+      'screen': screen,
+      'apps': [for (final app in apps) app.packageName],
+      'steps': [
+        ...steps.take(last < 0 ? 0 : last),
+        if (last >= 0) Map.of(steps[last])..removeWhere((key, value) => key == 'expect' && !uses(value)),
+      ],
+    };
+  }
 }
 
 class PhoneSkill {
@@ -241,6 +280,7 @@ final class PhoneSkillOutcomeEvent extends PhoneSkillEvent {
 
 /// Domain failures are returned as {error, detail} by native. Transport failures use unavailable.
 class PhoneSkillException implements Exception {
-  const PhoneSkillException(this.code, this.detail);
+  const PhoneSkillException(this.code, this.detail, {this.acceptedFingerprint});
   final String code, detail;
+  final String? acceptedFingerprint;
 }

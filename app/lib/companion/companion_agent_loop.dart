@@ -95,7 +95,9 @@ bool _controlRetiresText(CompanionAgentToolCall call, CompanionAgentToolResult r
   }
   if (decoded is! Map || decoded['applied'] != true) return true;
   if (const ['remember', 'person', 'diary', 'impression'].contains(call.name)) {
-    return call.input['card'] != null;
+    // A blank card is a strict-mode placeholder for a new entry (#3661).
+    final card = call.input['card'];
+    return card != null && !(card is String && card.trim().isEmpty);
   }
   return !const ['ask_later', 'cancel', 'postpone'].contains(call.name);
 }
@@ -134,7 +136,10 @@ CompanionAgentMessage _retiredToolArguments(CompanionAgentMessage message) => Co
           // Explicitly absent historical arguments, never invented replacements.
           // Matching original call IDs and actual result facts stay intact.
           'input': const {'_retired_after_memory_change': true},
-        },
+        }
+      else if (block['type'] == 'thinking')
+        // It may quote the retired text. The block stays: some services refuse calls without one.
+        const {'type': 'thinking', 'thinking': ''},
   ],
   stopReason: message.stopReason,
 );
@@ -168,11 +173,12 @@ class CompanionAgentModelRequest {
   bool uncertain = false;
   bool notSentProven = false;
   bool finalized = false;
+  bool emptyResponseCompleted = false;
   String text = '';
 
   Future<CompanionAgentMessage?> read({
     required http.Client client,
-    required String apiKey,
+    required CompanionMind mind,
     required String system,
     required List<Map<String, Object?>> messages,
     required List<CompanionAgentTool> tools,
@@ -188,7 +194,7 @@ class CompanionAgentModelRequest {
     final iterator = stream = StreamIterator(
       streamCompanionAgentReply(
         client: client,
-        apiKey: apiKey,
+        mind: mind,
         system: system,
         messages: messages,
         tools: tools,
@@ -229,7 +235,11 @@ class CompanionAgentModelRequest {
         requestId: id,
         input:
             hostInput ??
-            CompanionAgentInput(system: system, messages: messages, tools: [for (final tool in tools) tool.toJson()]),
+            CompanionAgentInput(
+              system: system,
+              messages: companionMessagesFor(messages, host: true),
+              tools: [for (final tool in tools) tool.toJson()],
+            ),
         maxTokens: maxTokens,
         abort: abort,
         onDispatchUncertain: onDispatchUncertain,
@@ -243,9 +253,13 @@ class CompanionAgentModelRequest {
         },
         onUsage: (usage) {
           // Late receipts still belong to this captured physical request.
-          onUsage(usage);
-          final view = CompanionUsage.fromReceipt(usage);
-          onUsageSettled?.call(view.telemetry, partial: !view.complete);
+          try {
+            onUsage(usage);
+          } finally {
+            // A local receipt write failure does not change the observed model usage.
+            final view = CompanionUsage.fromReceipt(usage);
+            onUsageSettled?.call(CompanionUsage.normalizedTelemetry(usage) ?? view.telemetry, partial: !view.complete);
+          }
         },
       ),
     );
@@ -254,6 +268,7 @@ class CompanionAgentModelRequest {
       final result = await future;
       notSentProven = result.dispatched == false;
       if (!isCurrent() || abort.isAborted) return null;
+      emptyResponseCompleted = result.emptyResponseCompleted;
       final message = result.message;
       if (message == null) {
         throw CompanionHostError(

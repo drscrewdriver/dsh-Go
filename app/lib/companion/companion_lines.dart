@@ -39,6 +39,8 @@ class CompanionLines {
 
   bool get isEmpty => sets.isEmpty;
 
+  static final _unpairedSurrogate = RegExp(r'\p{Cs}', unicode: true);
+
   /// Known moments with at least one non-empty line; anything else is ignored.
   factory CompanionLines.parse(Object? json) {
     final sets = <String, List<String>>{};
@@ -46,10 +48,10 @@ class CompanionLines {
       for (final moment in moments.keys) {
         final value = json[moment];
         final lines = [
-          if (value is String) value.trim(),
+          if (value is String) value.trim().replaceAll(_unpairedSurrogate, '\uFFFD'),
           if (value is List)
             for (final line in value)
-              if (line is String) line.trim(),
+              if (line is String) line.trim().replaceAll(_unpairedSurrogate, '\uFFFD'),
         ].where((line) => line.isNotEmpty).toList();
         if (lines.isNotEmpty) sets[moment] = lines;
       }
@@ -91,7 +93,7 @@ Future<void> _cache(String character, String fingerprint, CompanionLines lines) 
 /// answer can't be used.
 Future<CompanionLines?> companionLinesWrite({
   required http.Client client,
-  required String apiKey,
+  required CompanionMind mind,
   required String character,
   required String fingerprint,
   required String persona,
@@ -117,7 +119,7 @@ Future<CompanionLines?> companionLinesWrite({
   final text = StringBuffer();
   await for (final delta in streamCompanionReply(
     client: client,
-    apiKey: apiKey,
+    mind: mind,
     system: system,
     lines: [CompanionLine.user(request.toString())],
     maxTokens: 1600,

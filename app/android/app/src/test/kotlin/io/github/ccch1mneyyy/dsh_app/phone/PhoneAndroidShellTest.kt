@@ -240,15 +240,64 @@ class PhoneAndroidShellTest {
         assertEquals("confirmationUnavailable", PhoneAndroidShell.confirmationError(Decision.UNAVAILABLE))
     }
 
+    @Test fun unansweredApprovalIsDistinctFromUserDenialAndCommandTimeout() {
+        Fixture().use { f ->
+            f.decision = Decision.TIMEOUT
+            val out = f.call()
+            val result = Json.parse(out.text) as Map<*, *>
+            assertTrue(out.isError)
+            assertEquals("confirmationTimeout", result["errorCode"])
+            assertEquals("用户未回应确认卡；命令没有执行。", result["message"])
+            assertEquals(false, result["started"])
+            assertEquals(false, result["timedOut"])
+            assertEquals(false, result["cancelled"])
+            assertEquals(1, f.asks.size)
+            assertEquals(120_000L, f.asks.single().timeoutMs)
+            assertEquals(0, f.dispatches)
+        }
+        Fixture().use { f ->
+            f.result = receipt() + mapOf("errorCode" to "timeout", "timedOut" to true)
+            val out = f.call()
+            val result = Json.parse(out.text) as Map<*, *>
+            assertTrue(out.isError)
+            assertEquals("timeout", result["errorCode"])
+            assertEquals(true, result["started"])
+            assertEquals(true, result["timedOut"])
+            assertFalse(result.containsKey("message"))
+            assertEquals(1, f.dispatches)
+        }
+    }
+
     @Test fun backendAndActualUidMustBeRecognizedBeforeAsking() {
-        for ((backend, uid) in listOf("adb" to 2000, "shizuku" to 0, "shizuku" to 2000,
-                "adb" to 0, "adb" to 10000, "shizuku" to -1, "unknown" to 0)) Fixture().use { f ->
+        for ((backend, uid) in listOf("adb" to 2000, "shizuku" to 0, "shizuku" to 2000, "root" to 0,
+                "root" to 2000, "adb" to 0, "adb" to 10000, "shizuku" to -1, "unknown" to 0)) Fixture().use { f ->
             f.backend = backend
             f.uid = uid
-            val valid = (backend == "adb" && uid == 2000) || (backend == "shizuku" && uid in setOf(0, 2000))
+            val valid = (backend == "adb" && uid == 2000) ||
+                (backend == "shizuku" && uid in setOf(0, 2000)) ||
+                (backend == "root" && uid == 0)
             assertEquals(!valid, f.call().isError)
             assertEquals(if (valid) 1 else 0, f.asks.size)
             assertEquals(if (valid) 1 else 0, f.dispatches)
+        }
+    }
+
+    @Test fun roundGrantIsIsolatedPerBackendAndUid() {
+        Fixture().use { f ->
+            f.backend = "shizuku"
+            f.uid = 2000
+            f.decision = Decision.ALLOW_APP_FOR_TASK
+            assertFalse(f.call().isError)
+            assertEquals(1, f.asks.size)
+            // Same backend+uid reuses round grant.
+            assertFalse(f.call().isError)
+            assertEquals(1, f.asks.size)
+            // Escalating to root uid 0 within the same turn must ask again.
+            f.backend = "root"
+            f.uid = 0
+            f.decision = Decision.ALLOW_ONCE
+            assertFalse(f.call().isError)
+            assertEquals(2, f.asks.size)
         }
     }
 

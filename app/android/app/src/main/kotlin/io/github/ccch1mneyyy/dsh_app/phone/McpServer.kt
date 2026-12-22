@@ -16,8 +16,11 @@ class ToolOutput(
     internal var nativePlanResult: PhonePlanResult? = null
     /** The singleton write or launch was accepted before a sensitive stop; this does not confirm its effect or the foreground target. */
     internal var sensitiveWriteAcknowledged: Boolean = false
+    /** Input acknowledgement for an incomplete final page, bound to the original route. */
+    internal var partialInputAcknowledgedOn: PhoneScreen? = null
     internal var nativeInterjections: List<String> = emptyList()
     internal var openedPackage: String? = null
+    internal var probeFacts: PhoneProbeFacts? = null
 }
 
 /** Host attribution, separate from tool arguments. It is not an approval or a task lease. */
@@ -181,6 +184,7 @@ class McpServer(
             out.nativeReplyCommit = nativeReplyCommit
         if (nativeReplyCommit != null && out.nativeReplyCommit === nativeReplyCommit)
             nativeReplyCommit.encoded()
+        PhoneCallWork.encoded(nativeReplyCommit, out, line)
         return line
     }
 

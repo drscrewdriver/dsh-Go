@@ -4,7 +4,9 @@
 // (MissingPluginException → "未就绪") or failing (PlatformException → a reason).
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
@@ -533,12 +535,26 @@ class A11yKeeperStatus {
 
 /// Snapshot of the native phone-control module (`status` / status events).
 /// Logical interruption only; never an active task or a physical cleanup receipt.
+/// Records of an earlier App process are a hint and never refuse phone calls.
 class PhoneTaskInterruption {
-  const PhoneTaskInterruption({this.state = 'ready', this.count = 0, this.batchToken, this.error});
+  const PhoneTaskInterruption({
+    this.state = 'ready',
+    this.count = 0,
+    this.batchToken,
+    this.error,
+    this.lastTool = '',
+    this.lastDetail = '',
+    this.lastAt,
+  });
   final String state;
   final int count;
   final String? batchToken;
   final String? error;
+
+  /// The newest interrupted task's last action. Records written by 1.9.0 carry only [lastAt].
+  final String lastTool;
+  final String lastDetail;
+  final DateTime? lastAt;
   bool get visible => state != 'ready' || count > 0;
   bool get canAcknowledge => batchToken != null && (state == 'corrupt' || state == 'ready' && count > 0);
 
@@ -564,7 +580,22 @@ class PhoneTaskInterruption {
         (state == 'error' && error != 'loadFailed' && error != 'writeFailed')) {
       return invalid;
     }
-    return PhoneTaskInterruption(state: state, count: count, batchToken: token as String?, error: error as String?);
+    final last = switch (raw['last']) {
+      {'tool': final String tool, 'detail': final String detail, 'at': final int at}
+          // DateTime throws past ±8.64e15 ms; a bad stamp drops only the summary.
+          when state == 'ready' && count > 0 && at > 0 && at <= 8640000000000000 =>
+        (tool, detail, DateTime.fromMillisecondsSinceEpoch(at)),
+      _ => null,
+    };
+    return PhoneTaskInterruption(
+      state: state,
+      count: count,
+      batchToken: token as String?,
+      error: error as String?,
+      lastTool: last?.$1 ?? '',
+      lastDetail: last?.$2 ?? '',
+      lastAt: last?.$3,
+    );
   }
 }
 
@@ -601,6 +632,7 @@ class PhoneStatus {
     this.taskProtocol = 0,
     this.callerCapability,
     this.tasks = const [],
+    this.parkedCleanupTasks = const {},
     this.parallelLimit = 1,
     this.device = const PhoneDevice(),
     this.taskInterruption = const PhoneTaskInterruption(),
@@ -623,6 +655,7 @@ class PhoneStatus {
       taskProtocol = 0,
       callerCapability = null,
       tasks = const [],
+      parkedCleanupTasks = const {},
       parallelLimit = 1,
       device = const PhoneDevice(),
       taskInterruption = const PhoneTaskInterruption();
@@ -643,6 +676,12 @@ class PhoneStatus {
     taskProtocol: m['taskProtocol'] == 1 ? 1 : 0,
     callerCapability: PhoneCallerCapability.parse(m['callerCapability']),
     tasks: _phoneTasks(m),
+    parkedCleanupTasks: {
+      if (m['parkedBackgroundDisplays'] case final List parked)
+        for (final item in parked)
+          if (item case {'taskId': final int id, 'cleanupFailed': true, 'releasing': final bool releasing} when id > 0)
+            id: PhoneTaskStatus(id: id, backgroundSlot: true, cleanupFailed: true, settling: releasing),
+    },
     parallelLimit: _int(m['parallelLimit']) ?? 1,
     device: PhoneDevice.fromMap(_map(m['device'])),
     taskInterruption: PhoneTaskInterruption.parse(m['taskInterruption']),
@@ -677,6 +716,8 @@ class PhoneStatus {
   final int taskProtocol;
   final PhoneCallerCapability? callerCapability;
   final List<PhoneTaskStatus> tasks;
+  /// Failed parked screens remain addressable after their run records retire.
+  final Map<int, PhoneTaskStatus> parkedCleanupTasks;
   final int parallelLimit;
   final PhoneDevice device;
   final PhoneTaskInterruption taskInterruption;
@@ -702,6 +743,7 @@ class PhoneStatus {
     taskProtocol: taskProtocol,
     callerCapability: callerCapability,
     tasks: tasks,
+    parkedCleanupTasks: parkedCleanupTasks,
     parallelLimit: parallelLimit,
     device: device,
     taskInterruption: taskInterruption,
@@ -901,7 +943,7 @@ enum AppRule {
 
 /// Labels for well-known packages, used when the native side sends none:
 /// the apps' own names in the app language.
-Map<String, String> get knownAppLabels => AppLocale.isEnglish ? _knownAppLabelsEn : _knownAppLabelsZh;
+Map<String, String> get knownAppLabels => AppLocale.isChinese ? _knownAppLabelsZh : _knownAppLabelsEn;
 
 // l10n:keep-begin the apps' Chinese names (what Chinese systems show)
 const _knownAppLabelsZh = <String, String>{
@@ -1318,9 +1360,13 @@ class PhonePreviewFrame {
 /// Typed wrapper over the private phone method, status, and preview channels.
 class PhoneChannel {
   PhoneChannel({MethodChannel? methods, EventChannel? events, EventChannel? preview})
-    : _methods = methods ?? const MethodChannel('dsh/phone'),
+    : canListenBeforeSkillListing = events != null || (!kIsWeb && Platform.isAndroid),
+      _methods = methods ?? const MethodChannel('dsh/phone'),
       _pushes = events == null ? _defaultPushes : _eventStream(events),
       _preview = preview ?? const EventChannel('dsh/phone/preview');
+
+  /// The Android host registers PhonePlugin before Dart starts. An injected event channel supplies its own source.
+  final bool canListenBeforeSkillListing;
 
   final MethodChannel _methods;
   final EventChannel _preview;
@@ -1415,28 +1461,39 @@ class PhoneChannel {
 
   Future<PhoneSkill> getSkill(String name) => _skill('skills.get', PhoneSkill.fromMap, {'name': name});
 
+  Future<PhoneSkillImportPreview> previewSkillImport(String markdown) =>
+      _skill('skills.previewImport', PhoneSkillImportPreview.fromMap, {'markdown': markdown});
+
+  Future<PhoneSkill> importSkillMarkdown(String markdown) =>
+      _skill('skills.importMarkdown', PhoneSkill.fromMap, {'markdown': markdown});
+
   Future<bool> setSkillLearning(bool on) => _skill('skills.setLearn', (reply) => reply['learn'] as bool, {'on': on});
 
-  Future<PhoneSkill> acceptSkill(String draftId, {PhoneSkillSections? edited}) =>
-      _skill('skills.accept', PhoneSkill.fromMap, {'draftId': draftId, 'edited': ?edited?.toMap()});
+  Future<PhoneSkill> acceptSkill(String draftId, {PhoneSkillSections? edited, String? acceptedFingerprint}) =>
+      _skill('skills.accept', PhoneSkill.fromMap, {
+        'draftId': draftId, 'edited': ?edited?.toMap(), 'acceptedFingerprint': ?acceptedFingerprint,
+      });
 
   Future<void> discardSkill(String draftId) => _skill<void>('skills.discard', (_) {}, {'draftId': draftId});
 
   Future<PhoneSkill> saveSkill(String name, {String? display, String? description, String? whenToUse,
-      PhoneSkillSections? sections}) => _skill('skills.save', PhoneSkill.fromMap, {
-    'name': name, 'display': ?display, 'description': ?description, 'whenToUse': ?whenToUse, 'sections': ?sections?.toMap(),
+      PhoneSkillSections? sections, Map<String, String>? sectionEdits}) => _skill('skills.save', PhoneSkill.fromMap, {
+    'name': name, 'display': ?display, 'description': ?description, 'whenToUse': ?whenToUse,
+    'sections': ?sections?.toMap(), 'sectionEdits': ?sectionEdits,
   });
 
   Future<PhoneSkill> setSkillEnabled(String name, bool on) =>
       _skill('skills.setEnabled', PhoneSkill.fromMap, {'name': name, 'on': on});
 
-  Future<PhoneSkill> restoreSkill(String name) => _skill('skills.restore', PhoneSkill.fromMap, {'name': name});
+  Future<PhoneSkill> restoreSkill(String name, {int? expectedVersion}) => _skill('skills.restore', PhoneSkill.fromMap, {
+    'name': name, 'expectedVersion': ?expectedVersion,
+  });
 
   Future<PhoneSkill> removeScript(String name) => _skill('skills.removeScript', PhoneSkill.fromMap, {'name': name});
 
-  Future<PhoneSkill> renameScriptParameter(String name, String parameter, String newName) =>
+  Future<PhoneSkill> renameScriptParameter(String name, String parameter, String newName, {SkillWireMap? expectedTarget}) =>
       _skill('skills.renameScriptParameter', PhoneSkill.fromMap, {
-        'name': name, 'parameter': parameter, 'newName': newName,
+        'name': name, 'parameter': parameter, 'newName': newName, 'expectedTarget': ?expectedTarget,
       });
 
   Future<void> deleteSkill(String name) => _skill<void>('skills.delete', (_) {}, {'name': name});
@@ -1445,7 +1502,10 @@ class PhoneChannel {
     try {
       final reply = await _methods.invokeMapMethod<Object?, Object?>(method, args);
       if (reply == null) throw const PhoneSkillException('unavailable', 'Empty native response.');
-      if (reply['error'] case final String code) throw PhoneSkillException(code, reply['detail'] as String? ?? '');
+      if (reply['error'] case final String code) {
+        throw PhoneSkillException(code, reply['detail'] as String? ?? '',
+            acceptedFingerprint: reply['acceptedFingerprint'] as String?);
+      }
       return parse(reply);
     } on MissingPluginException {
       throw const PhoneSkillException('unavailable', 'Phone skills are unavailable.');
@@ -1575,6 +1635,22 @@ class PhoneChannel {
   }
 
   Future<bool> stopTask({int? taskId}) => _bool('stopTask', taskId == null ? null : {'taskId': taskId});
+
+  Future<Map<String, Object?>?> parkedBackgroundDisplay(int taskId) async {
+    try {
+      return await _methods.invokeMapMethod<String, Object?>('parkedBackgroundDisplay', {'taskId': taskId});
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<bool> localTurnStarted(int launch, String sessionId) =>
+      _bool('localTurnStarted', {'launch': launch, 'sessionId': sessionId});
+
+  Future<bool> localSessionRemoved(int launch, String sessionId) =>
+      _bool('localSessionRemoved', {'launch': launch, 'sessionId': sessionId});
 
   Future<bool> retryTaskCleanup(int taskId) => _bool('retryTaskCleanup', {'taskId': taskId});
 

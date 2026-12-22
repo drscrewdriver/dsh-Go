@@ -29,11 +29,21 @@ object SafePolicy {
     const val HEALTHY_MS = 120_000L
 
     /**
-     * Delay before restarting a run that was killed from outside after more than a minute up, or
-     * null: at most three tries (5 s, 15 s, 45 s) in ten minutes. [recent] holds the earlier tries.
+     * Delay before restarting an unexpected external exit after more than a minute up, or null:
+     * at most three tries (5 s, 15 s, 45 s) in ten minutes. [recent] holds the earlier tries.
+     * Intentional stops ([expected]) never restart, whereas unexpected external kills do even
+     * when a wrapper such as tawcroot/proot exits 0 after the system reaps the guest process.
      */
-    fun autoRestartDelay(kind: FailureKind, exitCode: Int, upMs: Long?, recent: List<Long>, now: Long): Long? {
-        if (kind != FailureKind.KILLED || exitCode == 0 || upMs == null || upMs <= 60_000L) return null
+    @Suppress("UNUSED_PARAMETER")
+    fun autoRestartDelay(
+        kind: FailureKind,
+        exitCode: Int,
+        upMs: Long?,
+        recent: List<Long>,
+        now: Long,
+        expected: Boolean = false,
+    ): Long? {
+        if (expected || kind != FailureKind.KILLED || upMs == null || upMs <= 60_000L) return null
         val count = recent.count { now - it < 600_000L }
         return listOf(5_000L, 15_000L, 45_000L).getOrNull(count)
     }
@@ -78,6 +88,22 @@ object SafePolicy {
      */
     fun directLaunchFailed(failure: RunFailure, direct: Boolean): Boolean =
         direct && failure.kind == FailureKind.LAUNCH_FAILED
+
+    /**
+     * A tawcroot launch that exited before reporting ready should fall back to PRoot only when
+     * tawcroot actually started and the failure is not a full disk or a recognized DSH startup fatal.
+     */
+    fun tawcLaunchFailed(failure: RunFailure, tawc: Boolean, launchAttempted: Boolean): Boolean =
+        tawc && launchAttempted &&
+            failure.kind != FailureKind.NO_SPACE &&
+            failure.kind != FailureKind.STARTUP_FAILED
+
+    /**
+     * A synchronous exception during process setup should mark tawcroot as failed only once
+     * tawcroot-specific launch steps began, and never when host storage is full.
+     */
+    fun tawcStartExceptionFailed(error: Throwable, tawc: Boolean, launchAttempted: Boolean): Boolean =
+        tawc && launchAttempted && !CrashClassifier.isNoSpaceError(error)
 
     const val REASON_MANUAL = "manual"
     const val REASON_AUTO = "auto"

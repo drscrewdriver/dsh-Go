@@ -90,6 +90,10 @@
   "companionLogScreenTag": "On screen",
   "companionLogExpand": "Expand the log",
   "companionLogCollapse": "Back to the room",
+  "companionLogHalf": "Half-screen log",
+  "companionOrbFrameHint": "Drag to move her, pinch to resize",
+  "companionOrbFrameReset": "Reset",
+  "companionOrbFrameDone": "Done",
   "companionMenuHistory": "View chat history",
   "companionMenuRestart": "Start over",
   "companionMenuRestartHint": "Begin a new conversation",
@@ -118,6 +122,46 @@
   "companionGreetLate": "Still up this late?",
   "companionGreetLong": "It's been a while! I thought you'd forgotten me.",
   "companionGreetBack": "Hm? Back again.",
+  "companionGreetEasterEgg": "I heard ten knocks over on the About page... did you find the hidden pass?",
+  "companionGreetStargazer": "Whoa, I saw the star you lit for DSH Go! With your light ahead, the deep sea isn't dark at all.",
+  "companionGreetWorkshopLikes": "Good news! Your Workshop creations have reached {total} likes — people really love them.",
+  "@companionGreetWorkshopLikes": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "companionGreetWorkshopLikesWork": "Good news! Your “{title}” has reached {total} likes — people really love it.",
+  "@companionGreetWorkshopLikesWork": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "companionGreetWorkshopDownloads": "Whoa, your Workshop creations have been installed {total} times already!",
+  "@companionGreetWorkshopDownloads": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "companionGreetWorkshopDownloadsWork": "Whoa, your “{title}” has been installed {total} times already!",
+  "@companionGreetWorkshopDownloadsWork": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "companionWake": "Mm... I wasn't asleep. Just resting my eyes.",
   "companionPat1": "Hehe... you can keep going a little longer.",
   "companionPat2": "Mmm, that's nice.",
@@ -197,8 +241,31 @@
   "companionModeLightHint": "Chat only. The phone talks to the model; no engine",
   "companionModeFull": "Full",
   "companionModeFullHint": "DSH on the host, with tools and phone control",
-  "companionLightNoKey": "Light mode needs a DeepSeek API key. Add one in Settings and we can talk.",
+  "companionModelTitle": "Her model",
+  "companionModelFullHint": "Screen remarks and memory use it too",
+  "companionModelFlash": "DeepSeek Flash",
+  "companionModelFlashHint": "Fast and cheap",
+  "companionModelPro": "DeepSeek V4 Pro",
+  "companionModelProHint": "Smarter, a bit slower and costlier",
+  "companionMindOther": "Another model",
+  "companionMindOtherHint": "Any service, by its address and key",
+  "companionMindImages": "Reads images",
+  "companionMindImagesHint": "She can look at photos in your album for you",
+  "companionMindWorks": "It works.",
+  "companionMindFailed": "That didn't work: {detail}",
+  "@companionMindFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "companionMindUse": "Use it",
+  "companionLightNoKey": "I don't have a model to think with yet. Add a DeepSeek API key in Settings, or pick another under Her model, and we can talk.",
   "companionLightBadKey": "The API key seems wrong, or it is no longer valid.",
+  "companionLightNoModel": "They don't have this model over there. Check its name and the address.",
+  "companionLightNoCredit": "The account is out of credit. Top it up and come find me.",
+  "companionLightUnreachable": "I can't reach the model. Check the network and the address.",
   "companionLightBusy": "It is busy over there. Tell me again in a bit?",
   "companionNotConnectedTryLight": "I can't reach your computer right now. Check the connection, or switch to Light in How she talks.",
   "companionHostModelUnavailable": "There isn't a model ready on your computer yet. Choose one so we can talk, or switch to Light in How she talks.",
@@ -1103,11 +1170,34 @@
   "companionReceiptPriorResult": "The workbook from the earlier agreement was found; the new agreement has not been completed.",
   "companionLegacyConversation": "Earlier conversation (character not recorded)",
   "companionScreen": "Watch the screen with me",
-  "companionScreenHint": "Watches the screen with you and chimes in when something’s fun—screenshots and text are never saved.",
+  "companionScreenHint": "She watches along and chimes in when something catches her eye. Screenshots and screen text aren’t saved.",
+  "companionScreenSwitch": "Let her watch with you",
   "companionScreenNeedsAccess": "Turn on phone control's accessibility service first, or let her record the screen",
   "companionScreenAllowProjection": "Allow screen recording",
-  "companionScreenVision": "Allow screen images",
-  "companionScreenVisionHint": "Needs on-device OCR on to screen images for privacy first. Max 512 px, never saved.",
+  "companionScreenOpenAccessibility": "Turn on accessibility (recommended)",
+  "companionScreenOpenAccessibilityHint": "Reads the screen better and can see pictures",
+  "companionScreenMuted": "Quiet until {time}",
+  "@companionScreenMuted": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "companionScreenUnmute": "Resume now",
+  "companionScreenStatusOff": "Off",
+  "companionScreenStatusWatching": "Watching · {frequency}",
+  "@companionScreenStatusWatching": {
+    "placeholders": {
+      "frequency": {
+        "type": "String"
+      }
+    }
+  },
+  "companionScreenStatusBlind": "Can’t see the screen — tap to allow",
+  "companionScreenStatusAway": "Turn on “Stay with me” first",
+  "companionScreenVision": "Look at pictures too",
+  "companionScreenVisionHint": "Sends the picture, not just the text, to a model that can see images, with your last few messages so she can follow along. Checked for private content on the phone first; never saved.",
   "companionScreenVisionTextOnly": "Text-only with this capture mode; images need accessibility capture plus on-device OCR.",
   "companionScreenVisionModel": "Model for screen images",
   "companionScreenMemory": "Remember what you watch together",
@@ -1128,7 +1218,7 @@
   "@companionScreenLive": {
     "description": "Highest screen-watching frequency: she keeps watching and may speak several times a minute."
   },
-  "companionScreenLiveHint": "Keeps watching and can speak up several times a minute",
+  "companionScreenLiveHint": "Keeps watching and can speak several times a minute; costs the most",
   "@companionScreenLiveHint": {
     "description": "Subtitle of the Live frequency option."
   },
@@ -1140,9 +1230,26 @@
   "@companionScreenPerHourNone": {
     "description": "Default choice: no hourly limit on what she says while watching the screen."
   },
+  "companionScreenPerHourCount": "{count}",
+  "@companionScreenPerHourCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "companionScreenUsageAccess": "Let her know which app you're using",
+  "companionScreenUsageAccessHint": "Screen recording needs this to tell which app you’re in",
   "companionScreenCost": "About ¥{amount} today",
   "@companionScreenCost": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "companionScreenCostAtLeast": "At least ¥{amount} today",
+  "@companionScreenCostAtLeast": {
     "placeholders": {
       "amount": {
         "type": "String"
@@ -1175,7 +1282,7 @@
       }
     }
   },
-  "companionNoticesFooter": "Sends notifications from selected apps only to her model (DeepSeek for now). Raw text isn’t saved—only her brief notes (deletable in Memories), plus local counts, usage, and dedup markers. Paused while locked.",
+  "companionNoticesFooter": "Sends notifications from selected apps only to her model. Raw text isn’t saved—only her brief notes (deletable in Memories), plus local counts, usage, and dedup markers. Paused while locked.",
   "companionNoticesFailed": "That didn't go through; try again",
   "companionNoticeLevelOff": "Off",
   "companionNoticeLevelOffHint": "She doesn't read this app's notifications",
@@ -1281,5 +1388,60 @@
         "type": "String"
       }
     }
-  }
+  },
+  "companionMemoryPaused": "She can’t save new memories on her own right now",
+  "companionMemoryPausedKey": "Light mode needs a model key on this phone first",
+  "companionMemoryPausedModel": "Her conversation has no model yet",
+  "companionMemoryPausedTools": "This model can’t use memory tools—try another",
+  "companionMemoryPausedHost": "Can’t reach the host; once it’s back, she’ll catch up the next time you talk",
+  "companionFloatSetup": "Open her room to finish setting her up.",
+  "companionFloatNotReady": "She isn’t ready yet—open her room.",
+  "companionFloatCheckTurn": "That didn’t go through—open her room to see this turn.",
+  "companionFloatFailed": "This turn didn’t finish. Open her room to see where it stopped.",
+  "companionScreenVisionFailed": "Pictures failed a few times: a failed glance falls back to text, and pictures are tried again next time",
+  "companionAppearanceTitle": "Room appearance",
+  "companionAppearanceSubtitle": "Accent color, brightness, and backdrop",
+  "companionAppearanceTheme": "Accent color",
+  "companionAppearanceFollowApp": "Match app",
+  "companionAppearanceBrightness": "Brightness",
+  "companionAppearanceBackdrop": "Room backdrop",
+  "companionBackdropTheme": "Ambient glow",
+  "companionBackdropWater": "Ocean scene",
+  "companionBackdropScene": "Curated scenes",
+  "companionBackdropImage": "Custom image",
+  "companionSceneAurora": "Aurora night",
+  "companionSceneSunset": "Warm dusk",
+  "companionSceneForest": "Misty pines",
+  "companionSceneSakura": "Sakura moon",
+  "companionBackdropPickImage": "Choose image",
+  "companionBackdropChangeImage": "Change image",
+  "companionBackdropClearImage": "Remove image",
+  "companionBackdropBlur": "Backdrop blur",
+  "companionBackdropDim": "Backdrop scrim",
+  "companionBackdropImageFailed": "Couldn’t load that image. Try another file.",
+  "companionAppearanceReset": "Reset defaults",
+  "companionSpeechPullHint": "Pull down for history",
+  "companionBindSessionTitle": "Bind existing chat",
+  "companionBindSessionHint": "Switch back to an earlier companion chat on this host",
+  "companionBindSessionSheetHint": "Shows earlier companion chats on this host, including archived ones.",
+  "companionBindSessionDisconnected": "Not connected to a host right now. Connect first to pick a chat.",
+  "companionBindSessionLoading": "Looking for companion chats…",
+  "companionBindSessionEmpty": "No other companion chats are available to bind on this host.",
+  "companionBindSessionLoadFailed": "Couldn’t load the host’s chats right now. Try again later.",
+  "companionBindSessionCurrent": "Current",
+  "companionBindSessionArchived": "Archived",
+  "companionBindSessionConfirmTitle": "Bind this chat?",
+  "companionBindSessionConfirmBody": "Her room will switch to “{title}” and archive the current room chat on the host. If you asked her to forget something earlier, anything already written in the older chat stays there.",
+  "@companionBindSessionConfirmBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "companionBindSessionConfirmAction": "Bind",
+  "companionBindSessionDone": "Switched back to that chat.",
+  "companionBindSessionUnsupported": "This host engine is too old to rebind an existing chat. Update the host first.",
+  "companionBindSessionInUse": "That chat is already bound to another companion.",
+  "companionBindSessionFailed": "Couldn’t bind that chat. Try again later."
 }

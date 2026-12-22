@@ -1,0 +1,251 @@
+{
+  "desktopChats": "Chats",
+  "desktopDevices": "Devices",
+  "desktopAgents": "Agents",
+  "desktopFoldSidebar": "Hide sidebar",
+  "desktopUnfoldSidebar": "Show sidebar",
+  "desktopResizeSidebar": "Drag to resize the sidebar",
+  "desktopMinimize": "Minimize",
+  "desktopMaximize": "Maximize",
+  "desktopRestore": "Restore",
+  "desktopClose": "Close",
+  "desktopRecent": "Recent",
+  "desktopThisComputer": "This computer",
+  "desktopStarting": "Starting",
+  "desktopFailed": "Not running",
+  "desktopFailedText": "The host on this computer didn't start",
+  "desktopDevicesOnline": "{count, plural, =1{1 device online} other{{count} devices online}}",
+  "@desktopDevicesOnline": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopNoDeviceOnline": "No device online",
+  "desktopShortcuts": "Keyboard shortcuts",
+  "desktopKeySearch": "Search chats",
+  "desktopKeyNewChat": "New chat",
+  "desktopKeySections": "Chats, Hive, Devices, Agents",
+  "desktopKeySidebar": "Hide or show the sidebar",
+  "desktopKeySettings": "Settings",
+  "desktopKeyBack": "Back",
+  "desktopKeySend": "Send",
+  "desktopKeyNewLine": "New line",
+  "desktopKeyHelp": "Shortcuts",
+  "desktopRenameComputer": "Rename this computer",
+  "desktopComputerName": "Computer name",
+  "desktopPairTitle": "Connect a phone",
+  "desktopPairHint": "Scan with DSH Go on your phone",
+  "desktopPairExpires": "Expires in {time}",
+  "@desktopPairExpires": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopPairExpired": "Expired",
+  "desktopPairRenew": "New code",
+  "desktopPairCopy": "Copy link",
+  "desktopPaired": "Connected",
+  "desktopPairAnother": "Connect another",
+  "desktopDevicesKnown": "Paired devices",
+  "desktopDevicesKnownHint": "They can reach the agents on this computer",
+  "desktopDevicesNone": "No devices yet",
+  "desktopDevicesNoneHint": "Scan the code to connect a phone",
+  "desktopOnline": "Online",
+  "desktopAway": "Offline",
+  "desktopAwaySince": "Offline · {ago}",
+  "@desktopAwaySince": {
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopPathLan": "Local network",
+  "desktopPathP2p": "Direct",
+  "desktopPathRelay": "Relay",
+  "desktopRemove": "Remove",
+  "desktopRemoveAsk": "Remove “{name}”?",
+  "@desktopRemoveAsk": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemoveText": "It disconnects at once; scan again to reconnect",
+  "desktopJoin": "Join another computer",
+  "desktopJoinHint": "Paste that computer's pairing link",
+  "desktopJoinAction": "Join",
+  "desktopJoinFailed": "Couldn't join; the link may have expired",
+  "desktopHiveRooms": "Rooms",
+  "desktopHiveActivity": "Activity",
+  "desktopDshRunning": "Running",
+  "desktopDshFound": "Found",
+  "desktopNeedsPart": "Needs one component",
+  "desktopWelcome": "Welcome to DSH Go",
+  "desktopWelcomeText": "First what this computer has, then your phone",
+  "desktopStepComputer": "This computer",
+  "desktopStepPhone": "Phone",
+  "desktopStepStart": "Start",
+  "desktopScanTitle": "Agents on this computer",
+  "desktopScanText": "Each one found works here and with your phone",
+  "desktopScanLooking": "Looking…",
+  "desktopCanInstall": "Can be installed",
+  "desktopSignIn": "Sign in",
+  "desktopNext": "Next",
+  "desktopSkip": "Skip",
+  "desktopStart": "Start",
+  "desktopPhoneTitle": "Connect your phone",
+  "desktopReadyTitle": "All set",
+  "desktopReadyText": "Connect a phone later in Devices",
+  "desktopReadyAgents": "{count, plural, =1{1 agent ready} other{{count} agents ready}}",
+  "@desktopReadyAgents": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopReadyPhone": "{name} connected",
+  "@desktopReadyPhone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopTipSteer": "While it works, right-click Send to steer, queue or interrupt",
+  "desktopTipReplyMenu": "Right-click a reply to copy, quote or regenerate it",
+  "desktopTipEditResend": "Right-click your message to edit and resend — the original stays",
+  "desktopTipDrawerMenu": "Right-click a chat in the sidebar to pin, rename or archive it",
+  "desktopTipCopyPath": "Right-click a file in a changes card to copy its path",
+  "desktopTipShortcuts": "Enter sends, Shift+Enter adds a line — press Ctrl+/ for all shortcuts",
+  "desktopTipSearch": "Press Ctrl+K to search chats, then use arrows and Enter to open",
+  "desktopAgentRunningHintBusy": "Working · right-click send to interrupt",
+  "desktopActivityTipSpeed": "Right-click pill for live speed",
+  "desktopActivityTipSendModes": "Right-click Send to queue/stop",
+  "desktopActivityTipFork": "Right-click reply to fork/retry",
+  "desktopActivityTipEditResend": "Right-click message to edit",
+  "desktopActivityTipSearch": "Press Ctrl+K to search chats",
+  "desktopActivityTipShortcuts": "Press Ctrl+/ for all shortcuts",
+  "desktopFirewallMissingTitle": "Allow local network access",
+  "desktopFirewallMissingBody": "For phones on the same Wi-Fi to find this computer, Windows needs to allow the DSH Go host on private networks (one-time confirmation).",
+  "desktopFirewallMissingAction": "Allow in Firewall",
+  "desktopFirewallBlockedTitle": "Blocked by Windows Firewall",
+  "desktopFirewallBlockedBody": "A Windows Firewall block rule is stopping phones on the same Wi-Fi from finding this computer. Confirm to replace it with a private-network allow rule.",
+  "desktopFirewallBlockedAction": "Fix Firewall Rule",
+  "desktopFirewallAllowing": "Waiting for confirmation…",
+  "desktopFirewallCancelled": "Confirmation cancelled. This computer works as usual, though phones on Wi-Fi can’t connect yet — you can try again anytime.",
+  "desktopFirewallFailed": "Couldn’t add the firewall rule. Please try again.",
+  "desktopCloseToTray": "Minimize to tray on close",
+  "desktopCloseToTrayHint": "Keep the host running in the tray; turn off to quit when closing the window",
+  "desktopFeelSoundsHint": "Short sounds when you send, when a reply finishes or stops, for approvals, questions, errors and switches",
+  "desktopEnterSends": "Send with Enter",
+  "desktopEnterSendsHint": "When on, Enter sends and Shift+Enter inserts a new line. When off, Ctrl/⌘+Enter sends.",
+  "desktopSoundsSection": "Sounds",
+  "desktopKeyPasteAttachment": "Paste image or file",
+  "desktopDropTitle": "Drop to attach",
+  "desktopDropTitleCount": "{count, plural, =1{Drop to attach 1 file} other{Drop to attach {count} files}}",
+  "@desktopDropTitleCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopDropHint": "Images and files",
+  "desktopDropImagesOnlyHint": "Images only here",
+  "desktopFoldersNotSupported": "Folders can't be attached directly",
+  "desktopStepPrefs": "Preferences",
+  "desktopBack": "Back",
+  "desktopAutoStart": "Start on sign-in",
+  "desktopAutoStartHint": "Launch minimized to the system tray at Windows sign-in so this host stays ready",
+  "desktopReopenWizard": "Reopen setup wizard",
+  "desktopReopenWizardHint": "Walk through local agents, preferences, phone pairing, and firewall setup again",
+  "desktopPrefsTitle": "Tailor the desktop to your workflow",
+  "desktopPrefsText": "Preview the look and background habits live—you can adjust everything later in Settings.",
+  "desktopPrefsAutoUpdate": "Check for desktop updates automatically",
+  "desktopPrefsAutoUpdateHint": "Silently checks daily and supports one-click in-app updates",
+  "desktopScanSummaryReady": "{count} ready",
+  "desktopScanSummaryInstallable": "{count} installable",
+  "desktopScanSummarySignIn": "{count} need sign-in",
+  "desktopPhoneStepsTitle": "Pair in three steps",
+  "desktopPhoneStep1": "Open DSH Go on your phone and go to Devices",
+  "desktopPhoneStep2": "Tap Scan and point the camera at the QR code",
+  "desktopPhoneStep3": "Instant connection on the same LAN; enable Self-hosted relay or DSH Remote under Devices for remote access",
+  "desktopFirewallAllowed": "LAN inbound rule is allowed",
+  "desktopReadyCardAgents": "Local agents",
+  "desktopReadyCardAgentsNone": "Install anytime from Agents",
+  "desktopReadyCardDesktop": "Desktop habits",
+  "desktopReadyCardPhone": "Phone pairing",
+  "desktopReadyCardPhoneLater": "Scan anytime from Devices",
+  "desktopUpdateAvailablePill": "Update {version} available",
+  "desktopUpdateReadyPill": "Update {version} ready",
+  "desktopCrossNetworkSection": "Cross-network",
+  "desktopRelayTitle": "Self-hosted relay",
+  "desktopRelayNoLoginBadge": "No sign-in",
+  "desktopRelayHint": "No account needed — enter your relay URL for encrypted cross-network access",
+  "desktopRelayDeployNote": "Deploy standalone with Docker or Cloudflare Workers — independent of DSH Remote",
+  "desktopRelayStatusOff": "Off",
+  "desktopRelayStatusStandby": "Standby",
+  "desktopRelayStatusConnecting": "Connecting…",
+  "desktopRelayStatusConnected": "Connected",
+  "desktopRelayStatusError": "Error",
+  "desktopRelayConfigure": "Configure",
+  "desktopRelayUrlLabel": "Relay URL",
+  "desktopRelayUrlHint": "https://relay.example.com",
+  "desktopRelayInvalidUrl": "Enter a valid https:// relay URL (http:// is allowed only for local/private hosts)",
+  "desktopRelayTokenLabel": "Access token (optional)",
+  "desktopRelayTokenHint": "Only if the relay requires RELAY_TOKEN",
+  "desktopRelayTokenKeepHint": "Configured — leave blank to keep",
+  "desktopRelayTokenConfigured": "Token configured",
+  "desktopRelayTokenClear": "Clear token",
+  "desktopRelayTokenWillClear": "Token will be cleared on save",
+  "desktopRelaySaveFailed": "Couldn't save relay settings. Please try again.",
+  "desktopJoinRelayTokenBody": "The relay in this link requires an access token. Enter it to continue joining.",
+  "desktopJoinRelayAuthFailed": "Couldn't join; the relay access token was rejected",
+  "desktopRemoteAccountTitle": "DSH Remote",
+  "desktopRemoteOptionalBadge": "Optional",
+  "desktopRemoteAccountHint": "Connect multiple computers across networks with one account, or use a self-hosted server",
+  "desktopRemoteHostOnline": "Host online",
+  "desktopRemoteHostOnlyBadge": "Paired host mode",
+  "desktopRemoteHostOnlyHint": "Online via phone QR pairing; phones can connect remotely. Sign in with an account to join sibling hosts’ Hive.",
+  "desktopRemoteServerLabel": "Server URL",
+  "desktopRemoteServerApply": "Apply",
+  "desktopRemoteInvalidServer": "Enter a valid https:// server URL (http:// is allowed only for local/private hosts)",
+  "desktopRemoteOAuthWaiting": "Finish signing in in your browser…",
+  "desktopRemotePairStart": "Pair with phone QR",
+  "desktopRemotePairQrHint": "Scan with DSH Go on your phone, then enter the 8-digit code shown there",
+  "desktopRemotePairClaimedBy": "Scanned by “{name}”",
+  "@desktopRemotePairClaimedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemotePairCodeHint": "Enter 8-digit code",
+  "desktopRemotePairConfirm": "Confirm pairing",
+  "desktopRemotePasswordLogin": "Email & password",
+  "desktopRemote2faHint": "Enter your two-factor code",
+  "desktopRemote2faSubmit": "Verify & sign in",
+  "desktopRemoteSiblingHosts": "Other hosts on this account",
+  "desktopRemoteNoSiblingHosts": "No other hosts yet — click refresh to check",
+  "desktopRemoteJoinHive": "Join Hive",
+  "desktopRemoteDisconnectHive": "Disconnect",
+  "desktopRemoteInHive": "In Hive",
+  "desktopRemoteActionFailed": "Action couldn’t be completed. Try again.",
+  "desktopRemoteCollapse": "Hide",
+  "desktopSshTitle": "SSH hosts",
+  "desktopSshHint": "Connect directly to your own servers — no relay or DSH required",
+  "desktopSshLeaveHive": "Leave Hive",
+  "desktopSshHiveEnabled": "Hive enabled",
+  "desktopSshHiveUnverified": "Fingerprint unverified",
+  "desktopPairScopeLanOnly": "LAN-only QR · Enable Self-hosted relay or DSH Remote on the right for remote access",
+  "desktopPairScopeRelay": "Includes self-hosted relay · Cross-network ready",
+  "desktopPairScopeLanWithRemote": "LAN QR · Cross-network active via DSH Remote"
+}

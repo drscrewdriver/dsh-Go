@@ -7,7 +7,7 @@ import 'phone_trace.dart';
 Future<List<PhoneEngineAttempt>?> readPhoneEngineAttempts(DshClient client, PhoneTrace trace) async {
   final session = trace.sessionId;
   final turn = trace.engineTurn;
-  if (session == null || turn == null || trace.entry.taskId == null || !trace.entry.completed || trace.calls.isEmpty) {
+  if (session == null || turn == null || !_hasCompleteCalls(trace)) {
     return null;
   }
   final SessionProjections? cut;
@@ -41,19 +41,18 @@ Future<List<PhoneEngineAttempt>?> readPhoneEngineAttempts(DshClient client, Phon
   return phoneEngineAttempts(trace, events);
 }
 
+bool _hasCompleteCalls(PhoneTrace trace) =>
+    trace.entry.taskId != null && trace.entry.completed && trace.calls.isNotEmpty && !trace.entry.callsTruncated;
+
 /// Reads terminal engine attempts, including retries visible in the log. An
 /// adapter may preflight or retry internally, so these are not physical model
 /// request counters and their reported usage cannot prove complete turn costs.
 List<PhoneEngineAttempt>? phoneEngineAttempts(PhoneTrace trace, Iterable<SessionLogEvent> history) {
   final turn = trace.engineTurn;
-  if (turn == null ||
-      trace.entry.taskId == null ||
-      !trace.entry.completed ||
-      trace.calls.isEmpty ||
-      trace.entry.callsTruncated) {
+  if (turn == null || !_hasCompleteCalls(trace)) {
     return null;
   }
-  final events = history.toList()..sort((a, b) => a.seq.compareTo(b.seq));
+  final events = history.toList();
   final starts = events.whereType<TurnStartedEvent>().where((event) => event.turn == turn).toList();
   final ends = events.whereType<TurnEndedEvent>().where((event) => event.turn == turn).toList();
   if (starts.length != 1 || ends.length != 1 || ends.single.seq <= starts.single.seq) return null;
@@ -62,6 +61,7 @@ List<PhoneEngineAttempt>? phoneEngineAttempts(PhoneTrace trace, Iterable<Session
   // A missing event could hold another attempt. Duplicates also invalidate the
   // association; overlapping pages must not repeat the same reported usage.
   if (run.length != end.seq - start.seq + 1) return null;
+  run.sort((a, b) => a.seq.compareTo(b.seq));
   for (var index = 0; index < run.length; index++) {
     if (run[index].seq != start.seq + index) return null;
   }
@@ -71,14 +71,18 @@ List<PhoneEngineAttempt>? phoneEngineAttempts(PhoneTrace trace, Iterable<Session
     if (id == null || id.isEmpty || nativeCalls.containsKey(id)) return null;
     nativeCalls[id] = call;
   }
-  final engineCalls = run.whereType<ToolCallEvent>().where((event) => event.turn == turn).toList();
-  for (final entry in nativeCalls.entries) {
-    final matches = engineCalls.where((event) => event.callId == entry.key).toList();
-    if (matches.length != 1 || matches.single.name != 'mcp__phone__${entry.value.tool}') return null;
+  final matched = <String>{};
+  for (final event in run.whereType<ToolCallEvent>().where((event) => event.turn == turn)) {
+    final id = event.callId;
+    final call = nativeCalls[id];
+    if (call == null) {
+      // Another native task in this turn would share the same engine usage.
+      if (event.name.startsWith('mcp__phone__')) return null;
+    } else if (event.name != 'mcp__phone__${call.tool}' || !matched.add(id)) {
+      return null;
+    }
   }
-  // If this turn contains more phone calls than this native task, attributing
-  // the whole turn would double-count across separate native task records.
-  if (engineCalls.where((event) => event.name.startsWith('mcp__phone__')).length != nativeCalls.length) return null;
+  if (matched.length != nativeCalls.length) return null;
 
   final attempts = <PhoneEngineAttempt>[];
   final startsByStep = <int, DateTime>{};

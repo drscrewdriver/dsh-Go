@@ -5,6 +5,46 @@ import QuickLook
 import UIKit
 import UserNotifications
 
+/// Resolves localized strings from Runner's `.lproj` bundles following an explicit locale
+/// override, `flutter.app_language` (`lib/state/locale_state.dart`), or system languages,
+/// falling back to English when unsupported.
+enum AppLocalizer {
+  private static func lprojName(for code: String) -> String? {
+    let lower = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if lower.hasPrefix("zh") { return "zh-Hans" }
+    if lower.hasPrefix("ja") { return "ja" }
+    if lower.hasPrefix("ru") { return "ru" }
+    if lower.hasPrefix("es") { return "es" }
+    if lower.hasPrefix("ko") { return "ko" }
+    if lower.hasPrefix("en") { return "en" }
+    return nil
+  }
+
+  private static func loadBundle(_ lproj: String) -> Bundle? {
+    guard let path = Bundle.main.path(forResource: lproj, ofType: "lproj") else { return nil }
+    return Bundle(path: path)
+  }
+
+  private static func bundle(for explicitLocale: String?, followSystem: Bool) -> Bundle? {
+    let candidate: String? = explicitLocale
+      ?? (followSystem ? nil : UserDefaults.standard.string(forKey: "flutter.app_language"))
+    if let candidate, !candidate.isEmpty, candidate != "system" {
+      return loadBundle(lprojName(for: candidate) ?? "en")
+    }
+    for preferred in Locale.preferredLanguages {
+      if let lproj = lprojName(for: preferred) {
+        return loadBundle(lproj)
+      }
+    }
+    return loadBundle("en")
+  }
+
+  static func string(_ key: String, locale: String? = nil, followSystem: Bool = false) -> String {
+    guard let bundle = bundle(for: locale, followSystem: followSystem) else { return key }
+    return bundle.localizedString(forKey: key, value: key, table: nil)
+  }
+}
+
 // The app's own platform channels on iOS. The Android side of each is under
 // android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/. A channel nobody
 // registers reaches Dart as MissingPluginException, which already means "not on
@@ -85,6 +125,7 @@ final class DshPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
   @objc(sceneWillEnterForeground:)
   func sceneWillEnterForeground(_ scene: UIScene) {
     shares.drain()
+    NotifyChannel.clearBadge()
   }
 
   @objc(windowScene:performActionForShortcutItem:completionHandler:)
@@ -739,25 +780,191 @@ private final class MediaChannel {
 
 /// Notifications posted by the app itself. They only cover what happens while the
 /// app is running: once iOS suspends it nothing here runs, and telling the person a
-/// turn ended then takes a push from the host.
+/// turn ended then takes a push from the host. A countdown's 时间到 (`scheduleTimer`)
+/// is the exception: its time is known ahead, so the system holds it.
 ///
-/// Approving from a notification isn't offered: the person opens the conversation and
-/// approves there, against what the host says now. The live activity (`live`) is
-/// IOSLiveActivity's.
-private final class NotifyChannel {
+/// Registers `UNNotificationCategory` categories (`dsh_approval`, `dsh_done`,
+/// `dsh_failed`, `dsh_attention_readonly`, `dsh_chat`) with
+/// `hiddenPreviewsBodyPlaceholder` (and `.hiddenPreviewsShowTitle` omitted) for
+/// lock-screen privacy, sets `.timeSensitive` / `relevanceScore` on iOS 15+,
+/// clears badges on foreground and cancel, re-alerts delivered notifications on
+/// fresh turns, and routes inline approval actions to `dsh/notify/actions`.
+/// The live activity (`live`) is IOSLiveActivity's.
+final class NotifyChannel {
+  static let approvalCategoryId = "dsh_approval"
+  static let doneCategoryId = "dsh_done"
+  static let failedCategoryId = "dsh_failed"
+  static let attentionReadOnlyCategoryId = "dsh_attention_readonly"
+  static let chatCategoryId = "dsh_chat"
+  static let allowActionId = "allowed-once"
+  static let rejectActionId = "rejected"
+
+  private static var registeredCategoryKey: String?
+  private static var lastCategoryLocale: String?
+  private static var lastApproveLabel: String?
+  private static var lastDeclineLabel: String?
+  private static var lastApprovalPlaceholder: String?
+  private static var lastDonePlaceholder: String?
+  private static var lastFailedPlaceholder: String?
+  private static var lastAttentionPlaceholder: String?
+  private static var lastChatPlaceholder: String?
+
   private let channel: FlutterMethodChannel
-  private let actions: SilentEvents
+  private let actions: FlutterEventChannel
   private let taps: FlutterEventChannel
+  private var activeObserver: NSObjectProtocol?
 
   init(messenger: any FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "dsh/notify", binaryMessenger: messenger)
-    actions = SilentEvents(name: "dsh/notify/actions", messenger: messenger)
+    actions = FlutterEventChannel(name: "dsh/notify/actions", binaryMessenger: messenger)
+    actions.setStreamHandler(NotifyActions.shared)
     taps = FlutterEventChannel(name: "dsh/notify/taps", binaryMessenger: messenger)
     taps.setStreamHandler(NotifyTaps.shared)
+    Self.registerCategories()
+    activeObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+    ) { _ in
+      Self.clearBadge()
+    }
     channel.setMethodCallHandler { call, result in
       Self.handle(call, result: result)
     }
-    IOSLiveActivity.shared.channel = channel
+    IOSLiveActivity.shared.attach(channel: channel)
+  }
+
+  deinit {
+    if let activeObserver {
+      NotificationCenter.default.removeObserver(activeObserver)
+    }
+  }
+
+  static func clearBadge() {
+    onMain {
+      if #available(iOS 16.0, *) {
+        UNUserNotificationCenter.current().setBadgeCount(0) { _ in }
+      } else {
+        UIApplication.shared.applicationIconBadgeNumber = 0
+      }
+    }
+  }
+
+  /// Derives Dart's `notifyGroup(host, sessionId)` (`<kind>:<id>|<sessionId>`) from
+  /// an encoded `HostRef` JSON string so action payloads stay wire-compatible.
+  static func group(host: String, sessionId: String) -> String {
+    if let data = host.data(using: .utf8),
+      let map = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      let kind = map["kind"] as? String, !kind.isEmpty,
+      let id = map["id"] as? String, !id.isEmpty
+    {
+      return "\(kind):\(id)|\(sessionId)"
+    }
+    return "\(host)|\(sessionId)"
+  }
+
+  /// Registers `dsh_approval` (with authentication-required Allow/Deny actions),
+  /// `dsh_done`, `dsh_failed`, `dsh_attention_readonly`, and `dsh_chat` categories
+  /// with safe `hiddenPreviewsBodyPlaceholder` copy and without
+  /// `.hiddenPreviewsShowTitle` so lock-screen redaction hides raw conversation
+  /// details for every type without cross-category clobbering.
+  static func registerCategories(
+    approveLabel: String? = nil,
+    declineLabel: String? = nil,
+    approvalPlaceholder: String? = nil,
+    donePlaceholder: String? = nil,
+    failedPlaceholder: String? = nil,
+    attentionPlaceholder: String? = nil,
+    chatPlaceholder: String? = nil,
+    locale: String? = nil,
+    resetLocale: Bool = false
+  ) {
+    if resetLocale {
+      lastCategoryLocale = nil
+      lastApproveLabel = nil
+      lastDeclineLabel = nil
+      lastApprovalPlaceholder = nil
+      lastDonePlaceholder = nil
+      lastFailedPlaceholder = nil
+      lastAttentionPlaceholder = nil
+      lastChatPlaceholder = nil
+    } else if let locale, !locale.isEmpty, locale != lastCategoryLocale {
+      lastCategoryLocale = locale
+      lastApproveLabel = nil
+      lastDeclineLabel = nil
+      lastApprovalPlaceholder = nil
+      lastDonePlaceholder = nil
+      lastFailedPlaceholder = nil
+      lastAttentionPlaceholder = nil
+      lastChatPlaceholder = nil
+    }
+    if let approveLabel, !approveLabel.isEmpty { lastApproveLabel = approveLabel }
+    if let declineLabel, !declineLabel.isEmpty { lastDeclineLabel = declineLabel }
+    if let approvalPlaceholder, !approvalPlaceholder.isEmpty { lastApprovalPlaceholder = approvalPlaceholder }
+    if let donePlaceholder, !donePlaceholder.isEmpty { lastDonePlaceholder = donePlaceholder }
+    if let failedPlaceholder, !failedPlaceholder.isEmpty { lastFailedPlaceholder = failedPlaceholder }
+    if let attentionPlaceholder, !attentionPlaceholder.isEmpty { lastAttentionPlaceholder = attentionPlaceholder }
+    if let chatPlaceholder, !chatPlaceholder.isEmpty { lastChatPlaceholder = chatPlaceholder }
+
+    let activeLocale = locale ?? lastCategoryLocale
+    let followSystem = resetLocale && activeLocale == nil
+    let allowTitle = lastApproveLabel ?? AppLocalizer.string("Allow", locale: activeLocale, followSystem: followSystem)
+    let rejectTitle = lastDeclineLabel ?? AppLocalizer.string("Deny", locale: activeLocale, followSystem: followSystem)
+    let approvalHidden = lastApprovalPlaceholder ?? AppLocalizer.string("Approval needed", locale: activeLocale, followSystem: followSystem)
+    let doneHidden = lastDonePlaceholder ?? AppLocalizer.string("Turn finished", locale: activeLocale, followSystem: followSystem)
+    let failedHidden = lastFailedPlaceholder ?? AppLocalizer.string("Turn failed", locale: activeLocale, followSystem: followSystem)
+    let attentionHidden = lastAttentionPlaceholder ?? AppLocalizer.string("Needs your attention", locale: activeLocale, followSystem: followSystem)
+    let chatHidden = lastChatPlaceholder ?? AppLocalizer.string("New message", locale: activeLocale, followSystem: followSystem)
+    let key = "\(allowTitle)|\(rejectTitle)|\(approvalHidden)|\(doneHidden)|\(failedHidden)|\(attentionHidden)|\(chatHidden)"
+    guard registeredCategoryKey != key else { return }
+    registeredCategoryKey = key
+
+    let reject = UNNotificationAction(
+      identifier: rejectActionId,
+      title: rejectTitle,
+      options: [.authenticationRequired, .destructive]
+    )
+    let allow = UNNotificationAction(
+      identifier: allowActionId,
+      title: allowTitle,
+      options: [.authenticationRequired]
+    )
+    let approvalCategory = UNNotificationCategory(
+      identifier: approvalCategoryId,
+      actions: [reject, allow],
+      intentIdentifiers: [],
+      hiddenPreviewsBodyPlaceholder: approvalHidden,
+      options: []
+    )
+    let doneCategory = UNNotificationCategory(
+      identifier: doneCategoryId,
+      actions: [],
+      intentIdentifiers: [],
+      hiddenPreviewsBodyPlaceholder: doneHidden,
+      options: []
+    )
+    let failedCategory = UNNotificationCategory(
+      identifier: failedCategoryId,
+      actions: [],
+      intentIdentifiers: [],
+      hiddenPreviewsBodyPlaceholder: failedHidden,
+      options: []
+    )
+    let attentionReadOnlyCategory = UNNotificationCategory(
+      identifier: attentionReadOnlyCategoryId,
+      actions: [],
+      intentIdentifiers: [],
+      hiddenPreviewsBodyPlaceholder: attentionHidden,
+      options: []
+    )
+    let chatCategory = UNNotificationCategory(
+      identifier: chatCategoryId,
+      actions: [],
+      intentIdentifiers: [],
+      hiddenPreviewsBodyPlaceholder: chatHidden,
+      options: []
+    )
+    UNUserNotificationCenter.current().setNotificationCategories([
+      approvalCategory, doneCategory, failedCategory, attentionReadOnlyCategory, chatCategory,
+    ])
   }
 
   private static func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -780,26 +987,100 @@ private final class NotifyChannel {
       center.getDeliveredNotifications { delivered in
         let ids = delivered.filter { $0.request.content.threadIdentifier == group }.map(\.request.identifier)
         center.removeDeliveredNotifications(withIdentifiers: ids)
+        clearBadge()
         onMain { result(nil) }
       }
     case "cancelAll":
-      center.removeAllDeliveredNotifications()
-      center.removeAllPendingNotificationRequests()
-      result(nil)
+      // Chat notifications only: a countdown's 时间到 stays until its card withdraws it.
+      let chat = { (id: String) in !id.hasPrefix(NotifyChannel.timerPrefix) }
+      center.getPendingNotificationRequests { pending in
+        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter(chat))
+        center.getDeliveredNotifications { delivered in
+          center.removeDeliveredNotifications(withIdentifiers: delivered.map(\.request.identifier).filter(chat))
+          clearBadge()
+          onMain { result(nil) }
+        }
+      }
     case "openSettings": openNotificationSettings(center, result: result)
     // The 实时活动 switch is on the app's own page in Settings, not under notifications.
     case "openLiveSettings": openAppSettings(UIApplication.openSettingsURLString, result: result)
     case "live":
       IOSLiveActivity.shared.live(args)
       result(nil)
-    case "actionResult": result(nil)
-    case "liveStatus": result(IOSLiveActivity.shared.status())
+    case "actionResult":
+      let id = identifier(args)
+      let outcome = args["result"] as? String
+      if outcome == "handled" || outcome == "gone" {
+        center.removeDeliveredNotifications(withIdentifiers: [id])
+        center.removePendingNotificationRequests(withIdentifiers: [id])
+      }
+      if let requestId = (args["key"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+        ?? (args["requestId"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+        ?? (args["id"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+      {
+        IOSLiveActivity.shared.completeApproval(requestId: requestId)
+      }
+      result(nil)
+    case "liveStatus":
+      let fresh = args["fresh"] as? Bool == true
+      result(IOSLiveActivity.shared.status(fresh: fresh))
+    case "updateChannels", "refreshLiveChannel":
+      let rawLocale = (args["locale"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      registerCategories(locale: rawLocale, resetLocale: rawLocale == nil)
+      result(nil)
+    case "scheduleTimer": scheduleTimer(center, args, result: result)
+    case "cancelTimer":
+      let id = timerIdentifier(args)
+      center.removePendingNotificationRequests(withIdentifiers: [id])
+      center.removeDeliveredNotifications(withIdentifiers: [id])
+      result(nil)
     default: result(FlutterMethodNotImplemented)
     }
   }
 
+  private static let timerPrefix = "dsh-timer|"
+
+  private static func timerIdentifier(_ args: [String: Any]) -> String {
+    timerPrefix + (args["id"] as? String ?? "")
+  }
+
+  /// 「时间到」 of a live card's countdown (lib/notify/timer_alarms.dart), left with the
+  /// system so it comes while the app is suspended or gone; the same id replaces it.
+  private static func scheduleTimer(
+    _ center: UNUserNotificationCenter,
+    _ args: [String: Any],
+    result: @escaping FlutterResult
+  ) {
+    let content = UNMutableNotificationContent()
+    content.title = args["title"] as? String ?? ""
+    content.body = args["text"] as? String ?? ""
+    content.sound = .default
+    // NotifyTaps hands a tap with a conversation to Dart, which opens it.
+    var info = ["kind": "timer"]
+    if let session = args["sessionId"] as? String, let host = args["host"] as? String {
+      info["sessionId"] = session
+      info["host"] = host
+    }
+    content.userInfo = info
+    let atMs = (args["atMs"] as? NSNumber)?.doubleValue ?? 0
+    // A time interval must be positive: an end already passed rings at once.
+    let trigger = UNTimeIntervalNotificationTrigger(
+      timeInterval: max(1, atMs / 1000 - Date().timeIntervalSince1970), repeats: false)
+    center.add(UNNotificationRequest(identifier: timerIdentifier(args), content: content, trigger: trigger)) { error in
+      onMain {
+        if let error {
+          result(FlutterError(code: "failed", message: error.localizedDescription, details: nil))
+        } else {
+          result(nil)
+        }
+      }
+    }
+  }
+
   private static func identifier(_ args: [String: Any]) -> String {
-    "\(args["group"] as? String ?? "")|\(args["key"] as? String ?? "")"
+    let group = args["group"] as? String ?? ""
+    let key = (args["key"] as? String) ?? (args["id"] as? String) ?? ""
+    return "\(group)|\(key)"
   }
 
   /// Not asked yet reads as off: nothing can post, and first run's dialog is what
@@ -808,7 +1089,7 @@ private final class NotifyChannel {
     center.getNotificationSettings { settings in
       let status = settings.authorizationStatus
       let on = status != .denied && status != .notDetermined
-      onMain { result(["enabled": on, "done": true, "attention": true]) }
+      onMain { result(["enabled": on, "done": true, "failed": true, "attention": true]) }
     }
   }
 
@@ -835,15 +1116,94 @@ private final class NotifyChannel {
   }
 
   private static func show(_ center: UNUserNotificationCenter, _ args: [String: Any], result: @escaping FlutterResult) {
+    let kind = args["kind"] as? String ?? ""
+    let attention = (args["attention"] as? Bool == true) || kind == "approval" || kind == "question"
+    let reAlert = (args["reAlert"] as? Bool) ?? true
+    let group = args["group"] as? String ?? ""
+    let key = (args["key"] as? String) ?? (args["id"] as? String) ?? ""
+    let explicitRequestId = (args["requestId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    let eventId = (args["eventId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    let requestId = explicitRequestId ?? eventId
+    let canApprove: Bool
+    if let explicit = args["canApprove"] as? Bool {
+      canApprove = explicit && (requestId != nil || !key.isEmpty)
+    } else {
+      canApprove = kind == "approval" && explicitRequestId != nil
+    }
+    let categoryId: String
+    if canApprove {
+      categoryId = approvalCategoryId
+    } else if kind == "failed" {
+      categoryId = failedCategoryId
+    } else if kind == "done" {
+      categoryId = doneCategoryId
+    } else if attention || kind == "approval" || kind == "question" || kind == "stopped" || kind == "test" {
+      categoryId = attentionReadOnlyCategoryId
+    } else {
+      categoryId = chatCategoryId
+    }
+    let publicText = (args["publicText"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    registerCategories(
+      approveLabel: args["approveLabel"] as? String,
+      declineLabel: args["declineLabel"] as? String,
+      approvalPlaceholder: categoryId == approvalCategoryId ? publicText : nil,
+      donePlaceholder: categoryId == doneCategoryId ? publicText : nil,
+      failedPlaceholder: categoryId == failedCategoryId ? publicText : nil,
+      attentionPlaceholder: categoryId == attentionReadOnlyCategoryId && kind != "test" ? publicText : nil,
+      chatPlaceholder: categoryId == chatCategoryId ? publicText : nil,
+      locale: args["locale"] as? String
+    )
+
+    let fullText = (args["fullText"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    let text = (args["text"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    let body = (args["body"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     let content = UNMutableNotificationContent()
     content.title = args["title"] as? String ?? ""
-    content.body = args["text"] as? String ?? ""
-    content.threadIdentifier = args["group"] as? String ?? ""
-    content.sound = .default
-    content.userInfo = ["sessionId", "host", "kind", "eventId"].reduce(into: [String: String]()) { info, key in
-      if let value = args[key] as? String { info[key] = value }
+    content.body = fullText ?? text ?? body ?? ""
+    content.threadIdentifier = group
+    content.sound = reAlert ? .default : nil
+    content.categoryIdentifier = categoryId
+    if #available(iOS 15.0, *) {
+      if reAlert {
+        content.interruptionLevel = attention ? .timeSensitive : .active
+      } else {
+        content.interruptionLevel = .passive
+      }
+      content.relevanceScore = attention ? 1.0 : (kind == "failed" ? 0.85 : 0.5)
     }
-    center.add(UNNotificationRequest(identifier: identifier(args), content: content, trigger: nil)) { error in
+    var info: [String: String] = [:]
+    for field in ["sessionId", "host", "kind", "eventId", "requestId", "group", "key"] {
+      if let value = args[field] as? String { info[field] = value }
+    }
+    if info["key"] == nil, !key.isEmpty { info["key"] = key }
+    if info["eventId"] == nil, let requestId { info["eventId"] = requestId }
+    if info["requestId"] == nil, let requestId { info["requestId"] = requestId }
+    content.userInfo = info
+    let id = identifier(args)
+    if reAlert {
+      // Clear any prior delivered item sharing this identifier (e.g. `group|turn` or `group|dsbot`)
+      // so Turn 2+ completions and failures always trigger a fresh banner and sound.
+      center.removeDeliveredNotifications(withIdentifiers: [id])
+      Self.addNotification(center, id: id, content: content, result: result)
+    } else {
+      // Reconnect reconciliation must not re-alert an already-delivered notification.
+      center.getDeliveredNotifications { delivered in
+        if delivered.contains(where: { $0.request.identifier == id }) {
+          onMain { result(nil) }
+        } else {
+          Self.addNotification(center, id: id, content: content, result: result)
+        }
+      }
+    }
+  }
+
+  private static func addNotification(
+    _ center: UNUserNotificationCenter,
+    id: String,
+    content: UNNotificationContent,
+    result: @escaping FlutterResult
+  ) {
+    center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
       onMain {
         if let error {
           result(FlutterError(code: "failed", message: error.localizedDescription, details: nil))
@@ -855,21 +1215,56 @@ private final class NotifyChannel {
   }
 }
 
+/// Inline approval actions tapped on notifications or the Live Activity, buffered until
+/// Flutter subscribes to `dsh/notify/actions`.
+final class NotifyActions: NSObject, FlutterStreamHandler {
+  static let shared = NotifyActions()
+
+  private var sink: FlutterEventSink?
+  private var held: [[AnyHashable: Any]] = []
+
+  func deliver(_ action: [AnyHashable: Any], then done: (() -> Void)? = nil) {
+    onMain {
+      if let sink = self.sink {
+        sink(action)
+      } else {
+        self.held.append(action)
+      }
+      done?()
+    }
+  }
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    sink = events
+    held.forEach { events($0) }
+    held.removeAll()
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    sink = nil
+    return nil
+  }
+}
+
 /// Set as the notification center's delegate at launch, before there is a Flutter
-/// engine, so the tap that launched the app is held until Dart listens.
+/// engine, so the tap or approval action that launched the app is held until Dart listens.
 final class NotifyTaps: NSObject, UNUserNotificationCenterDelegate, FlutterStreamHandler {
   static let shared = NotifyTaps()
 
   private var sink: FlutterEventSink?
   private var held: [[AnyHashable: Any]] = []
 
-  /// On screen, Dart shows its own banner.
+  /// On screen, Dart shows its own banner. Countdowns (`timer`) and Settings test
+  /// notifications (`test`) have no in-app chat banner, so iOS presents them directly.
   func userNotificationCenter(
     _ center: UNUserNotificationCenter,
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    completionHandler([])
+    let kind = notification.request.content.userInfo["kind"] as? String
+    let present = kind == "timer" || kind == "test"
+    completionHandler(present ? [.banner, .list, .sound] : [])
   }
 
   func userNotificationCenter(
@@ -877,7 +1272,35 @@ final class NotifyTaps: NSObject, UNUserNotificationCenterDelegate, FlutterStrea
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
-    deliver(response.notification.request.content.userInfo, then: completionHandler)
+    let info = response.notification.request.content.userInfo
+    let actionId = response.actionIdentifier
+    if actionId == NotifyChannel.allowActionId || actionId == NotifyChannel.rejectActionId {
+      let host = info["host"] as? String ?? ""
+      let sessionId = info["sessionId"] as? String ?? ""
+      let requestId = (info["requestId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        ?? (info["eventId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        ?? (info["key"] as? String ?? "")
+      let group = (info["group"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        ?? NotifyChannel.group(host: host, sessionId: sessionId)
+      let key = (info["key"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? requestId
+      let payload: [AnyHashable: Any] = [
+        "kind": "approval",
+        "host": host,
+        "sessionId": sessionId,
+        "requestId": requestId,
+        "eventId": requestId,
+        "group": group,
+        "key": key,
+        "decision": actionId,
+      ]
+      NotifyActions.shared.deliver(payload, then: completionHandler)
+      return
+    }
+    guard actionId == UNNotificationDefaultActionIdentifier else {
+      completionHandler()
+      return
+    }
+    deliver(info, then: completionHandler)
   }
 
   /// A tap to open a conversation: a notification's, or the live activity's.

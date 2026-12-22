@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
 import 'companion_light.dart';
 import 'companion_memory.dart';
@@ -82,6 +83,7 @@ class CompanionAgentMemoryTools {
   late final String? _characterId;
   late int _knownControlRevision;
   bool _closed = false;
+  final storageFullWrites = <({String tool, MemoryRow input})>[];
 
   bool get isCurrent =>
       !_closed &&
@@ -116,7 +118,7 @@ class CompanionAgentMemoryTools {
     if (sourceId == null) {
       memory.store.finishAgentMaintenance(turnId: turnId, complete: false);
     } else {
-      memory.store.closeAgentTurn(turnId);
+      memory.finishChatWrite(() => memory.store.closeAgentTurn(turnId));
     }
   }
 
@@ -210,6 +212,12 @@ class CompanionAgentMemoryTools {
         input: call.input,
         rankedRecallIds: rankedRecallIds,
       );
+    } on SqliteException catch (error) {
+      if (_originKind == 'extract' && error.resultCode == SqlError.SQLITE_FULL &&
+          call.name != 'recall' && call.name != 'related') {
+        storageFullWrites.add((tool: call.name, input: call.input));
+      }
+      rethrow;
     } on DshRemoteException catch (error) {
       return _failure(error.code);
     } on ArgumentError {

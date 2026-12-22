@@ -1,3 +1,4 @@
+import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
@@ -109,5 +110,66 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.byType(RuntimeSetupPage), findsOneWidget);
     expect(find.text('home'), findsNothing);
+  });
+
+  testWidgets('post-decision settings updates do not rebuild RootGate child', (tester) async {
+    final settings = FakeSettings(const AppSettings(loaded: true, apiKey: 'key', autoStartLocal: false));
+    final runtime = RecordingRuntime(
+      const LocalRuntimeState(
+        loaded: true,
+        status: RuntimeStatus(phase: RuntimePhase.installed, bundledVersion: 'r1', installedVersion: 'r1'),
+      ),
+    );
+    var homeBuilds = 0;
+    usePhoneSurface(tester);
+    await tester.pumpWidget(
+      goldenApp(
+        home: RootGate(
+          home: Builder(
+            builder: (_) {
+              homeBuilds++;
+              return const Scaffold(body: Text('home'));
+            },
+          ),
+        ),
+        brightness: Brightness.light,
+        overrides: [
+          localRuntimeProvider.overrideWith(() => runtime),
+          settingsProvider.overrideWith(() => settings),
+        ],
+      ),
+    );
+    await tester.pump();
+    final settledBuilds = homeBuilds;
+    expect(settledBuilds, greaterThan(0));
+
+    await settings.setThemeMode(ThemeMode.dark);
+    await settings.setAutoApproveCommands(true);
+    await settings.setApiKey('key-2');
+    await tester.pump();
+    expect(homeBuilds, settledBuilds, reason: 'settings changes after launch must not rebuild RootGate');
+  });
+
+  testWidgets('desktop skips localRuntimeProvider.loaded and never starts mobile runtime', (tester) async {
+    debugDesktop = true;
+    addTearDown(() => debugDesktop = false);
+    final runtime = RecordingRuntime(const LocalRuntimeState(loaded: false));
+    usePhoneSurface(tester);
+    await tester.pumpWidget(
+      goldenApp(
+        home: const RootGate(home: Scaffold(body: Text('home'))),
+        brightness: Brightness.light,
+        overrides: [
+          localRuntimeProvider.overrideWith(() => runtime),
+          settingsProvider.overrideWith(
+            () => FakeSettings(const AppSettings(loaded: true, apiKey: 'key', autoStartLocal: true)),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('home'), findsOneWidget);
+    expect(runtime.starts, isEmpty);
   });
 }

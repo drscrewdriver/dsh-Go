@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../root/root_terminal_backend.dart' show rootTerminalOwner;
 import '../../state/android_features.dart';
 import '../../state/runtime_capabilities_state.dart';
 import '../../state/terminal_state.dart';
@@ -36,12 +37,22 @@ import 'terminal_screen.dart';
 /// Leaving the page only disconnects: the terminal keeps running in the engine
 /// and reattaches on return. Only closing a tab ends its process.
 class TerminalPage extends ConsumerStatefulWidget {
-  const TerminalPage({super.key, required this.sessionId});
+  const TerminalPage({super.key, required this.sessionId, this.input, this.cwd});
 
   final String sessionId;
 
-  static Route<void> route(String sessionId) =>
-      MaterialPageRoute<void>(builder: (_) => TerminalPage(sessionId: sessionId));
+  /// Typed once into a terminal of its own as the page opens (a `cd`, a
+  /// command to run): never into one that may be in the middle of something.
+  final String? input;
+
+  /// The folder its terminal starts in, where the terminals are the Host's
+  /// own ([hostTerminalOwner]): one already running there is shown instead of
+  /// starting another, unless there is [input] to type.
+  final String? cwd;
+
+  static Route<void> route(String sessionId, {String? input, String? cwd}) => MaterialPageRoute<void>(
+    builder: (_) => TerminalPage(sessionId: sessionId, input: input, cwd: cwd),
+  );
 
   /// Side and bottom inset of the card; the top bar's buttons sit on the same
   /// 12 line.
@@ -66,6 +77,51 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: () => ref.read(_provider.notifier).reconnectAll());
+    final input = widget.input;
+    final cwd = widget.cwd;
+    if (input != null || cwd != null) {
+      ref.read(_provider.notifier).startIn = cwd;
+      // Its own terminal: the one the page made because there was none, one
+      // already running in the folder asked for (with nothing to type), or a
+      // new one beside those already running.
+      String? own;
+      var settled = false;
+      ref.listenManual(_provider, fireImmediately: true, (_, next) {
+        if (settled || next.loading) return;
+        if (own == null) {
+          final running = next.tabs.where(
+            (t) => t.phase == TerminalPhase.live || t.phase == TerminalPhase.disconnected,
+          );
+          if (running.isNotEmpty) {
+            final there = input == null ? running.where((t) => t.info?.cwd == cwd).firstOrNull : null;
+            own = '';
+            // Not from inside the notification: the tab is selected as soon
+            // as it is asked for.
+            scheduleMicrotask(() {
+              if (!mounted) return;
+              final workspace = ref.read(_provider.notifier);
+              if (there != null) {
+                workspace.select(there.id);
+              } else {
+                unawaited(workspace.newTerminal());
+              }
+              own = ref.read(_provider).selectedId;
+            });
+            return;
+          }
+          own = next.selectedId;
+        }
+        final tab = next.selected;
+        if (tab == null || tab.id != own) return;
+        if (input == null) {
+          settled = true;
+          return;
+        }
+        if (tab.phase != TerminalPhase.live || !tab.writable) return;
+        settled = true;
+        ref.read(_provider.notifier).send(tab.id, input);
+      });
+    }
   }
 
   @override
@@ -168,8 +224,11 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     final selected = state.selected;
     final padding = MediaQuery.paddingOf(context);
     final cwd = selected?.info?.cwd ?? state.environment?.cwd ?? '';
+    // The phone's own UID 0 terminals: no Host, so no Host capabilities to ask.
+    final root = widget.sessionId == rootTerminalOwner;
+    final revoked = root && (!state.supported || _isRevokedTab(selected));
     // HarmonyOS's own engine has no PTY and says so; asked before the first attach fails.
-    final ohos = ref.watch(operatingSystemProvider) == 'ohos';
+    final ohos = !root && ref.watch(operatingSystemProvider) == 'ohos';
     final capabilities = ohos ? ref.watch(runtimeCapabilitiesProvider) : null;
     final noPty = capabilities?.value?.shell.pty == RuntimeSupport.unsupported;
 
@@ -177,6 +236,17 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     if (state.offline) {
       body = Center(
         child: EmptyView(icon: AppIcons.offline, title: TerminalCopy.offline),
+      );
+    } else if (revoked) {
+      // Revoked (plugin off or removed, safe mode): native already ended every
+      // Root process; only re-enabling the plugin brings the terminal back.
+      body = Center(
+        child: EmptyView(
+          key: const ValueKey('root-terminal-revoked'),
+          art: const FeatureTile(FeatureKind.terminal, size: FeatureTile.empty),
+          title: l10n.rootTerminalRevokedTitle,
+          message: l10n.rootTerminalRevokedBody,
+        ),
       );
     } else if (!state.supported || noPty) {
       body = Center(
@@ -218,6 +288,8 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
           tab: selected,
           focusNode: _focus,
           modifiers: _modifiers,
+          cwd: cwd,
+          allowPluginToolbar: !root,
         ),
       );
     }
@@ -235,10 +307,11 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _TopBar(
+                    root: root,
                     subtitle: _directoryName(cwd),
-                    onMore: selected == null ? null : () => unawaited(_showActions(selected)),
+                    onMore: selected == null || revoked ? null : () => unawaited(_showActions(selected)),
                   ),
-                  if (state.tabs.isNotEmpty)
+                  if (state.tabs.isNotEmpty && !revoked)
                     _TabsRow(
                       tabs: state.tabs,
                       selectedId: selected?.id,
@@ -273,15 +346,23 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     if (trimmed == '/') return '/';
     return trimmed.split('/').last;
   }
+
+  static const _revokedReasons = {'revoked', 'rootPluginRequired', 'safeMode', 'runtimeMaintenance'};
+
+  static bool _isRevokedTab(TerminalTab? tab) =>
+      tab != null && tab.phase == TerminalPhase.ended && _revokedReasons.contains(tab.info?.error);
 }
 
 /// Back · 「终端」 over the directory · more. The two round keys mirror each
 /// other so the title stays centred.
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.subtitle, required this.onMore});
+  const _TopBar({required this.subtitle, required this.onMore, this.root = false});
 
   final String subtitle;
   final VoidCallback? onMore;
+
+  /// UID 0 on this phone: named so, with a badge, never mistaken for a Host's.
+  final bool root;
 
   @override
   Widget build(BuildContext context) {
@@ -305,7 +386,24 @@ class _TopBar extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(l10n.botsTerminal, maxLines: 1, style: theme.textTheme.titleMedium),
+                    if (root)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const _RootBadge(),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              l10n.rootTerminalTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(l10n.botsTerminal, maxLines: 1, style: theme.textTheme.titleMedium),
                     if (subtitle.isNotEmpty)
                       Text(
                         subtitle,
@@ -329,6 +427,27 @@ class _TopBar extends StatelessWidget {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 「ROOT」 in the danger colour, beside the Root terminal's title.
+class _RootBadge extends StatelessWidget {
+  const _RootBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final danger = DshColors.of(context).danger;
+    return DecoratedBox(
+      key: const ValueKey('root-terminal-badge'),
+      decoration: ShapeDecoration(color: danger.withValues(alpha: 0.14), shape: AppShape.pill),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        child: Text(
+          'ROOT',
+          style: AppType.monoLabel(color: danger).copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6),
         ),
       ),
     );

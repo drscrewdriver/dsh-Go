@@ -19,16 +19,25 @@ import 'phone_widgets.dart';
 
 /// 回放脚本: a learned skill's script in plain words, its parameters and the
 /// steps the phone replays in order.
-class PhoneSkillScriptPage extends ConsumerWidget {
+class PhoneSkillScriptPage extends ConsumerStatefulWidget {
   const PhoneSkillScriptPage({super.key, required this.name});
 
   final String name;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PhoneSkillScriptPage> createState() => _PhoneSkillScriptPageState();
+}
+
+class _PhoneSkillScriptPageState extends ConsumerState<PhoneSkillScriptPage> {
+  // Names identify the current script's parameters. Keep old rows from starting
+  // another rename until the saved names have been read back into this page.
+  bool _renaming = false;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final detail = ref.watch(phoneSkillDetailProvider(name));
-    final skill = detail.value;
+    final detail = ref.watch(phoneSkillDetailProvider(widget.name));
+    final skill = detail.hasError ? null : detail.value;
     final script = skill?.script;
     if (skill == null || script == null) {
       return AppPage.list(
@@ -46,7 +55,7 @@ class PhoneSkillScriptPage extends ConsumerWidget {
                   },
                   titleMaxLines: 3,
                   trailing: TextButton(
-                    onPressed: () => ref.invalidate(phoneSkillDetailProvider(name)),
+                    onPressed: () => ref.invalidate(phoneSkillDetailProvider(widget.name)),
                     child: Text(l10n.commonRetry),
                   ),
                 ),
@@ -76,11 +85,13 @@ class PhoneSkillScriptPage extends ConsumerWidget {
               for (final parameter in script.parameters)
                 ListPageRow(
                   title: '〔${parameter.name}〕',
-                  // Without an observed field label the compiler stores the slot name; claim no field then.
-                  subtitle: parameter.label == parameter.name ? null : l10n.phoneSkillScriptParamFrom(parameter.label),
+                  // New unknown labels are empty; keep the legacy name-equality display rule.
+                  subtitle: parameter.label.isEmpty || parameter.label == parameter.name
+                      ? null
+                      : l10n.phoneSkillScriptParamFrom(parameter.label),
                   trailing: Icon(AppIcons.edit, size: 18, color: DshColors.of(context).textTertiary),
                   chevron: false,
-                  onTap: () => unawaited(_rename(context, ref, parameter.name)),
+                  onTap: () => unawaited(_rename(context, ref, skill, parameter)),
                 ),
             ],
           ),
@@ -111,20 +122,31 @@ class PhoneSkillScriptPage extends ConsumerWidget {
   }
 
   /// Steps and selectors are not editable here: a wrong one is fixed by doing the task again.
-  Future<void> _rename(BuildContext context, WidgetRef ref, String parameter) async {
+  Future<void> _rename(BuildContext context, WidgetRef ref, PhoneSkill displayedSkill, PhoneSkillScriptParameter parameter) async {
+    if (_renaming) return;
+    // A readback can finish before the next frame replaces this row's callback.
+    final detail = ref.read(phoneSkillDetailProvider(widget.name));
+    if (!detail.hasValue || detail.hasError || !identical(detail.value, displayedSkill)) return;
+    _renaming = true;
     final l10n = context.l10n;
-    final next = (await showTextEditSheet(
-      context,
-      title: l10n.phoneSkillScriptRenameTitle,
-      initial: parameter,
-      hint: l10n.phoneSkillScriptRenameHint,
-    ))?.trim();
-    if (next == null || next.isEmpty || next == parameter || !context.mounted) return;
     try {
-      await ref.read(phoneSkillsProvider.notifier).renameScriptParameter(name, parameter, next);
+      final next = (await showTextEditSheet(
+        context,
+        title: l10n.phoneSkillScriptRenameTitle,
+        initial: parameter.name,
+        hint: l10n.phoneSkillScriptRenameHint,
+      ))?.trim();
+      if (next == null || next.isEmpty || next == parameter.name || !context.mounted) return;
+      await ref.read(phoneSkillsProvider.notifier).renameScriptParameter(
+        widget.name, parameter.name, next, expectedTarget: displayedSkill.script!.renameTarget(parameter),
+      );
+      if (!context.mounted) return;
+      await ref.read(phoneSkillDetailProvider(widget.name).future);
       if (context.mounted) showBriefNotice(context, l10n.phoneSkillScriptRenamed);
     } on PhoneSkillException catch (e) {
       if (context.mounted) showBriefNotice(context, skillErrorText(context, e));
+    } finally {
+      _renaming = false;
     }
   }
 
@@ -148,7 +170,7 @@ class PhoneSkillScriptPage extends ConsumerWidget {
     if (yes != true || !context.mounted) return;
     final page = ModalRoute.of(context);
     try {
-      await ref.read(phoneSkillsProvider.notifier).removeScript(name);
+      await ref.read(phoneSkillsProvider.notifier).removeScript(widget.name);
       if (!context.mounted) return;
       showBriefNotice(context, l10n.phoneSkillScriptRemoved);
       // Already left (possibly still animating out): nothing to close.

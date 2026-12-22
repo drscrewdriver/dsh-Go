@@ -7,16 +7,19 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:dsh_client/dsh_client.dart' show DshGoScope;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
+import '../../../plugins/native/native_model.dart' show NativeSurface;
 import '../../../state/android_features.dart';
 import '../../../state/artifact_files.dart';
 import '../../../state/artifacts.dart';
 import '../../common/app_sheet.dart';
 import '../../common/sheet_title_bar.dart';
+import '../../plugins/native/native_context_actions.dart' show NativeContextActionGroups, nativeArtifactId;
 import '../../session/workspace_files.dart' show formatBytes;
 import '../../settings/settings_widgets.dart' show SettingsTile;
 import '../../share/share_entry.dart' show shareArtifact;
@@ -90,7 +93,10 @@ class _ArtifactCardState extends State<ArtifactCard> {
             icon: AppIcons.expand,
             expanded: _expanded,
             semanticsLabel: _expanded ? l10n.chatCollapseFileList : l10n.chatExpandAllFiles(files.length),
-            onTap: () => setState(() => _expanded = !_expanded),
+            onTap: () {
+              Feel.tick();
+              setState(() => _expanded = !_expanded);
+            },
             iconTurns: _expanded ? 0.5 : 0,
           ),
         ] else
@@ -166,6 +172,8 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
       if (note == null) {
         setState(() => _busy = null);
       } else {
+        // Saved, after its progress ring: landed. Opening is just a hand-off.
+        if (busy == _Busy.saving) Feel.finished();
         _report(note);
       }
     } catch (e) {
@@ -217,6 +225,19 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
       artifact: _artifact,
       canFetch: files.canFetch,
       officeToPdf: files.canConvertOffice,
+      extraBuilder: (sheet) => NativeContextActionGroups(
+        surface: NativeSurface.artifactsActions,
+        scope: DshGoScope(
+          sessionId: widget.sessionId,
+          path: _artifact.path,
+          artifactId: nativeArtifactId(_artifact),
+          backend: 'dsh',
+        ),
+        pathForFilter: _artifact.path,
+        hostContext: context,
+        hostRef: ref,
+        onBeforeRun: () => Navigator.pop(sheet),
+      ),
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -274,8 +295,10 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
       label: l10n.chatArtifactSemantics(artifact.name, artifact.description ?? artifact.typeLabel),
       hint: artifactPreviewable(artifact, officeToPdf: office) ? l10n.chatPreview : l10n.chatOpenInPhoneApp,
       child: InkWell(
-        onTap: busy ? null : _tap,
-        onLongPress: busy ? null : _menu,
+        onTap: busy ? null : feelTap(_tap),
+        onLongPress: busy ? null : feelPress(_menu),
+        // The long press is felt above; InkWell's own would buzz a second time.
+        enableFeedback: busy,
         child: Padding(
           // 右 6:⋯ 的 40 点按格里图标居中,字形右缘正好落在 16。
           padding: EdgeInsets.fromLTRB(widget.dense ? 12 : 16, 8, 6, 8),
@@ -522,6 +545,7 @@ Future<ArtifactAction?> showArtifactMenu(
   required Artifact artifact,
   required bool canFetch,
   bool officeToPdf = false,
+  WidgetBuilder? extraBuilder,
 }) {
   final l10n = context.l10n;
   final harmony = ProviderScope.containerOf(context, listen: false).read(operatingSystemProvider) == 'ohos';
@@ -598,6 +622,7 @@ Future<ArtifactAction?> showArtifactMenu(
                     ),
                 ],
               ),
+              if (extraBuilder case final build?) build(sheet),
               const SizedBox(height: 12),
             ],
           ),

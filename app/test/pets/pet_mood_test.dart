@@ -250,7 +250,7 @@ void main() {
       final seen = <PetEvent>[];
       bus.events.listen(seen.add);
       bus.alert(
-        ChatAlert(host: local, sessionId: 'a', kind: AlertKind.failed, key: turnKey, title: 't', text: '已中断 · 引擎重启过'),
+        ChatAlert(host: local, sessionId: 'a', kind: AlertKind.failed, key: turnKey, title: 't', text: '已中断 · 本轮未正常结束'),
         t0,
       );
       bus.alert(
@@ -386,6 +386,16 @@ void main() {
       d.wait(const Duration(seconds: 61));
       d.signals = PetSignals(lastInteraction: t0, pending: [waiting('b')]);
       expect(d.step().shown, PetStateName.notification);
+    });
+
+    test('out of the app it naps only after five minutes untouched', () {
+      final d = Drive(timings: const PetTimings().away());
+      d.set();
+      expect(d.wait(const Duration(minutes: 4, seconds: 59)).shown, PetStateName.idle);
+      expect(d.wait(const Duration(seconds: 2)).shown, PetStateName.sleeping);
+      // A pack that already sleeps later keeps its own time.
+      const slow = PetTimings(sleepAfter: Duration(minutes: 10));
+      expect(identical(slow.away(), slow), isTrue);
     });
 
     test('busy never sleeps', () {
@@ -587,6 +597,9 @@ void main() {
       expect(map['packId'], 'deepy-whale');
       expect(map['size'], 'medium');
       expect(map['quiet'], false);
+      expect([map['fade'], map['alertSound'], map['alertHaptics']], [true, true, true]);
+      expect(const PetState(fade: false, alertSound: false).toMap(), containsPair('fade', false));
+      expect(const PetState(fade: false, alertSound: false).toMap(), containsPair('alertSound', false));
       expect((map['target']! as Map)['sessionId'], 's');
       expect((map['target']! as Map)['host'], local.encode());
       final bubble = map['bubble']! as Map;

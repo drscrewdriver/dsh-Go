@@ -8,8 +8,12 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../desktop/platform.dart';
 import '../../../l10n/l10n.dart';
+import '../../../performance/refresh_rate.dart';
 import '../../../speech/read_aloud.dart';
+import '../../../state/chat_state.dart';
+import '../../../ui_config/ui_config.dart' show UiHideItem, uiHiddenProvider;
 import '../../speech/speech_ui.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/typing_indicator.dart';
@@ -57,7 +61,10 @@ class AssistantMessage extends StatefulWidget {
     this.onRegenerate,
     this.regenerating = false,
     this.onQuote,
+    this.onSecondLook,
     this.footnote,
+    this.onTap,
+    this.stamp,
   });
 
   final AssistantChatItem item;
@@ -80,8 +87,19 @@ class AssistantMessage extends StatefulWidget {
   /// 「引用」:整条回复,或「选择文字」里选中的一段,放到输入框上方。
   final ValueChanged<String>? onQuote;
 
+  /// 「叫别的 Agent 看看」;null = 没有别的 Agent,或这不是对话的最后一条回复。
+  final VoidCallback? onSecondLook;
+
   /// 回合脚注(这一轮在这条回复处结束),挂在操作行右端。
   final Widget? footnote;
+
+  /// A tap on the text (not on a link, a block's button, an image); the list
+  /// opens [stamp].
+  final VoidCallback? onTap;
+
+  /// The line under the text that a tap opens (when it was answered, by which
+  /// model), above the actions.
+  final Widget? stamp;
 
   @override
   State<AssistantMessage> createState() => _AssistantMessageState();
@@ -185,14 +203,23 @@ class _AssistantMessageState extends State<AssistantMessage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_hasProviderScope(context)) return _buildContent(context, hideReasoning: false);
+    return Consumer(
+      builder: (context, ref, _) =>
+          _buildContent(context, hideReasoning: ref.watch(uiHiddenProvider(UiHideItem.reasoningDetails))),
+    );
+  }
+
+  Widget _buildContent(BuildContext context, {required bool hideReasoning}) {
     final l10n = context.l10n;
     final item = widget.item;
     final text = item.text.trimRight();
-    final reasoning = item.reasoning.trim();
+    final reasoning = hideReasoning ? '' : item.reasoning.trim();
     final streaming = item.streaming;
 
     if (text.isEmpty && reasoning.isEmpty) {
       if (streaming) {
+        _waited = true;
         return _HandOff(
           waiting: true,
           child: Align(
@@ -206,13 +233,14 @@ class _AssistantMessageState extends State<AssistantMessage> {
       if (!item.interrupted) return const SizedBox.shrink();
     }
 
+    final textAfterThinking = _textAfterThinking && reasoning.isNotEmpty;
     final actions = widget.showActions && !streaming && text.isNotEmpty;
     final reply = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (reasoning.isNotEmpty) ...[
           _thinkingPill(reasoning, streaming && text.isEmpty, streaming),
-          if (text.isNotEmpty && !_textAfterThinking) const SizedBox(height: 8),
+          if (text.isNotEmpty && !textAfterThinking) const SizedBox(height: 8),
         ],
         // Always wrapped, streaming too: the Markdown subtree keeps its place
         // when the turn ends.
@@ -223,11 +251,20 @@ class _AssistantMessageState extends State<AssistantMessage> {
               text: text,
               onQuote: widget.onQuote,
               onMore: () => _menu(text),
+              onTap: widget.onTap,
               live: streaming,
-              child: _textAfterThinking ? _FirstTextIn(child: _markdown(text, streaming)) : _markdown(text, streaming),
+              extraActions: (selected, clearSelection) => nativeSelectionToolbarItems(
+                context,
+                resolveMessageId: (ref, sessionId) =>
+                    ref.read(chatProvider(sessionId).notifier).replyMessageId(widget.item),
+                selected: selected,
+                clearSelection: clearSelection,
+              ),
+              child: textAfterThinking ? _FirstTextIn(child: _markdown(text, streaming)) : _markdown(text, streaming),
             ),
           ),
         if (item.interrupted) const _InterruptedMark(),
+        ?widget.stamp,
         // 一轮结束时和输入条上的胶囊同一节奏展开:胶囊收回多少,这里长出
         // 多少,回答不会先被顶上去再落回来。打开对话时已结束的轮直接展开。
         ExpandReveal(
@@ -243,7 +280,7 @@ class _AssistantMessageState extends State<AssistantMessage> {
                     onBranch: widget.onBranch,
                     branching: widget.branching,
                     onShare: () => shareReply(context, widget.item),
-                    onReadAloud: () => readAloudReply(context, widget.item.key, dshUiPlainText(text)),
+                    onReadAloud: isDesktop ? null : () => readAloudReply(context, widget.item.key, dshUiPlainText(text)),
                     reading: ref.watch(readAloudProvider.select((s) => s.phaseOf(widget.item.key))),
                     onRegenerate: widget.onRegenerate,
                     regenerating: widget.regenerating,
@@ -363,7 +400,8 @@ class _AssistantMessageState extends State<AssistantMessage> {
         MessageAction.selectText,
         if (onQuote != null) MessageAction.quote,
         MessageAction.share,
-        MessageAction.readAloud,
+        if (!isDesktop) MessageAction.readAloud,
+        if (widget.onSecondLook != null) MessageAction.secondLook,
         if (onRegenerate != null && !widget.regenerating) MessageAction.regenerate,
         if (onBranch != null && !widget.branching) MessageAction.branch,
       ],
@@ -380,6 +418,8 @@ class _AssistantMessageState extends State<AssistantMessage> {
         await shareReply(context, widget.item);
       case MessageAction.readAloud:
         readAloudReply(context, widget.item.key, text);
+      case MessageAction.secondLook:
+        widget.onSecondLook?.call();
       case MessageAction.regenerate:
         onRegenerate?.call();
       case MessageAction.branch:
@@ -387,6 +427,15 @@ class _AssistantMessageState extends State<AssistantMessage> {
       case MessageAction.edit:
         break;
     }
+  }
+}
+
+bool _hasProviderScope(BuildContext context) {
+  try {
+    ProviderScope.containerOf(context, listen: false);
+    return true;
+  } on StateError {
+    return false;
   }
 }
 
@@ -522,6 +571,7 @@ class _StallDotState extends State<_StallDot> with SingleTickerProviderStateMixi
   ).animate(CurvedAnimation(parent: _breath, curve: Curves.easeInOut));
   Timer? _wait;
   bool _shown = false;
+  final _passive = PassiveMotionHandle();
 
   @override
   void initState() {
@@ -530,12 +580,18 @@ class _StallDotState extends State<_StallDot> with SingleTickerProviderStateMixi
   }
 
   void _syncBreath() {
-    if (!_shown) return;
+    final tickersEnabled = TickerMode.valuesOf(context).enabled;
+    if (!_shown) {
+      _passive.setActive(false);
+      return;
+    }
     if (AppMotion.reduced(context)) {
       _breath.stop();
       _breath.value = 1;
-    } else if (!_breath.isAnimating) {
-      unawaited(_breath.repeat(reverse: true));
+      _passive.setActive(false);
+    } else {
+      if (!_breath.isAnimating) unawaited(_breath.repeat(reverse: true));
+      _passive.setActive(tickersEnabled);
     }
   }
 
@@ -559,6 +615,7 @@ class _StallDotState extends State<_StallDot> with SingleTickerProviderStateMixi
     super.didUpdateWidget(old);
     if (old.text == widget.text) return;
     _breath.stop();
+    _passive.setActive(false);
     if (_shown) setState(() => _shown = false);
     _arm();
   }
@@ -566,6 +623,7 @@ class _StallDotState extends State<_StallDot> with SingleTickerProviderStateMixi
   @override
   void dispose() {
     _wait?.cancel();
+    _passive.dispose();
     _breath.dispose();
     super.dispose();
   }

@@ -62,3 +62,24 @@ test('suspended scripts and scopes without phone access remain absent from the i
   assert.deepEqual(rows(indexText(state([active, suspended]))).map(row => row.name), [active.name]);
   assert.equal(indexText({ ...state([active]), enabled: false }), '');
 });
+
+test('the index follows selection order and uses the first catalog row for each name', () => {
+  const first = item({ display: 'First' });
+  const second = item({ name: 'phone-notes', display: 'Notes' });
+  const duplicate = item({ display: 'Later' });
+  const catalog = [first, item({ name: 'phone-other' }), second, duplicate];
+  const selected = new Set([second.name, first.name]);
+  assert.deepEqual(rows(indexText({ enabled: true, catalog, selected })).map(row => row.display),
+    ['Notes', 'First']);
+});
+
+test('ranking counts matching apps independently and repeated hint words only once', () => {
+  const row = (name, description, apps = []) => item({ name, display: '', description, whenToUse: '', apps });
+  const oneWord = row('phone-first', 'orbit');
+  const twoWords = row('phone-second', 'compass lantern');
+  const oneApp = row('phone-third', 'compass lantern', ['org.example.alpha']);
+  const twoApps = row('phone-fourth', '', ['org.example.alpha', 'org.example.beta']);
+  const catalog = [oneWord, twoApps, twoWords, oneApp];
+  const hint = 'orbit orbit orbit compass lantern org.example.alpha org.example.beta';
+  assert.deepEqual(selectSkills(catalog, hint), [twoApps, oneApp, twoWords, oneWord]);
+});

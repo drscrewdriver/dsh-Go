@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/session_attention_state.dart';
 import '../../common/pressable.dart';
@@ -29,6 +30,7 @@ class SessionTile extends StatelessWidget {
     this.indent = 0,
     this.selecting = false,
     this.selected = false,
+    this.badge,
   });
 
   final String title;
@@ -48,6 +50,9 @@ class SessionTile extends StatelessWidget {
   final double indent;
   final bool selecting;
   final bool selected;
+
+  /// Optional plugin badge slot rendered beside the title (`drawer.sessionBadge`).
+  final Widget? badge;
 
   static const height = 44.0;
 
@@ -86,13 +91,16 @@ class SessionTile extends StatelessWidget {
       if (pending == null && !running && unread) l10n.shellUnread,
       if (pinned) l10n.shellPinned,
     ].join(l10n.shellSemanticsSeparator);
+    // Touch and screen reader alike. Felt here: InkWell's own feedback is off for the long press.
+    final tap = feelTap(onTap);
+    final press = feelPress(onLongPress);
     return Semantics(
       selected: highlighted,
       checked: selecting ? selected : null,
       label: label,
       button: true,
-      onTap: onTap,
-      onLongPress: onLongPress,
+      onTap: tap,
+      onLongPress: press,
       excludeSemantics: true,
       child: Pressable(
         scale: 0.985,
@@ -100,8 +108,10 @@ class SessionTile extends StatelessWidget {
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
-            onTap: onTap,
-            onLongPress: onLongPress,
+            onTap: tap,
+            onLongPress: press,
+            // The long press is felt above; InkWell's own would buzz a second time.
+            enableFeedback: press == null,
             customBorder: shape,
             // Ink (not a container's decoration), so the splash draws over the
             // fill; the fill fades in and out.
@@ -137,6 +147,7 @@ class SessionTile extends StatelessWidget {
                       child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
                   ),
+                  ?badge,
                   if (pinned) ...[
                     const SizedBox(width: 8),
                     Icon(AppIcons.pinActive, size: 14, color: colors.textTertiary),

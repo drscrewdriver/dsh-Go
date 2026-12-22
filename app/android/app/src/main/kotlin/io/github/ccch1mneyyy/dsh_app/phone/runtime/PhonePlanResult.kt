@@ -43,6 +43,8 @@ data class PlanStepResult(
     internal val waitEventCount: Long? = null,
     internal val treeNodeVisits: Long? = null,
     internal val packageAfter: String? = null,
+    /** True only on the operator's passive observation after its eligible conditions had native attribution. */
+    internal val verifiedRecoveryRows: Boolean = false,
     internal val satisfiedExpect: PlanCondition? = null,
     /** Existing secret/sensitive-word classification of the acknowledged dispatch target. */
     internal val targetSensitive: Boolean? = null,
@@ -50,8 +52,10 @@ data class PlanStepResult(
     internal val inputLabel: String? = null,
     /** Bound wait condition, published only after every check for that step succeeds. */
     internal val satisfiedUntil: PlanCondition? = null,
-    /** Direct Exists, or Gone on a tap, on the acknowledged dispatch's capture; null means unknown. */
+    /** Expectation truth on the acknowledged dispatch capture; null means unknown. */
     internal val expectMetAtDispatch: Boolean? = null,
+    /** Original repair region proved unique and equal on the acknowledged dispatch capture only. */
+    internal val repairRegionAtDispatch: PlanSelector.Literal? = null,
     /** Per selector level, bit m records an observed ambiguous text/desc/view-id projection m. */
     internal val projectionConflicts: List<Int> = emptyList(),
     internal val clippedSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Fact> = emptyList(),
@@ -61,8 +65,20 @@ data class PlanStepResult(
     internal val observedPostconditions: List<PlanCondition> = emptyList(),
     /** Call-local masked sources from those after candidates; never retained in prepared records. */
     internal val postconditionClippedSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Source> = emptyList(),
+    /** Indices of optional facts observed inside the replacement tap's region. */
+    internal val repairRegionFacts: Set<Int> = emptySet(),
     /** False only when the resolved target cannot keep its identity as a public selector. */
     internal val targetRecordable: Boolean = true,
+    /** Dispatch facts used only for parameter labels, never action or condition literals. */
+    internal val inputLabelSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Fact> = emptyList(),
+    /** Only a selector replaced from a dispatch capture; null keeps the original request binding. */
+    internal val resolvedReadPackages: Set<String>? = null,
+    /** Resolution finished without entering the action's native dispatch. Timing is not a dispatch witness. */
+    internal val stoppedBeforeDispatch: Boolean = false,
+    /** Call-local attribution for observedPostconditions; null when the required page facts lack a witness. */
+    internal val pageCandidateOwners: List<Boolean>? = null,
+    /** Prepared receipt bound on positive exists leaves from this package, including any later rollback. */
+    internal val witnessedPageLeaves: Int = 0,
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "step" to step, "do" to action, "resolved" to resolved?.toJson(),
@@ -86,12 +102,24 @@ data class PhonePlanResult(
     val message: String? = null,
     /** Final collected-source check denied disclosure; false is not a disclosure grant. */
     internal val sourceReadDenied: Boolean = false,
+    /** Parser adjustments, separate from execution evidence and action messages. */
+    val warnings: List<String> = emptyList(),
+    /** Private singleton recovery receipt. Unknown without an observed dispatch baseline. */
+    internal val recoveryExpectMetAtDispatch: Boolean? = null,
+    internal val recoveryDispatchPackage: String? = null,
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "outcome" to outcome.wire, "stopped_at" to stoppedAt, "candidates" to candidates.map { it.toJson() },
         "screen" to screen, "steps" to steps.map { it.toJson() },
-    ).apply { if (message != null) put("message", message) }
+    ).apply {
+        if (message != null) put("message", message)
+        if (warnings.isNotEmpty()) put("warnings", warnings)
+    }
 }
+
+// l10n:keep agent tool result
+internal fun planWarningText(warnings: List<String>): String =
+    if (warnings.isEmpty()) "" else "计划参数已调整：${warnings.joinToString("；")}"
 
 fun PlanSelector.toJson(): Map<String, Any?> = when (this) {
     is PlanSelector.Id -> linkedMapOf("screen" to screen, "id" to id)

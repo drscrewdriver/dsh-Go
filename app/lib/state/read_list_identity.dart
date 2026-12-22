@@ -102,7 +102,7 @@ final _readListMuxProvider = StreamProvider.autoDispose.family<_ReadListMux, Dsh
 HostConnection? readListConnection(AsyncValue<HostConnection?> value, HostRef selected) {
   if (value.isLoading || value.hasError) return null;
   final connection = value.value;
-  if (connection == null || connection.kind != selected.kind) return null;
+  if (connection == null || !connection.hasDsh || connection.kind != selected.kind) return null;
   if (!selected.isLocal && connection.hostId != selected.id) return null;
   return connection;
 }
@@ -185,6 +185,9 @@ final readListIdentityProvider = Provider<ReadListIdentity?>((ref) {
         accountId,
         epoch,
       ]);
+    case HostKind.computer:
+      // Nothing here vouches for who the lists belong to; they are read afresh.
+      return null;
     case HostKind.ssh:
       final hosts = ref.watch(hostsProvider);
       final host = hosts.sshById(selected.id);

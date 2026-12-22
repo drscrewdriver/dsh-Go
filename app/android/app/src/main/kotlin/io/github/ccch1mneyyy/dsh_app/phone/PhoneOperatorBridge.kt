@@ -16,7 +16,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
     }
 
     private data class Step(val name: String, val arguments: Map<String, Any?>, val reply: (ToolOutput) -> Unit,
-                            val exactOpenPackage: Boolean = false) {
+                            val exactOpenPackage: Boolean = false, val verificationOnly: Boolean = false) {
         // Only report a known action name while it is in flight, never text or other user-supplied fields.
         val action: String get() {
             if (name != PhoneToolCatalog.RUN) return name
@@ -118,9 +118,13 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
             reply(ToolOutput("快档每次仅执行一步计划。", true)) // l10n:keep agent tool result
             return
         }
+        val step = Step(tool, arguments, reply, exactOpenPackage, verificationOnly = name == VERIFICATION_OBSERVATION)
+        if (step.verificationOnly && step.action != "read" && step.action != "wait") {
+            reply(stopped())
+            return
+        }
         val run = current(host, id)
-        if (run == null || tool !in stepNames || tool !in PhoneToolCatalog.names ||
-            !run.offer(Step(tool, arguments, reply, exactOpenPackage))) reply(stopped())
+        if (run == null || tool !in stepNames || tool !in PhoneToolCatalog.names || !run.offer(step)) reply(stopped())
     }
 
     private inner class Run(val client: Client, val caller: PhoneCaller, val sessions: PhoneTaskSessions,
@@ -215,6 +219,8 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                     plan.outcome == PlanOutcome.SENSITIVE && plan.stoppedAt == 1 && step.step == 1 &&
                     step.action == call.action && step.action in setOf("open", "key", "tap", "type", "scroll") ->
                     "已执行，效果未核实，勿重试 · sensitive" // l10n:keep agent tool result
+                call.action == "type" && result.partialInputRoute(plan) == (call.arguments["screen"] ?: "main") ->
+                    "输入操作已获系统确认；页面尚不完整" // l10n:keep
                 plan.outcome == PlanOutcome.DONE && confirmedScreen == null -> "已收到回执，后屏未确认" // l10n:keep
                 else -> plan.outcome.wire
             }
@@ -222,7 +228,10 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
             if (restricted) return
             step?.output?.takeIf { it.isNotEmpty() }?.let(collections::add)
             confirmedScreen?.let(::rememberScreen)
-            if (userInterjected(result.text, plan)) runNotice = result.text
+            if (userInterjected(result.text, plan)) {
+                // A stopped TYPE envelope can include the raw driver receipt alongside the user's own notice.
+                runNotice = if (call.action == "type" && plan.isStoppedInput()) result.directNotice() else result.text
+            }
         }
 
         // Only public native screen text can enter the handoff. A delta needs its preceding full frame.
@@ -257,6 +266,9 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
             val step = activeStep ?: return
             if (result == null) return
             activeStep = null
+            active?.operatorWriteRetry?.let { retry ->
+                settleWrite(retry, result, step.action, step.arguments["screen"] == "background", reportPreflight = true)
+            }
             val restricted = rememberReceiptMetadata(step.name, result)
             // A cancelled invocation still reports its own completed launch. Never infer the destination from text.
             val confirmedOpen = step.name == PhoneToolCatalog.OPEN && !result.isError &&
@@ -371,7 +383,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                         "goal" to goal, "initialOutput" to output(initial),
                         "background" to background, "deadlineRemainingMs" to remaining(),
                         "supportsRun" to (PhoneToolCatalog.RUN in PhoneToolCatalog.names), "runResultVersion" to 1,
-                        "supportsTargetSensitivity" to true, "supportsPrelaunch" to true)
+                        "supportsTargetSensitivity" to true, "supportsPrelaunch" to true, "supportsVerificationWait" to true)
                     request["supportsContinuation"] = true
                     if (dispatchSeq != null) request["dispatchSeq"] = dispatchSeq
                     if (resumed != null) {
@@ -425,6 +437,10 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                                 !task.isCurrent(checkNotNull(owner))) sessions.expire(child)
                             else {
                                 child.operatorReceipt = AtomicReference()
+                                child.operatorObservationOnly = step.verificationOnly
+                                if (step.name == PhoneToolCatalog.RUN && step.action in setOf("tap", "type", "scroll")) {
+                                    child.operatorWriteRetry = task.operatorRetry(checkNotNull(owner))
+                                }
                                 active = child
                                 activeName = step.action
                             }
@@ -454,7 +470,12 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
 
     companion object {
         private const val OPEN_PACKAGE = "openPackage"
-        private fun toolName(name: String) = if (name == OPEN_PACKAGE) PhoneToolCatalog.OPEN else name
+        private const val VERIFICATION_OBSERVATION = "observeForVerification"
+        private fun toolName(name: String) = when (name) {
+            OPEN_PACKAGE -> PhoneToolCatalog.OPEN
+            VERIFICATION_OBSERVATION -> PhoneToolCatalog.RUN
+            else -> name
+        }
         private const val maxRemembered = 32
         private fun continuation(task: PhoneTasks, owner: PhoneTasks.Owner, goal: String,
                                  previous: Continuation?, steps: Any?): Continuation? {
@@ -476,12 +497,46 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
         private val planReceiptTools = setOf(PhoneToolCatalog.RUN, PhoneToolCatalog.TAP, PhoneToolCatalog.TYPE,
             PhoneToolCatalog.SCROLL, PhoneToolCatalog.KEY)
         private val stepNames = setOf("screen", "apps", "open", "tap", "type", "scroll", "key", "collect", "run")
+        /** Reconcile a matching native step after its public receipt has passed disclosure checks. */
+        internal fun settleWrite(retry: OperatorWriteRetry, result: ToolOutput, action: String, background: Boolean,
+                                 reportPreflight: Boolean) {
+            val plan = result.nativePlanResult
+            val row = plan?.steps?.singleOrNull()?.takeIf { it.step == 1 && it.action == action && !it.skipped }
+            if (row?.stoppedBeforeDispatch == true) retry.noWrite()
+            if (reportPreflight && plan != null && row != null && retry.stoppedBeforeWrite() && !row.stoppedBeforeDispatch) {
+                result.nativePlanResult = plan.copy(steps = listOf(row.copy(stoppedBeforeDispatch = true)))
+            }
+            val route = if (background) 'b' else 's'
+            val verified = plan != null && row != null && !result.isError && !plan.sourceReadDenied &&
+                plan.stoppedAt == null && plan.confirmedPostScreen()?.let {
+                    it.startsWith("屏幕 $route") && it.getOrNull(4)?.isDigit() == true
+                } == true
+            val uncertain = plan == null || row != null && (!row.completed || plan.outcome in setOf(
+                PlanOutcome.DONE, PlanOutcome.TIMEOUT, PlanOutcome.AMBIGUOUS, PlanOutcome.EXPECT_FAILED, PlanOutcome.NOT_FOUND))
+            retry.conclude(verified, uncertain)
+        }
+
         fun dartResult(value: Any?): ToolOutput? {
             val result = value as? Map<*, *> ?: return null
             val text = (result["text"] as? String)?.takeUnless { it.isBlank() } ?: return null
             val error = result["isError"] as? Boolean ?: return null
             return ToolOutput(text, error)
         }
+        private fun PhonePlanResult.isStoppedInput(): Boolean =
+            outcome == PlanOutcome.STOPPED && stoppedAt == 1 && steps.singleOrNull()?.let { it.step == 1 && it.action == "type" } == true
+
+        private val inputScreenRoute = Regex("""^屏幕 ([sb])\d+(?: · |·)""") // l10n:keep native heading
+
+        private fun ToolOutput.partialInputRoute(plan: PhonePlanResult): String? {
+            val route = partialInputAcknowledgedOn ?: return null
+            val row = plan.steps.singleOrNull() ?: return null
+            if (!isError || readRestricted(PhoneToolCatalog.RUN) || plan.sourceReadDenied ||
+                !plan.isStoppedInput() || !row.completed || row.skipped || row.stoppedBeforeDispatch) return null
+            val screen = plan.screen ?: return null
+            if (inputScreenRoute.find(screen)?.groupValues?.get(1) != route.prefix.toString()) return null
+            return route.name.lowercase()
+        }
+
         // Core may retain the selector's pre-action screen when a dispatched action returns no frame.
         // packageAfter is populated only after a current frame passes the interpreter's checks.
         private fun PhonePlanResult.confirmedPostScreen(): String? {
@@ -519,7 +574,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
             "isError" to value.isError).apply {
             val name = toolName(tool)
             if (value.nativeInterjections.isNotEmpty() && (name == PhoneToolCatalog.APPS || name == PhoneToolCatalog.OPEN ||
-                name == PhoneToolCatalog.RUN && value.nativePlanResult?.sourceReadDenied == true)) {
+                name == PhoneToolCatalog.RUN && value.nativePlanResult?.let { it.sourceReadDenied || it.isStoppedInput() } == true)) {
                 put("userInterjections", value.nativeInterjections)
             }
             if (name == PhoneToolCatalog.OPEN && !value.isError) {
@@ -535,18 +590,30 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                 if (plan != null) {
                     put("planResult", plan.toJson())
                     put("postScreenConfirmed", plan.confirmedPostScreen() != null)
+                    value.partialInputRoute(plan)?.let { put("partialInputAcknowledgedOn", it) }
                     val step = plan.steps.singleOrNull()
+                    if (step?.stoppedBeforeDispatch == true) put("writeNotDispatched", true)
                     if (value.sensitiveWriteAcknowledged && value.isError && !plan.sourceReadDenied &&
                         plan.outcome == PlanOutcome.SENSITIVE && plan.stoppedAt == 1 && step?.step == 1 &&
                         step.completed && !step.skipped && step.action in setOf("open", "key", "tap", "type", "scroll")) {
                         put("sensitiveWriteAcknowledged", true)
+                    }
+                    if (!plan.sourceReadDenied && plan.stoppedAt == 1 && step?.step == 1 && !step.skipped &&
+                        !step.stoppedBeforeDispatch && step.action in setOf("tap", "type", "scroll")) {
+                        plan.recoveryExpectMetAtDispatch?.let { put("expectMetAtDispatch", it) }
+                        if (plan.recoveryExpectMetAtDispatch == false) plan.recoveryDispatchPackage?.let { put("verificationPackage", it) }
+                    }
+                    if (tool == VERIFICATION_OBSERVATION && !value.isError && !plan.sourceReadDenied &&
+                        plan.confirmedPostScreen() != null && (step?.action == "read" || step?.action == "wait")) {
+                        step.packageAfter?.takeIf { step.verifiedRecoveryRows }?.let { put("verificationPackage", it) }
                     }
                     if (plan.outcome == PlanOutcome.DONE && step?.action == "tap" && step.completed && !step.skipped) {
                         step.targetSensitive?.let { put("targetSensitive", it) }
                         step.expectMetAtDispatch?.let { put("expectMetAtDispatch", it) }
                     }
                 }
-                if (userInterjected(value.text, plan) || plan?.sourceReadDenied == true && value.nativeInterjections.isNotEmpty()) {
+                if (userInterjected(value.text, plan) || value.nativeInterjections.isNotEmpty() &&
+                    plan?.let { it.sourceReadDenied || it.isStoppedInput() } == true) {
                     put("userInterjected", true)
                 }
             }

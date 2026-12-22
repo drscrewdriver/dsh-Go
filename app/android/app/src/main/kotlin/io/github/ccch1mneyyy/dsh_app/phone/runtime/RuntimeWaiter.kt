@@ -9,7 +9,10 @@ internal interface RuntimeWaitClock {
 }
 
 internal data class RuntimeWaitResult<T>(val value: T, val waitMs: Long, val waitedFor: WaitedFor,
-                                       val yieldedForLocalAction: Boolean = false)
+                                       val yieldedForLocalAction: Boolean = false) {
+    fun candidates(condition: ConditionCheck?): List<PlanCandidate> =
+        if (waitedFor == WaitedFor.EXPECT && condition is ConditionCheck.Ambiguous) condition.candidates else emptyList()
+}
 
 /** Reads on events and at a confirmation/deadline, never in a periodic polling loop. */
 internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
@@ -27,8 +30,9 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
         unfinishedMs: Long = 0,
         fixedFallback: Boolean = false,
         yieldForLocalAction: ((T) -> Boolean)? = null,
+        refreshIncomplete: Boolean = false,
+        start: Long = clock.nowMs(),
     ): RuntimeWaitResult<T> {
-        val start = clock.nowMs()
         val settleDeadline = start + timeoutMs
         var deadline = settleDeadline
         var unfinished = false
@@ -39,10 +43,23 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
         var confirmed = false
         fun result(reason: WaitedFor, yielded: Boolean = false) =
             RuntimeWaitResult(value, clock.nowMs() - start, reason, yielded)
+        fun timedOut(): RuntimeWaitResult<T> {
+            // One fresh sample may recover a partial tree; never start another wait window.
+            if (refreshIncomplete && expect == null && !ready(value) && clock.nowMs() < deadline) {
+                if (cancelled()) throw InterruptedException()
+                value = read()
+                if (cancelled()) throw InterruptedException()
+            }
+            return result(WaitedFor.TIMEOUT)
+        }
         while (true) {
             if (cancelled()) throw InterruptedException()
             val now = clock.nowMs()
-            if (expect != null && now <= deadline && expect(value)) return result(WaitedFor.EXPECT)
+            if (expect != null && now <= deadline && expect(value)) {
+                if (cancelled()) throw InterruptedException()
+                if (clock.nowMs() > deadline) return result(WaitedFor.TIMEOUT)
+                return result(WaitedFor.EXPECT)
+            }
             if (cancelled()) throw InterruptedException()
             if (clock.nowMs() < deadline && yieldForLocalAction?.invoke(value) == true) {
                 if (cancelled()) throw InterruptedException()
@@ -56,15 +73,20 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
             // Preserve the old empty-tree allowance, but wake on an event instead of retrying
             // four times at fixed intervals. It starts when the old first/quiet wait would end.
             if (expect == null && !usable && !unfinished && now >= legacyAt) {
-                if (unfinishedMs == 0L) return result(WaitedFor.TIMEOUT)
+                if (unfinishedMs == 0L) return timedOut()
                 unfinished = true
-                deadline = now + unfinishedMs
+                // Slow captures can return after the settle limit. Only the unused allowance remains.
+                deadline = minOf(now, settleDeadline) + unfinishedMs
             }
-            if (clock.nowMs() >= deadline) return result(WaitedFor.TIMEOUT)
+            if (clock.nowMs() >= deadline) return timedOut()
             if (expect == null && usable) {
-                if (confirmed && changed(value) && now >= stableAt) return result(WaitedFor.STABLE)
-                // A click event alone does not prove a response. Keep the old wait in this case.
-                if (!changed(value) && now >= legacyAt) return result(WaitedFor.STABLE)
+                // A click alone does not prove a response. Unchanged pages keep the old wait.
+                val stable = if (changed(value)) confirmed && now >= stableAt else now >= legacyAt
+                if (stable) {
+                    if (cancelled()) throw InterruptedException()
+                    if (clock.nowMs() >= deadline) return timedOut()
+                    return result(WaitedFor.STABLE)
+                }
             }
             val next = when {
                 expect != null || unfinished && !usable -> deadline

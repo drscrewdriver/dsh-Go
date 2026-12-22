@@ -5,6 +5,7 @@ import android.net.LocalSocket
 import android.os.Process
 import android.system.Os
 import android.system.OsConstants
+import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillCatalogFrames
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
@@ -57,6 +58,12 @@ class PhoneBridge(
     private val slots = Semaphore(MAX_CONNECTIONS)
 
     private val authed = AtomicInteger()
+
+    /** Select one reply under the original deadline, then deliver on the call executor. */
+    internal fun executeTool(work: PhoneCallWork, deliver: (String) -> Unit) {
+        work.schedule(deadlines) { reply -> calls.execute { runCatching { deliver(reply) } } }
+        calls.execute { runCatching { work.run()?.let(deliver) } }
+    }
 
     fun toolsChanged() {
         catalogClients.values.forEach { notify -> calls.execute { runCatching(notify) } }
@@ -225,7 +232,7 @@ class PhoneBridge(
                         is McpServer.Dispatch.Reply -> send(d.line)
                         is McpServer.Dispatch.Skills -> {
                             val work = synchronized(this@PhoneBridge) { if (current(token)) skillWork(d) else null } ?: break
-                            calls.execute { val reply = work(); runCatching { send(reply) } }
+                            calls.execute { val reply = work(); runCatching { PhoneSkillCatalogFrames.send(d, reply, ::send) } }
                         }
                         is McpServer.Dispatch.RunEnd -> {
                             val finish = synchronized(this@PhoneBridge) {
@@ -243,8 +250,7 @@ class PhoneBridge(
                             } ?: break
                             // The timer commits a reply only. Socket writes stay on the existing
                             // pool; the original call body retains its resource/drain ownership.
-                            invoke.schedule(deadlines) { reply -> calls.execute { runCatching { send(reply) } } }
-                            calls.execute { runCatching { invoke.run()?.let(::send) } }
+                            executeTool(invoke, ::send)
                         }
                     }
                 }

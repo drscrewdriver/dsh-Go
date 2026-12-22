@@ -62,6 +62,23 @@ void main() {
     expect(other.failureText, 'boom');
   });
 
+  test('a grep or glob that could not read part of the tree is incomplete', () {
+    // DSH 0.3 keeps the matches and appends ripgrep's diagnostics and this note.
+    const partial =
+        'src/a.dart:3:hit\n\nrg: ./private: Permission denied (os error 13)\n\n'
+        '(Incomplete result: ripgrep reported an error for part of this search, so some results are missing.)';
+    expect(ToolView.of(tool('e', 'grep', {'pattern': 'hit'}, result: partial)).searchIncomplete, isTrue);
+    expect(ToolView.of(tool('f', 'glob', {'pattern': '**/*.dart'}, result: partial)).searchIncomplete, isTrue);
+    expect(ToolView.of(tool('g', 'grep', {'pattern': 'hit'}, result: 'src/a.dart:3:hit')).searchIncomplete, isFalse);
+    expect(ToolView.of(tool('h', 'bash', {'command': 'cat x'}, result: partial)).searchIncomplete, isFalse);
+    // Shown without the note for the model; ripgrep's own line stays.
+    expect(
+      ToolView.of(tool('i', 'grep', {'pattern': 'hit'}, result: partial)).shownResultText,
+      'src/a.dart:3:hit\n\nrg: ./private: Permission denied (os error 13)',
+    );
+    expect(ToolView.of(tool('j', 'bash', {'command': 'cat x'}, result: partial)).shownResultText, partial);
+  });
+
   test('edit diff comes from result meta, else from the arguments', () {
     final fromMeta = ToolView.of(
       tool(
@@ -114,5 +131,31 @@ void main() {
     final red = (span.children!).cast<TextSpan>().firstWhere((s) => s.text == 'red');
     expect(red.style!.color, palette[1]);
     expect(stripAnsi('\x1B[1mbold\x1B[0m'), 'bold');
+  });
+
+  test('work in a room is told by what was done', () {
+    (String, String) row(Map<String, Object?> args) {
+      final view = ToolView.of(tool('w${args.hashCode}', 'peers_work', args));
+      return (view.verb, view.summary);
+    }
+
+    expect(
+      row({
+        'title': '登录重构',
+        'with': ['codex'],
+      }),
+      ('拉了一个群', '登录重构'),
+    );
+    expect(
+      row({
+        'add': [
+          {'title': '补测试'},
+          {'title': '改超时'},
+        ],
+      }),
+      ('列出要做的事', '补测试 · 改超时'),
+    );
+    expect(row({'done': '**修好了**\n细节'}), ('做完一件事', '修好了'));
+    expect(row({}), ('看看群里的任务', ''));
   });
 }

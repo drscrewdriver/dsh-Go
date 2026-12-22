@@ -87,22 +87,24 @@ class RuntimeInstaller(
                     onProgress(aggregate, total)
                 }
             }
-            timed("verify") {
-                // Parallel readers revisit compressed bytes; hash each selected asset once, in order.
-                val digest = MessageDigest.getInstance("SHA-256")
-                DigestInputStream(context.assets.open(assetPath, AssetManager.ACCESS_STREAMING), digest).use { input ->
-                    val buffer = ByteArray(1 shl 16)
-                    while (input.read(buffer) >= 0) {}
-                }
-                val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                val expected = archive.sha256
-                if (expected != null && !expected.equals(actual, ignoreCase = true)) {
-                    staging.deleteRecursivelySafely()
-                    throw IllegalStateException(AppStrings.get(context, R.string.service_package_checksum_failed))
+            val expected = archive.sha256
+            if (expected != null) {
+                timed("verify") {
+                    // Parallel readers revisit compressed bytes; hash each selected asset once, in order.
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    DigestInputStream(context.assets.open(assetPath, AssetManager.ACCESS_STREAMING), digest).use { input ->
+                        val buffer = ByteArray(1 shl 16)
+                        while (input.read(buffer) >= 0) {}
+                    }
+                    val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (!expected.equals(actual, ignoreCase = true)) {
+                        staging.deleteRecursivelySafely()
+                        throw IllegalStateException(AppStrings.get(context, R.string.service_package_checksum_failed))
+                    }
                 }
             }
             timed("extract") {
-                val extractor = TarExtractor(staging, progress)
+                val extractor = TarExtractor(staging, cleanTarget = index == 0, onProgress = progress)
                 if (archive.asset.endsWith(".xz") && assetLengths[index] > 0) {
                     val decoded = ParallelXZInputStream.open(
                         { AssetSeekableInputStream(context.assets.openFd(assetPath)) }, progress,
@@ -156,7 +158,10 @@ class RuntimeInstaller(
                 throw IllegalStateException("keep: needs ${result.need shr 20} MB free to keep files from the tawcroot launch, ${result.free shr 20} MB free")
             }
             // The store goes with the runtime: a kept name we could not convert would be lost.
-            check(!(result as TawcrootLinks.Result.Done).unseen) { "keep: some files from the tawcroot launch could not be read; nothing was reset" }
+            val done = result as TawcrootLinks.Result.Done
+            check(!done.unseen) {
+                "keep: some files from the tawcroot launch could not be read (${done.unreadableDirs} unreadable, ${done.missingObjects} missing object(s)); nothing was reset"
+            }
         }
         retireRuntime(baseDir, retiredDir, keepDir, keep, sync)
     }
@@ -323,6 +328,18 @@ enum class ResetKeep(val wire: String, val paths: List<String>) {
 
         fun fromWire(names: Collection<String>): Set<ResetKeep> = entries.filterTo(LinkedHashSet()) { it.wire in names }
     }
+}
+
+/** Native skill edits follow the kept projection until restore moves it back into rootfs. */
+internal fun phoneSkillRoot(base: File, sync: () -> Unit = ::syncFilesystems): File {
+    val keep = File(base.parentFile, "runtime-keep")
+    settleReset(base, File(base.parentFile, "runtime.reset"), keep, sync = sync)
+    val rootfs = File(base, "rootfs")
+    // A ready system or an engine transaction still owns its existing home. Legacy swaps
+    // and linked roots keep their original mapping; this does not recover those protocols.
+    if (File(base, "rootfs.version").present() || File(base, "engine.upgrade").present() ||
+        File(base, "home.carry").present() || File(base, "rootfs.old").present() || rootfs.isSymlink()) return rootfs
+    return if (File(keep, "root/.dsh/skills").present()) keep else rootfs
 }
 
 /** The reset's choice of paths, written into the runtime before it is retired. */

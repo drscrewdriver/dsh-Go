@@ -1,3 +1,4 @@
+import { requestAdmission } from './request-admission.js';
 // A paired phone offers its current turn's actual Dart bindings. The agent's
 // normal tool loop owns every call. Neither URL input nor a model argument
 // chooses an Android method or confers companion identity.
@@ -9,13 +10,15 @@ const ROOT = '/dsh-go/v1/companion/session-tools';
 const allowed = new Set(['remember', 'forget', 'revise', 'related', 'merge', 'person',
   'diary', 'relationship', 'impression', 'quiet', 'cancel', 'postpone', 'ask_later', 'recall', 'task_status',
   'reminder', 'map_open', 'photos_recent', 'photo_view', 'recent_notices', 'notify_user',
-  'notes_to_todo', 'find_draft', 'compare_drafts', 'receipts_to_sheet']);
+  'notes_to_todo', 'find_draft', 'compare_drafts', 'receipts_to_sheet',
+  'hive_look', 'hive_start', 'hive_say', 'hive_answer', 'hive_stop']);
 const webChanges = new Set(['forget', 'revise', 'quiet', 'cancel', 'postpone', 'merge', 'person', 'impression', 'diary', 'relationship']);
 const unavailable = message => new CompanionError(409, 'device-unavailable', message);
 const isMap = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const asFrame = frame => JSON.stringify(frame) + '\n';
 
 export function createSessionToolRoutes({ ctx, readJson, send }) {
+  let closed = false;
   const channels = new Map();
   const claimed = new WeakMap();
   const resolving = new Map();
@@ -64,6 +67,8 @@ export function createSessionToolRoutes({ ctx, readJson, send }) {
   }
 
   async function open(body, res) {
+    // A request can finish reading its body after this bridge has unloaded.
+    if (closed) throw unavailable('原来的手机连接已结束');
     const { sessionId, requestId, tools } = body;
     if (!contextId(sessionId) || !contextId(requestId) || !Array.isArray(tools)) throw invalid();
     const names = new Set();
@@ -110,6 +115,7 @@ export function createSessionToolRoutes({ ctx, readJson, send }) {
           for (const tool of tools) {
             scope.tools.register({
               name: 'companion_' + tool.name,
+              host: 'independent',
               description: tool.description, parameters: tool.input_schema,
               output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
               isConcurrencySafe: () => false,
@@ -170,7 +176,7 @@ export function createSessionToolRoutes({ ctx, readJson, send }) {
     async handle(req, res, path) {
       if (path !== ROOT + '/open' && path !== ROOT + '/result') return false;
       try {
-        const admission = ctx.get('connection')?.admit(req);
+        const admission = requestAdmission(ctx, req);
         if (admission?.peer?.principal?.kind !== 'owner') {
           throw new CompanionError(admission?.rejection ?? 403, 'forbidden', 'Only the paired owner may attach a phone');
         }
@@ -189,6 +195,7 @@ export function createSessionToolRoutes({ ctx, readJson, send }) {
       return true;
     },
     dispose() {
+      closed = true;
       offClaim(); offEvent(); offDispose(); resolving.clear();
       return Promise.all([...channels.values()].map(retire));
     },

@@ -6,6 +6,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.a11y.Box
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ElementKind
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.FormattedScreen
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenElement
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.NativeReadObservation
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.ConditionCheck
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanCandidate
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeFrame
@@ -18,6 +19,11 @@ import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources
 
 /** Adapts the existing flat wire elements; missing description/value/window metadata stays unknown. */
 internal object BackgroundRuntime {
+    /** Older peers omit the attempt bit on an expired target or rejected scroll geometry. */
+    fun stoppedBeforeWrite(code: String?, attempted: Any?, accepted: Any?): Boolean =
+        accepted != true && (attempted == false || attempted == null &&
+            (code == "inputNotDispatched" || code == "staleSnapshot"))
+
     data class Fact(val element: Element, val clickable: Boolean, val longClickable: Boolean, val focused: Boolean,
                     val dismissDescriptionSafe: Boolean = false,
                     val clippedSources: List<PhoneSkillClippedSources.Fact> = emptyList())
@@ -50,17 +56,19 @@ internal object BackgroundRuntime {
         val captured = read()
         val fresh = captured?.let(frame)
         accept(fresh)
-        if (fresh == null || !wait.shouldStopForSensitive(fresh.snapshot.secure) { fresh.hasSecretFields }) return null
+        if (fresh == null || !wait.shouldStopForSensitive(fresh.snapshot.hidden)) return null
         // The same capture gets a real public id through the driver's existing publication gate.
-        return ActionResult(false, "当前页面含密码、验证码或受保护内容，没有继续操作；请交回用户。", // l10n:keep
+        return ActionResult(false, "当前应用隐藏了无障碍内容，没有继续操作；请交回用户。", // l10n:keep
             publish(checkNotNull(captured)))
     }
 
     fun frame(snapshot: ScreenSnapshot, facts: List<Fact>, complete: Boolean, hidden: Int,
-              portrait: Boolean?, keyboardUp: Boolean?, singleWindow: Boolean = false): RuntimeFrame {
+              portrait: Boolean?, keyboardUp: Boolean?, singleWindow: Boolean = false,
+              nativeRead: NativeReadObservation? = null): RuntimeFrame {
         val lists = mutableListOf<Element>()
         val elements = facts.map { fact ->
             val e = fact.element
+            val native = BackgroundTargetMatch.reference(e)
             while (lists.lastOrNull()?.let { it.indent >= e.indent } == true) lists.removeAt(lists.lastIndex)
             val parent = lists.lastOrNull()?.id
             if (e.isScrollable) lists += e
@@ -82,15 +90,24 @@ internal object BackgroundRuntime {
                 description = null, value = null, focused = e.isEditable && fact.focused,
                 nativeSensitive = e.sensitive, enabled = "不可用" !in e.states, // l10n:keep native state matcher
                 nativeDismissAllowed = singleWindow && fact.dismissDescriptionSafe,
-                clippedSources = fact.clippedSources, selectorName = e.label)
+                clippedSources = fact.clippedSources, selectorName = e.label,
+                dispatchIdentity = native?.identity, dispatchIdentityCount = e.nativeIdentityCount ?: 0,
+                dispatchCaptureComplete = e.nativeCaptureComplete)
         }
         // The wire selects one application window. Zero groups that window locally; it is not a native window id.
+        val observed = nativeRead?.takeIf { !snapshot.hidden && it.elements.keys == facts.map { fact -> fact.element.id }.toSet() }
+            ?.withValues(facts.associate { fact ->
+                val e = fact.element
+                e.id to NativeReadObservation.Value("background-own-v1", NativeReadObservation.digestFields(
+                    listOf(e.role, e.label, e.isPassword, e.isSecretField, e.isEditable, e.isScrollable,
+                        fact.clickable, fact.longClickable, fact.focused, e.states.size) + e.states))
+            })
         val formatted = FormattedScreen(snapshot.text, elements, elements.count { it.label.isNotEmpty() },
-            snapshot.poorTree, elements.map { it.key }.toSet(), hidden)
+            snapshot.poorTree, elements.map { it.key }.toSet(), hidden, nativeRead = observed)
         val keys = listOf(snapshot.packageName.orEmpty(), portrait.toString(), keyboardUp.toString()) +
             elements.map { it.observationKey }
         return RuntimeFrame(snapshot, formatted, keys,
-            complete && hidden == 0 && !snapshot.secure && snapshot.packageName != null,
+            complete && hidden == 0 && !snapshot.hidden && snapshot.packageName != null,
             facts.any { it.element.isPassword || it.element.isSecretField },
             observationMetadataKeys = buildSet {
                 if (portrait != null) add(Proto.PORTRAIT)
@@ -104,7 +121,7 @@ internal object BackgroundRuntime {
 
     /** timeout_ms bounds a condition; unconditional settling only uses the call's budget. */
     fun postReadLimit(scope: RuntimeDriverWait.Scope, defaultMs: Long): Long =
-        if (scope.request.condition != null) scope.limit(defaultMs)
+        if (scope.request.condition != null) scope.limit(RuntimeDriverWait.DEFAULT_CONDITION_MS)
         else minOf(defaultMs, scope.request.remainingMs()).coerceAtLeast(0)
 
     /** The driver supplies its existing invalidation/error behavior for rejected observations. */
@@ -121,7 +138,8 @@ internal object BackgroundRuntime {
                  ready: (T) -> Boolean = { true }, same: (T, T) -> Boolean = { a, b -> a == b },
                  changed: (T) -> Boolean = { false },
                  yieldForLocalAction: ((T) -> Boolean)? = null,
-                 settleWithoutCondition: Boolean = yieldForLocalAction == null): Poll<T> {
+                 settleWithoutCondition: Boolean = yieldForLocalAction == null,
+                 refreshIncomplete: Boolean = false): Poll<T> {
         val started = nowMs()
         // Local-only cleanup inspects the already-returned postread without adding an observation or delay.
         if (condition == null && !settleWithoutCondition) {
@@ -172,10 +190,10 @@ internal object BackgroundRuntime {
             } }, fixedFallback = true,
             yieldForLocalAction = yieldForLocalAction?.let { detect -> { current: T? ->
                 current != null && detect(current)
-            } })
+            } }, refreshIncomplete = refreshIncomplete, start = started)
         // A missing sample cannot prove a condition or stability. Retain the last actual
         // observation only for the result, never as a replacement sample in the waiter.
         return Poll(lastValue, result.waitMs, result.waitedFor,
-            (checked as? ConditionCheck.Ambiguous)?.candidates.orEmpty(), result.yieldedForLocalAction)
+            result.candidates(checked), result.yieldedForLocalAction)
     }
 }

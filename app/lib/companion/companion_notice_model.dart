@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dsh_client/companion.dart' show CompanionScreenUsageStore;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
 import 'companion_agent_loop.dart';
 import 'companion_context.dart';
+import 'companion_initiative.dart';
 import 'companion_light.dart';
 import 'companion_memory.dart';
 import 'companion_notice_channel.dart';
@@ -46,17 +49,22 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
   CompanionNoticeModel({
     required this.owner,
     required this.client,
-    required this.apiKey,
+    required this.mind,
     required this.profile,
     required this.defaultPersona,
+    this.clock,
     this.onUsage,
     this.onUsageSettled,
     this.loadPrompt = _prompt,
   });
 
   final CompanionMemoryOwner owner;
+  final CompanionInitiativeClock Function()? clock;
   final http.Client Function() client;
-  final String Function() apiKey, defaultPersona;
+
+  /// Null while she is busy with the person.
+  final CompanionMind? Function() mind;
+  final String Function() defaultPersona;
   final CompanionContextProfile Function() profile;
   final void Function(CompanionUsage)? onUsage;
   final void Function(Map<String, Object?>, {required bool partial})? onUsageSettled;
@@ -66,7 +74,7 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
   static Future<String> _prompt() => rootBundle.loadString('assets/companion/notice_triage.md');
 
   @override
-  bool get configured => apiKey().trim().isNotEmpty;
+  bool get configured => mind()?.configured ?? false;
 
   @override
   void cancel() {
@@ -85,21 +93,22 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
     required String Function(String kind, String value) fingerprint,
   }) async {
     const maxTokens = 1600;
+    final batchClock = clock?.call();
     final prompt = await loadPrompt();
     if (!current() || !await authorize() || !current()) {
       throw const CompanionNoticeFailure('cancelled');
     }
-    final key = apiKey().trim();
-    if (key.isEmpty) throw const CompanionNoticeFailure('no_key');
+    final mind = this.mind();
+    if (mind == null || !mind.configured) throw const CompanionNoticeFailure('no_key');
     final system = companionContextSystem(profile: profile(), defaultPersona: defaultPersona(), fixedRules: prompt);
     final messages = <Map<String, Object?>>[
       {'role': 'user', 'content': companionNoticeInput(batch)},
     ];
-    final body = companionAgentRequestBody(system: system, messages: messages, maxTokens: maxTokens);
+    final body = companionAgentRequestBody(system: system, messages: messages, mind: mind, maxTokens: maxTokens);
     final id = owner.store.reserveRequest(
       category: 'notice',
-      provider: 'deepseek',
-      model: companionLightModel,
+      provider: mind.provider,
+      model: mind.model,
       inputTokens: estimateCompanionMemoryTokens(jsonEncode(body)),
       outputTokens: maxTokens,
     );
@@ -109,7 +118,7 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
     try {
       final message = await request.read(
         client: client(),
-        apiKey: key,
+        mind: mind,
         system: system,
         messages: messages,
         tools: const [],
@@ -143,8 +152,21 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
             'end_turn' || 'max_tokens' || 'refusal' || 'tool_use' => usage.stopReason,
             _ => null,
           };
-          owner.store.recordUsage(id, receipt);
-          owner.store.finishRequest(id, terminal: usage.terminal);
+          try {
+            owner.store.recordUsage(id, receipt);
+            owner.store.finishRequest(id, terminal: usage.terminal);
+          } on SqliteException catch (error) {
+            if (request.sent && const [SqlError.SQLITE_BUSY, SqlError.SQLITE_LOCKED, SqlError.SQLITE_READONLY]
+                .contains(error.resultCode)) {
+              request.finalized = owner.store.deferNoticeUsage(
+                requestId: id,
+                provider: mind.provider,
+                model: mind.model,
+                usage: receipt,
+              );
+            }
+            rethrow;
+          }
           request.finalized = true;
           owner.changed();
           onUsage?.call(usage);
@@ -161,9 +183,10 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
         throw const CompanionNoticeFailure('model_response');
       }
       return companionNoticeDecisions(
-        message.content.map((block) => block['text'] as String).join(),
+        message.text,
         batch,
         fingerprint: fingerprint,
+        batchClock: batchClock,
       );
     } on CompanionLightError catch (error) {
       throw CompanionNoticeFailure('model_${error.failure.name}');

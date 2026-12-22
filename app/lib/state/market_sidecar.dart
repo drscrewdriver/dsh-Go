@@ -1,5 +1,5 @@
 // The DSH Go sidecar of the official plugin index, `dsh-go.json`
-// (docs/design/plugin-market.md §3): what format 1 has no room for — the
+// (docs/design/plugin-seams.md): what format 1 has no room for — the
 // tier, the zh/en title and summary, screenshots, the DSH Go protocol
 // declaration, the risk the market's checks found, the npm integrity and the
 // withdrawn versions. Read leniently like the index: an entry that breaks a
@@ -25,8 +25,21 @@ const marketRiskFlagLevels = <String, MarketRisk>{
   'shell': MarketRisk.medium,
   'filesystem': MarketRisk.medium,
   'obfuscated': MarketRisk.medium,
+  'before-send': MarketRisk.medium,
   'network': MarketRisk.low,
+  'canvas': MarketRisk.low,
   'not-adapted': MarketRisk.low,
+};
+
+/// Known `dshGo.features` labels advertised by the official market sidecar.
+const marketKnownFeatures = <String>{
+  'native-slots',
+  'native-cards',
+  'media',
+  'settings-page',
+  'native-canvas',
+  'native-theme',
+  'native-hooks',
 };
 
 /// At most this many screenshots are shown.

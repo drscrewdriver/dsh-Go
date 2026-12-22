@@ -73,6 +73,7 @@
   "pluginsHostInstallBlocked": "Can’t install plugins on this host from here",
   "pluginsInstallFailed": "Installation failed",
   "pluginsAfterRestart": "Takes effect after restart",
+  "pluginsPhoneSkillNotCarried": "Files imported. Phone skills don’t carry over; this phone has to learn it again",
   "pluginsSettingsChanged": "Settings just changed",
   "pluginsWriteFailed": "Couldn’t write",
   "pluginsHostUnreachable": "Can’t reach the host",
@@ -103,7 +104,7 @@
   "pluginsMarketLoadFailed": "Couldn’t open the plugin directory",
   "pluginsMarketInvalid": "Invalid directory format",
   "pluginsAll": "All",
-  "pluginsMarketCount": "{count, plural, =1{1 plugin} other{{count} plugins}} · from dshfind",
+  "pluginsMarketCount": "{count, plural, =1{1 plugin} other{{count} plugins}} · from {source}",
   "pluginsHideWeb": "Hide Web plugins",
   "pluginsShowWebCount": "{count, plural, =1{Show 1 Web plugin} other{Show {count} Web plugins}}",
   "pluginsNoCategoryPlugins": "No plugins in this category",
@@ -254,6 +255,16 @@
   "pluginsBackgroundNoApprovalAlerts": "No approval alerts while in the background",
   "pluginsDoneNotificationsOff": "“Turn ended” notifications are off",
   "pluginsBackgroundNoDoneAlerts": "No completion or error alerts while in the background",
+  "pluginsFailedNotificationsOff": "“Turn failed” notifications are off",
+  "pluginsBackgroundNoFailedAlerts": "No error alerts while in the background",
+  "pluginsSendTestNotification": "Send test notification",
+  "pluginsSendTestNotificationSubtitle": "Check sound, banners, and lock screen alerts",
+  "pluginsSendTestAction": "Send",
+  "pluginsTestNotificationTitle": "Test notification",
+  "pluginsTestNotificationBody": "Notifications, sound, and banners are working",
+  "pluginsTestNotificationPublic": "DSH notification test",
+  "pluginsTestNotificationSent": "Test notification sent",
+  "pluginsTestNotificationBlocked": "System notifications are off — couldn’t show the test notification",
   "pluginsTurnOn": "Turn on",
   "pluginsNotificationsDescription": "Get alerts when chats finish or need input",
   "pluginsAllowNotifications": "Allow notifications",
@@ -373,6 +384,69 @@
         "type": "int"
       },
       "total": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginsWorkshopSection": "Workshop items",
+  "pluginsWorkshopCount": "{count, plural, =1{1 workshop item} other{{count} workshop items}}",
+  "@pluginsWorkshopCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginsWorkshopNotFound": "Not found in Workshop",
+  "pluginsWorkshopUnavailable": "Not available from Workshop",
+  "pluginsWorkshopNeedHostForPlugins": "Connect a host that can install plugins",
+  "pluginsWorkshopShareTitle": "Share setup",
+  "pluginsWorkshopShareDefaultName": "My setup",
+  "pluginsWorkshopShareNameHint": "Setup name (optional)",
+  "pluginsWorkshopKindPet": "Pixel pet",
+  "pluginsWorkshopKindCompanion": "Companion",
+  "pluginsWorkshopKindTheme": "Theme",
+  "pluginsWorkshopInstallFailed": "Couldn’t install from Workshop",
+  "connectorsTitle": "Connectors & MCP",
+  "connectorsEntrySubtitle": "Connector accounts and the Host's MCP servers",
+  "connectorsHint": "Official connectors such as Feishu and DingTalk, and the MCP servers the host runs. Open a connector to sign in to its account.",
+  "connectorsAccounts": "Accounts",
+  "connectorsServers": "MCP servers",
+  "connectorsEmpty": "No connectors or MCP servers yet",
+  "connectorsEmptyHint": "Switch on an official connector such as Feishu, DingTalk or Notion in plugins, or add an MCP server in the host’s config",
+  "connectorsFailed": "That didn’t work. Try again",
+  "connectorsActions": "More actions",
+  "connectorsProbe": "Test connection",
+  "connectorsRestart": "Restart",
+  "connectorsStateConnected": "Connected",
+  "connectorsStateConnecting": "Connecting",
+  "connectorsStateAuthorize": "Needs authorization",
+  "connectorsStateFailed": "Error",
+  "connectorsStateStopped": "Stopped",
+  "connectorsRemoved": "Removed from config; cleanup not finished",
+  "connectorsProbeOk": "Reached in {ms} ms",
+  "@connectorsProbeOk": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "connectorsProbeFailed": "Couldn’t reach it",
+  "connectorsTools": "{count, plural, =1{1 tool} other{{count} tools}}",
+  "@connectorsTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connectorsToolsTruncated": "Too many tools; only some are listed",
+  "connectorsStateTools": "{count, plural, =1{Connected · 1 tool} other{Connected · {count} tools}}",
+  "connectorsStateCredentials": "Missing credentials",
+  "@connectorsStateTools": {
+    "placeholders": {
+      "count": {
         "type": "int"
       }
     }

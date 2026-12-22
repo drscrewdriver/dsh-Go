@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../desktop/platform.dart';
 import '../l10n/l10n.dart';
 import '../remote/link_status.dart';
 import '../remote/relay/dsh_remote_backend.dart';
@@ -24,11 +25,12 @@ export '../remote/ssh/ssh_transport.dart' show PresentedHostKey;
 export '../remote/relay/relay_backend.dart' show RelayHost, RelayTrust, RelayUser;
 export '../remote/ssh/ssh_host_config.dart';
 
-/// The three kinds of DSH host the app can talk to.
-enum HostKind { local, ssh, relay }
+/// The kinds of host the app can talk to: this phone's engine, an SSH or relay (DSH Remote) computer, or
+/// a computer with an agent host of its own, this one or one paired through its gateway.
+enum HostKind { local, ssh, relay, computer }
 
-/// Identifies a host: the on-device engine, a saved SSH host, or a relay
-/// (ds-harness-remote) device. Equality is by kind + id; [name] is only a
+/// Identifies a host: the on-device engine, a saved SSH host, a relay
+/// (ds-harness-remote) device, or a computer (`this`, or a paired one by its key hash). Equality is by kind + id; [name] is only a
 /// cached display name for relay hosts (their list lives on the server).
 class HostRef {
   const HostRef._(this.kind, this.id, [this.name]);
@@ -39,29 +41,38 @@ class HostRef {
 
   const HostRef.relay(String id, {String? name}) : this._(HostKind.relay, id, name);
 
+  const HostRef.computer(String id) : this._(HostKind.computer, id);
+
+  /// The computer the app runs on (desktop).
+  static const thisComputer = HostRef.computer('this');
+
   final HostKind kind;
   final String id;
   final String? name;
 
   bool get isLocal => kind == HostKind.local;
+  bool get isThisComputer => this == thisComputer;
 
   String encode() => jsonEncode({'kind': kind.name, 'id': id, if (name != null) 'name': name});
 
-  static HostRef decode(String? raw) {
-    if (raw == null || raw.isEmpty) return local;
+  /// [fallback] for nothing stored or anything unreadable.
+  static HostRef decode(String? raw, [HostRef fallback = local]) {
+    if (raw == null || raw.isEmpty) return fallback;
     try {
       final map = jsonDecode(raw);
-      if (map is! Map) return local;
+      if (map is! Map) return fallback;
       final id = map['id'];
       final name = map['name'];
-      if (id is! String || id.isEmpty) return local;
+      if (id is! String || id.isEmpty) return fallback;
       return switch (map['kind']) {
+        'local' => local,
         'ssh' => HostRef.ssh(id),
         'relay' => HostRef.relay(id, name: name is String ? name : null),
-        _ => local,
+        'computer' => HostRef.computer(id),
+        _ => fallback,
       };
     } catch (_) {
-      return local;
+      return fallback;
     }
   }
 
@@ -77,9 +88,10 @@ class HostRef {
 
 /// Chat-header label for a connection: "本机", "电脑 · SSH", "家里的 Mac · 远程".
 String hostLabel(HostKind kind, String? name) => switch (kind) {
-  HostKind.local => appL10n.commonThisPhone,
+  HostKind.local => isDesktop ? appL10n.desktopThisComputer : appL10n.commonThisPhone,
   HostKind.ssh => '${_short(name ?? appL10n.stateSshHost)} · SSH',
   HostKind.relay => appL10n.stateHostRemoteLabel(_short(name ?? appL10n.commonRemoteHost)),
+  HostKind.computer => _short(name ?? appL10n.commonRemoteHost),
 };
 
 String _short(String name) {
@@ -270,6 +282,15 @@ class HostsController extends Notifier<HostsState> {
     if (host == null) return;
     await _saveLoaded(host.copyWith(hostKeyType: () => null, hostKeyFingerprint: () => null));
   }
+
+  /// Updates concurrent Hive membership in place without touching secrets or host key.
+  Future<bool> setSshJoinHive(String id, bool joinHive) async {
+    if (!await _waitForSnapshot()) return false;
+    final host = state.sshById(id);
+    if (host == null) return false;
+    if (host.joinHive == joinHive) return true;
+    return _saveLoaded(host.copyWith(joinHive: joinHive));
+  }
 }
 
 final hostsProvider = NotifierProvider<HostsController, HostsState>(HostsController.new);
@@ -342,6 +363,9 @@ final remoteCompactHistoryProvider = NotifierProvider<RemoteCompactHistoryContro
   RemoteCompactHistoryController.new,
 );
 
+/// The host before any choice is made: this phone's engine; on a computer, the computer.
+final defaultHostProvider = Provider<HostRef>((ref) => HostRef.local);
+
 /// Which host the chat, session list and new chats use. Persisted.
 class ActiveHostController extends Notifier<HostRef> {
   static const prefsKey = 'active_host';
@@ -354,18 +378,31 @@ class ActiveHostController extends Notifier<HostRef> {
     // stored value from its first frame.
     ref.read(remoteAutoConnectProvider);
     _loaded = _restore();
-    return HostRef.local;
+    return ref.read(defaultHostProvider);
   }
 
   /// The startup host choice has settled, including a disabled auto-connect
   /// preference or an earlier explicit selection.
   Future<void> get ready => _loaded;
 
+  HostRef _normalize(HostRef host) {
+    final fallback = ref.read(defaultHostProvider);
+    // Desktop has no mobile `dsh/runtime` channel; normalize any persisted or
+    // requested `local:local` back to `computer:this`.
+    return host.isLocal && fallback.isThisComputer ? fallback : host;
+  }
+
   Future<void> _restore() async {
     final owner = ref;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final restored = HostRef.decode(prefs.getString(prefsKey));
+      final fallback = ref.read(defaultHostProvider);
+      final raw = prefs.getString(prefsKey);
+      final decoded = HostRef.decode(raw, fallback);
+      final restored = _normalize(decoded);
+      if (restored != decoded && raw != null) {
+        unawaited(prefs.setString(prefsKey, restored.encode()).catchError((_) => false));
+      }
       final autoConnect = prefs.getBool(RemoteAutoConnectController.prefsKey) ?? true;
       if (!_touched && owner.mounted && autoConnect) state = restored;
     } catch (_) {
@@ -376,14 +413,15 @@ class ActiveHostController extends Notifier<HostRef> {
   /// Switches hosts. The open conversation belongs to the old host, so the
   /// chat goes back to "新对话".
   void select(HostRef host) {
+    final normalized = _normalize(host);
     _touched = true;
-    if (host == state && host.name == state.name) return;
-    final changed = host != state;
-    state = host;
+    if (normalized == state && normalized.name == state.name) return;
+    final changed = normalized != state;
+    state = normalized;
     if (changed) ref.read(currentSessionProvider.notifier).select(null);
     unawaited(
       SharedPreferences.getInstance()
-          .then((prefs) => prefs.setString(prefsKey, host.encode()))
+          .then((prefs) => prefs.setString(prefsKey, normalized.encode()))
           .catchError((_) => false),
     );
   }
@@ -392,13 +430,16 @@ class ActiveHostController extends Notifier<HostRef> {
   /// relay account): leave one in use for 本机, and drop one only saved for
   /// the next launch (with 连接上次使用的主机 off, this launch never used it).
   Future<void> forget(bool Function(HostRef host) gone) async {
+    final fallback = ref.read(defaultHostProvider);
     if (gone(state)) {
-      select(HostRef.local);
+      select(fallback);
       return;
     }
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (gone(HostRef.decode(prefs.getString(prefsKey)))) await prefs.setString(prefsKey, HostRef.local.encode());
+      if (gone(_normalize(HostRef.decode(prefs.getString(prefsKey), fallback)))) {
+        await prefs.setString(prefsKey, fallback.encode());
+      }
     } catch (_) {}
   }
 }
@@ -766,6 +807,21 @@ class RelayAccountController extends AsyncNotifier<RelayAccountState> {
       await recheck();
       if (_isCurrent(epoch, backend)) state = AsyncData(_now.copyWith(refreshing: false, hostsFailed: true));
     }
+  }
+
+  /// Host-authoritatively revokes this device's membership with [host], forgets it if active,
+  /// drops it from the in-memory host list, and reconciles with a fresh server listing.
+  Future<void> removeHost(RelayHost host) async {
+    final backend = _backend;
+    if (backend is! RelayHostRemovalBackend) {
+      throw HostLinkError(HostLinkErrorKind.unavailable, appL10n.remoteErrRemoveHostUnsupported);
+    }
+    final epoch = _epoch;
+    await (backend as RelayHostRemovalBackend).removeHost(host);
+    if (!_isCurrent(epoch, backend)) return;
+    unawaited(ref.read(activeHostProvider.notifier).forget((h) => h == HostRef.relay(host.id)));
+    state = AsyncData(_now.copyWith(hosts: [for (final h in _now.hosts) if (h.id != host.id) h]));
+    unawaited(refresh());
   }
 }
 

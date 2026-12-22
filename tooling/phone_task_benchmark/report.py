@@ -82,6 +82,11 @@ def main():
             counts = result["counts"]
             for field in METRICS:
                 integer(counts[field], f"{key}/{field}", unknown=field == "elapsed_ms")
+            elapsed = counts["elapsed_ms"]
+            if elapsed is not None and "device_clock_ms" in result["native"]:
+                clock = integer(result["native"]["device_clock_ms"], f"{key}/device_clock_ms")
+                if elapsed != clock:
+                    raise ValueError(f"Task elapsed time and device clock disagree: {key}")
             if type(result["native"]["goal_verified"]) is not bool:
                 raise ValueError(f"Missing goal verification: {key}")
             if result["native"]["goal_verified"] and result["native"]["assertion_failures"]:
@@ -105,6 +110,10 @@ def main():
                 if set(rows) != set(single):
                     raise ValueError(f"Time-accounting scenario keys do not match: {route}")
                 for key, phases in rows.items():
+                    if (route == "task" and phases is None
+                            and tasks[key]["native"]["goal_verified"] is False
+                            and tasks[key]["counts"]["elapsed_ms"] is None):
+                        continue
                     if set(phases) != set(PHASES):
                         raise ValueError(f"Incomplete phase accounting: {route}/{key}")
                     for phase, value in phases.items():

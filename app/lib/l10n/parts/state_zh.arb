@@ -28,7 +28,7 @@
   "stateAlertTurnDone": "这一轮已完成",
   "stateAlertOutputLimit": "已结束 · 达到单次输出长度上限",
   "stateAlertTurnBlocked": "这一轮被拦截了",
-  "stateAlertEngineRestarted": "已中断 · 引擎重启过",
+  "stateAlertEngineRestarted": "已中断 · 本轮未正常结束",
   "stateAlertMissingKey": "出错了 · 还没有配置密钥",
   "stateAlertTurnFailed": "这一轮出错了",
   "stateRunCommand": "运行命令",
@@ -105,6 +105,16 @@
   "stateChatModelUnavailable": "这个模型现在用不了",
   "stateChatAttachmentInvalid": "这个附件发不了",
   "stateChatForkUnavailable": "这里不能分叉",
+  "stateChatPresetBroken": "当前预设里有插件没加载成功",
+  "stateChatPresetMissing": "找不到当前预设",
+  "stateChatPresetGone": "找不到预设「{preset}」，提供它的插件可能已移除，或和当前引擎版本不兼容",
+  "@stateChatPresetGone": {
+    "placeholders": {
+      "preset": {
+        "type": "String"
+      }
+    }
+  },
   "stateChatImagesTooLarge": "图片太大，少选几张再发",
   "stateChatSyncInterrupted": "对话同步中断",
   "stateChatSynchronizing": "正在同步对话",
@@ -130,7 +140,7 @@
   "stateChatBranchLastReply": "只能从已完成轮次的最后一条回复分叉",
   "stateChatBranchFailed": "分叉失败",
   "stateChatEarlierHistoryFailed": "读取更早的记录失败",
-  "stateChatNoEarlierHistory": "这条消息前没有可保留的记录，直接新建对话即可",
+  "stateChatNoEarlierHistory": "缺少这条消息之前的记录，无法继续此操作",
   "stateCommandNewDescription": "开始一个新对话",
   "stateModelLabel": "模型",
   "stateCommandModelDescription": "切换模型与思考深度",

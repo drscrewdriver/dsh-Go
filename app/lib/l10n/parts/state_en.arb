@@ -28,7 +28,7 @@
   "stateAlertTurnDone": "This turn finished",
   "stateAlertOutputLimit": "Ended · Output limit reached",
   "stateAlertTurnBlocked": "This turn was blocked",
-  "stateAlertEngineRestarted": "Interrupted · Engine restarted",
+  "stateAlertEngineRestarted": "Interrupted · Turn did not finish",
   "stateAlertMissingKey": "Error · No API key set",
   "stateAlertTurnFailed": "This turn failed",
   "stateRunCommand": "Run command",
@@ -105,6 +105,16 @@
   "stateChatModelUnavailable": "This model is unavailable",
   "stateChatAttachmentInvalid": "Can’t send this attachment",
   "stateChatForkUnavailable": "Can’t branch here",
+  "stateChatPresetBroken": "A plugin in this preset didn’t load",
+  "stateChatPresetMissing": "This preset can’t be found",
+  "stateChatPresetGone": "Preset “{preset}” isn’t available. The plugin that provides it may have been removed or may not work with this engine version",
+  "@stateChatPresetGone": {
+    "placeholders": {
+      "preset": {
+        "type": "String"
+      }
+    }
+  },
   "stateChatImagesTooLarge": "Images are too large. Send fewer at once.",
   "stateChatSyncInterrupted": "Chat sync interrupted",
   "stateChatSynchronizing": "Syncing chat",
@@ -130,7 +140,7 @@
   "stateChatBranchLastReply": "Branch only from the last reply of a finished turn",
   "stateChatBranchFailed": "Couldn’t branch",
   "stateChatEarlierHistoryFailed": "Couldn’t load earlier history",
-  "stateChatNoEarlierHistory": "No history before this message—start a new chat instead.",
+  "stateChatNoEarlierHistory": "This action needs earlier chat history, but none is available.",
   "stateCommandNewDescription": "Start a new chat",
   "stateModelLabel": "Model",
   "stateCommandModelDescription": "Change model and thinking depth",

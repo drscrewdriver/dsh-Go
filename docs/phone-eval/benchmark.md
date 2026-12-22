@@ -2,9 +2,9 @@
 
 [English](benchmark.en.md) · [评测流程](README.md)
 
-本文说明当前单步基准。启动等待接缝变化前的四份历史资源保存在[固定提交 b4870a01](https://github.com/ccch1mneyyy/dsh-Go/tree/b4870a01768e46016852cb8c54b162a70755e24e/app/android/app/src/test/resources/phone)，不能把当前同名资源当作那次测量。当前 Core 的另名基准、回归入口和批量计划对照见[相同任务的请求策略比较](plan-benchmark.md)。
+本文说明当前单步基准。启动等待接缝变化前的四份历史资源保存在[固定提交 b4870a01](https://github.com/ccch1mneyyy/dsh-Go/tree/b4870a01768e46016852cb8c54b162a70755e24e/app/android/app/src/test/resources/phone)，不能把当前同名资源当作那次测量。
 
-这组 JVM 基准把确定的设备屏幕、无障碍事件和模型指令脚本交给生产 `PhoneCore`，记录可重复的计数。25 个场景覆盖搜索、填表、开关、翻页、弹窗、慢换页、持续事件、同名按钮、键盘、确认拒绝、交还用户、列表收集、后台路由和文字回退边界。默认运行旧等待策略；接入真实等待器的前后计数见[25 场景等待对比](wait-benchmark.md)。没有真机提速或成功率结论。
+这组 JVM 基准把确定的设备屏幕、无障碍事件和模型指令脚本交给生产 `PhoneCore`，记录可重复的计数。25 个场景覆盖搜索、填表、开关、翻页、弹窗、慢换页、持续事件、同名按钮、键盘、确认拒绝、交还用户、列表收集、后台路由和文字回退边界。默认运行旧等待策略；没有真机提速或成功率结论。
 
 ## 运行与基线
 
@@ -74,7 +74,7 @@ gradle :app:testArm64DebugUnitTest \
 | `visual-empty-handoff` | 稀疏树和合成无帧结果只能提示交还，用户处理后重新读屏 |
 | `visual-text-fallback` | 合成文字经过实际 OCR 边界和格式化器；V 编号不会变成模型可选的原生元素 ID |
 
-新增的只读、草稿、登录、确认和网页流程借用了 `cases.json` 的 tune 题意；列表、后台路由和文字边界为补充机制夹具。没有使用 holdout 结果来声称泛化，也没有把这些模拟结果填写成那 28 道真机题的验收记录。真实保存计数、页面状态、接管入口和答案仍需在设备上独立核实。
+新增的只读、草稿、登录、确认和网页流程借用了 `cases.json` 的 tune 题意；列表、后台路由和文字边界为补充机制夹具。没有使用 holdout 结果来声称泛化，这些模拟运行也没有计入[题库](cases.json)的真机验收记录。真实保存计数、页面状态、接管入口和答案仍需在设备上独立核实。
 
 实际执行的是 `PhoneCore`、`PhoneTasks`、`SerialWorker`、`SafetyGate`、`ScreenFormat`、`ScreenDigest`、`CollectedItems`、屏幕比较逻辑和纯 OCR 边界/格式化器。`ScriptedPhoneDriver` 替换 Android 设备接口；它复刻基底主屏的 `target`/动作前重新捕获、动作后读取，以及至多四次、每次 400 ms 的稀疏树重试。动作回执明确标成 `Fixture … accepted.`，因此字符数用于同夹具比较，不是某个真实应用的响应长度。
 
@@ -84,4 +84,4 @@ gradle :app:testArm64DebugUnitTest \
 
 基底 `EventClock` 直接绑定 Android 的 `SystemClock`、`Looper` 与 `Object.wait`，普通动作使用其首事件 1500 ms、静默间隔 300 ms、总上限 3000 ms 的离散事件语义。事件与截止时刻相同时，模拟器先交付该时刻事件；真实 Android 调度不保证这个顺序。模拟器没有执行 Android `EventClock`、Binder、真实输入回读、识别引擎、截图、实际后台屏或平台线程调度，不能由此推出真机速度或错误率。
 
-等待策略是模拟驱动的可替换参数。[运行时对比](wait-benchmark.md)已将生产 `RuntimeWaiter` 接入同一假时钟，保留场景事件和后置断言。[请求策略对比](plan-benchmark.md)通过真实批量请求调用生产 `run`，计数来自假模型实际发出的请求；它不测物理 provider 请求或快档模型行为。
+等待策略与请求策略是模拟驱动的可替换参数，生产 `RuntimeWaiter` 与批量 `run` 回归单测见 `app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/phone/benchmark/`。

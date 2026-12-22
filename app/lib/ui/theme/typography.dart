@@ -47,7 +47,50 @@ abstract final class AppType {
   static const monoFeatures = [FontFeature.disable('calt'), FontFeature.disable('liga')];
 
   /// 等宽回退:系统等宽 → 中文(代码注释里的中文落到系统黑体)。
-  static const monoFallback = <String>['monospace', 'Noto Sans Mono CJK SC', 'Noto Sans CJK SC'];
+  static const monoFallback = <String>[
+    'monospace',
+    'Noto Sans Mono CJK SC',
+    'Noto Sans CJK SC',
+    'Noto Sans SC',
+    'Microsoft YaHei UI',
+  ];
+
+  /// A computer's own sans for the whole app, null where the system's default is right
+  /// (phones). Windows 11 carries Noto Sans SC as a variable font for Chinese/English,
+  /// Yu Gothic UI for Japanese, Malgun Gothic for Korean, and Segoe UI for Latin/Cyrillic.
+  static String? desktopFamily(String operatingSystem, {Locale? locale}) {
+    if (operatingSystem != 'windows') return null;
+    return switch (locale?.languageCode) {
+      'ja' => 'Yu Gothic UI',
+      'ko' => 'Malgun Gothic',
+      'ru' || 'es' => 'Segoe UI',
+      _ => 'Noto Sans SC',
+    };
+  }
+
+  static List<String>? desktopFallback(String operatingSystem, {Locale? locale}) {
+    final lang = locale?.languageCode;
+    return switch (operatingSystem) {
+      'windows' => switch (lang) {
+        'ja' => const ['Meiryo UI', 'Noto Sans JP', 'Segoe UI', 'Segoe UI Emoji'],
+        'ko' => const ['Noto Sans KR', 'Segoe UI', 'Segoe UI Emoji'],
+        'ru' || 'es' => const ['Segoe UI Emoji', 'Microsoft YaHei UI'],
+        _ => const ['Microsoft YaHei UI', 'Segoe UI', 'Segoe UI Emoji'],
+      },
+      'macos' => switch (lang) {
+        'ja' => const ['Hiragino Sans', 'Hiragino Kaku Gothic ProN'],
+        'ko' => const ['Apple SD Gothic Neo'],
+        _ => const ['PingFang SC'],
+      },
+      'linux' => switch (lang) {
+        'ja' => const ['Noto Sans CJK JP', 'Noto Sans JP', 'IPAPGothic'],
+        'ko' => const ['Noto Sans CJK KR', 'Noto Sans KR', 'UnDotum'],
+        'ru' || 'es' => const ['Noto Sans', 'Noto Sans CJK SC'],
+        _ => const ['Noto Sans CJK SC', 'Noto Sans SC', 'WenQuanYi Micro Hei'],
+      },
+      _ => null,
+    };
+  }
 
   /// [t] with every style's glyph locale set to [locale] (null: unchanged).
   /// The English UI passes zh_CN so Chinese content keeps Chinese shapes.

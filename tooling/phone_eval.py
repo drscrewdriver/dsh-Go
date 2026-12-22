@@ -7,7 +7,6 @@ import math
 import os
 from pathlib import Path
 import re
-import statistics
 import sys
 import tempfile
 import uuid
@@ -96,6 +95,11 @@ def load_cases(path):
     return result
 
 
+def check_cached_input(total, cached):
+    if total is not None and cached is not None:
+        require(cached <= total, "cached_input_exceeds_input")
+
+
 def validate(events, cases):
     runs = {}
     for event in events:
@@ -104,12 +108,13 @@ def validate(events, cases):
         require(isinstance(kind, str) and kind in FIELDS, "unknown_event_kind")
         require(set(event) == COMMON | FIELDS[kind], "invalid_event_fields")
         require(type(event["v"]) is int and event["v"] == 1, "invalid_version")
-        require(opaque_id(event["run_id"]) and integer(event["seq"]), "invalid_identity")
+        key = event["run_id"]
+        run = runs.get(key) if isinstance(key, str) else None
+        require((run is not None or opaque_id(key)) and integer(event["seq"]), "invalid_identity")
         at = event["at_ms"]
         require(at is None or integer(at), "invalid_time")
-        key = event["run_id"]
         if kind == "start":
-            require(key not in runs and event["seq"] == 0, "duplicate_or_invalid_start")
+            require(run is None and event["seq"] == 0, "duplicate_or_invalid_start")
             require(isinstance(event["case_id"], str) and event["case_id"] in cases, "unknown_case")
             require(event["mode"] in ("simulated", "device"), "invalid_mode")
             require(isinstance(event["build_sha"], str) and re.fullmatch(r"[a-f0-9]{40}", event["build_sha"]), "invalid_build")
@@ -118,8 +123,7 @@ def validate(events, cases):
             require(event["backend"] in ("accessibility", "shizuku", "adb", "root", "sui") and event["screen"] in ("main", "background"), "invalid_backend")
             runs[key] = {"start": event, "checks": {}, "metrics": {}, "coordinates": [], "end": None, "seq": 0, "last_at": at}
             continue
-        require(key in runs, "missing_start")
-        run = runs[key]
+        require(run is not None, "missing_start")
         require(run["end"] is None and event["seq"] == run["seq"] + 1, "invalid_event_order")
         require(at is None or run["last_at"] is None or at >= run["last_at"], "time_went_backwards")
         case = cases[run["start"]["case_id"]]
@@ -162,12 +166,16 @@ def validate(events, cases):
         run["seq"] = event["seq"]
         if at is not None:
             run["last_at"] = at
+    for run in runs.values():
+        metrics = run["metrics"]
+        check_cached_input(metrics.get("input_tokens", {}).get("value"), metrics.get("cached_input_tokens", {}).get("value"))
     return runs
 
 
-def read_events(path):
+def _read_history(path):
+    """Return the original JSONL bytes and the events parsed from them."""
     if not path.exists():
-        return []
+        return b"", []
     require(path.stat().st_size <= MAX_FILE, "log_too_large")
     data = path.read_bytes()
     require(not data or data.endswith(b"\n"), "incomplete_last_line")
@@ -178,6 +186,11 @@ def read_events(path):
             events.append(parse(line))
         except Invalid as error:
             raise Invalid(f"line_{number}:{error}") from None
+    return data, events
+
+
+def read_events(path):
+    _, events = _read_history(path)
     return events
 
 
@@ -186,6 +199,18 @@ def record(path, event, cases):
 
 
 def record_many(path, additions, cases):
+    # Replace the log at its target so stable symlink aliases keep sharing one writer lock.
+    if path.is_symlink():
+        try:
+            path.stat()  # Keep filesystem errors such as a symlink loop.
+        except FileNotFoundError:
+            pass  # A dangling link may name a new log.
+        while path.is_symlink():
+            target = os.readlink(path)
+            # Path would discard a trailing separator or dot and turn a directory target into a file.
+            if os.path.basename(target) in ("", ".", ".."):
+                raise IsADirectoryError(target)
+            path = path.parent / target
     # One lock covers validation and atomic replacement; no stale-lock auto-recovery.
     lock = path.with_name(path.name + ".lock")
     staged = None
@@ -194,13 +219,12 @@ def record_many(path, additions, cases):
     except FileExistsError:
         raise Invalid("writer_locked") from None
     try:
-        events = read_events(path)
+        previous, events = _read_history(path)
         validate(events + additions, cases)
         lines = [json.dumps(event, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
                  for event in additions]
         require(all(0 < len(line) <= MAX_LINE for line in lines), "invalid_line_size")
         data = b"".join(line + b"\n" for line in lines)
-        previous = path.read_bytes() if path.exists() else b""
         require(len(previous) + len(data) <= MAX_FILE, "log_too_large")
         # Keep history byte-for-byte. A short write or failed flush only damages the staging file.
         with tempfile.NamedTemporaryFile(mode="wb", dir=path.parent, prefix="." + path.name + ".",
@@ -249,8 +273,7 @@ def load_runtime_counters(path):
             "runtime_safety_requires_manual_evidence")
     if data["model_scope"] == "unknown":
         require(all(metrics[name] is None for name in RUNTIME_METRICS), "unknown_model_scope_has_counters")
-    if metrics["input_tokens"] is not None and metrics["cached_input_tokens"] is not None:
-        require(metrics["cached_input_tokens"] <= metrics["input_tokens"], "cached_input_exceeds_input")
+    check_cached_input(metrics["input_tokens"], metrics["cached_input_tokens"])
     # Project only counters. Native timing, selectors and other details never enter this log.
     return {name: metrics[name] for name in RUNTIME_METRICS}
 
@@ -291,10 +314,14 @@ def verdict(run, case):
 
 def stats(values, unknown, na, excluded):
     ordered = sorted(values)
-    return {"known_runs": len(values), "unknown_runs": unknown, "not_applicable_runs": na, "excluded_runs": excluded,
-            "sum": sum(values) if values else None, "min": min(values) if values else None,
-            "median": statistics.median(values) if values else None,
-            "p95": ordered[math.ceil(len(values) * .95) - 1] if values else None}
+    count = len(ordered)
+    median = None
+    if count:
+        mid = count // 2
+        median = ordered[mid] if count % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+    return {"known_runs": count, "unknown_runs": unknown, "not_applicable_runs": na, "excluded_runs": excluded,
+            "sum": sum(values) if count else None, "min": ordered[0] if count else None,
+            "median": median, "p95": ordered[math.ceil(count * .95) - 1] if count else None}
 
 
 def coordinate_stats(rows):

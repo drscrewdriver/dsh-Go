@@ -35,6 +35,12 @@ Object shape(ChatRow row) => switch (row) {
   ),
   ToolCallRow(:final item, :final card) => (row.key, toolShape(item), card),
   ToolGroupRow(:final tools, :final live) => [row.key, tools.map(toolShape).toList(), live],
+  PeerTalkRow(:final tools, :final earlier, :final live) => [
+    row.key,
+    tools.map(toolShape).toList(),
+    earlier.map(toolShape).toList(),
+    live,
+  ],
   NoticeRowData(:final item) => (row.key, item),
   ApprovalRow(:final request) => (row.key, request),
   QuestionRow(:final request) => (row.key, request),
@@ -350,5 +356,70 @@ void main() {
     const artifact = TurnArtifacts(turn: 1, endSeq: 8, files: []);
     check(cache, state, foldTurns: true, artifacts: const [artifact]);
     check(cache, state, foldTurns: true);
+  });
+
+  test('LiveChatItems fast path and multi-draft overlays preserve snapshot immutability', () {
+    final transcript = ChatTranscript();
+    var seq = 1;
+    for (var i = 0; i < 40; i++) {
+      transcript.apply(
+        parseFollowFrame('s', {
+          'type': 'event',
+          'event': {
+            'seq': seq++,
+            'time': 1000 + seq,
+            'type': 'user/message',
+            'data': {
+              'id': 'u$i',
+              'role': 'user',
+              'source': {'kind': 'user'},
+              'content': [
+                {'type': 'text', 'text': 'q$i'},
+              ],
+            },
+          },
+        }),
+      );
+    }
+    transcript.apply(AssistantStreamStarted('att', 1, turn: 1, step: 1, startedAfterSeq: seq - 1));
+    transcript.apply(
+      AssistantChunkEvent('att', 2, index: 0, time: DateTime(2026), chunk: const TextDeltaChunk(0, 'Hello')),
+    );
+    transcript.apply(
+      AssistantChunkEvent(
+        'att',
+        3,
+        index: 1,
+        time: DateTime(2026),
+        chunk: const ToolCallDeltaChunk(1, id: 'tc1', name: 'bash', argumentsDelta: '{"command":"ls'),
+      ),
+    );
+    final cache = ChatRowsCache();
+    final snap0 = check(cache, ChatState(items: transcript.items, turns: transcript.turns, running: true));
+
+    // Grow both the assistant text and the tool arguments simultaneously.
+    transcript.apply(
+      AssistantChunkEvent('att', 4, index: 2, time: DateTime(2026), chunk: const TextDeltaChunk(0, ' world')),
+    );
+    transcript.apply(
+      AssistantChunkEvent(
+        'att',
+        5,
+        index: 3,
+        time: DateTime(2026),
+        chunk: const ToolCallDeltaChunk(1, id: 'tc1', argumentsDelta: ' -la'),
+      ),
+    );
+    final derivedBefore = debugDeriveRowsCount;
+    final snap1 = check(cache, ChatState(items: transcript.items, turns: transcript.turns, running: true));
+    // check() itself calls deriveRows once; cache must not derive.
+    expect(debugDeriveRowsCount - derivedBefore, 1);
+    expect((snap0[40] as AssistantRow).item.text, 'Hello');
+    expect((snap1[40] as AssistantRow).item.text, 'Hello world');
+    expect((snap0[41] as ToolCallRow).item.arguments, '{"command":"ls');
+    expect((snap1[41] as ToolCallRow).item.arguments, '{"command":"ls -la');
+    for (var i = 0; i < 40; i++) {
+      expect(identical(snap1[i], snap0[i]), isTrue);
+    }
   });
 }

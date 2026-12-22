@@ -1,8 +1,11 @@
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/subscriptions_state.dart' show subscriptionLabel;
+import '../../common/brief_notice.dart';
 import '../../common/expand_reveal.dart';
 import '../../onboarding/api_key_page.dart';
 import '../../providers/providers_page.dart';
@@ -33,6 +36,17 @@ Subscription? lapsedSubscription(LlmFailure? failure, [String text = '']) {
   return null;
 }
 
+/// A turn that failed for want of DeepSeek's own API key (pi-ai routes are the
+/// 模型渠道, with keys of their own; lapsed subscriptions have their own login).
+bool deepSeekKeyMissing(NoticeChatItem item) {
+  final failure = item.failure;
+  return item.kind == 'error' &&
+      failure != null &&
+      failure.code == 'MISSING_CREDENTIAL' &&
+      !failure.message.startsWith('llm-pi-ai') &&
+      lapsedSubscription(failure, item.text) == null;
+}
+
 /// 说明行行尾的一个键(「重试」「继续」)。
 typedef NoticeAction = ({String label, VoidCallback onPressed});
 
@@ -42,10 +56,18 @@ typedef NoticeAction = ({String label, VoidCallback onPressed});
 /// 出错时图形是 danger 浅底的小方块、文字 danger 色;其余只是一行三级文字,
 /// 不打断阅读。带错误详情的点一下,下面展开原始的错误码和消息。
 class NoticeRow extends StatefulWidget {
-  const NoticeRow({super.key, required this.item, this.action});
+  const NoticeRow({super.key, required this.item, this.action, this.useAccount, this.onAccount = false});
 
   final NoticeChatItem item;
   final NoticeAction? action;
+
+  /// For [deepSeekKeyMissing] while the signed-in DeepSeek account can run
+  /// this conversation: moves it to the account and runs the turn again.
+  final VoidCallback? useAccount;
+
+  /// For [deepSeekKeyMissing] once the conversation runs on the DeepSeek
+  /// account: the key is no longer wanted, so [action] (the retry) stands.
+  final bool onAccount;
 
   @override
   State<NoticeRow> createState() => _NoticeRowState();
@@ -65,10 +87,9 @@ class _NoticeRowState extends State<NoticeRow> {
           return (AppIcons.noApiKey, appL10n.chatSubscriptionExpired(subscriptionLabel(lapsed)));
         }
         if (failure?.code == 'MISSING_CREDENTIAL') {
-          // pi-ai routes are the 模型渠道; the bare one is DeepSeek's key.
-          if (failure!.message.startsWith('llm-pi-ai')) {
-            return (AppIcons.noApiKey, appL10n.chatProviderKeyMissing);
-          }
+          if (!deepSeekKeyMissing(item)) return (AppIcons.noApiKey, appL10n.chatProviderKeyMissing);
+          if (widget.onAccount) return (AppIcons.noApiKey, appL10n.chatMovedToDeepSeekAccount);
+          if (widget.useAccount != null) return (AppIcons.noApiKey, appL10n.chatStillOnApiKeyChannel);
           return (AppIcons.noApiKey, appL10n.chatDeepSeekKeyMissing);
         }
         return (AppIcons.error, turnFailureText(failure?.code, message: failure?.message));
@@ -103,15 +124,22 @@ class _NoticeRowState extends State<NoticeRow> {
     final style = StreamRow.detail(context)?.copyWith(height: 1.45, color: isError ? dsh.danger : null);
 
     // 一行最多一个键:登录失效、缺 Key 有自己的去处,其余用列表给的。
+    final deepSeekMissing = deepSeekKeyMissing(item);
+    final useAccount = widget.useAccount;
     final NoticeAction? action;
     if (lapsed != null) {
       action = (label: l10n.chatSignInAgain, onPressed: () => showSubscriptionLogin(context, lapsed));
+    } else if (deepSeekMissing && widget.onAccount) {
+      action = widget.action;
+    } else if (deepSeekMissing && useAccount != null) {
+      action = (label: l10n.chatUseDeepSeekAccount, onPressed: useAccount);
     } else if (isError && item.failure?.code == 'MISSING_CREDENTIAL') {
-      final pi = item.failure!.message.startsWith('llm-pi-ai');
       action = (
         label: l10n.chatGoToSettings,
         onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => pi ? const ProvidersPage() : const ApiKeyPage(onboarding: false)),
+          MaterialPageRoute<void>(
+            builder: (_) => deepSeekMissing ? const ApiKeyPage(onboarding: false) : const ProvidersPage(),
+          ),
         ),
       );
     } else {
@@ -125,7 +153,12 @@ class _NoticeRowState extends State<NoticeRow> {
       mainAxisSize: MainAxisSize.min,
       children: [
         StreamRowFrame(
-          onTap: details == null ? null : () => setState(() => _expanded = !_expanded),
+          onTap: details == null
+              ? null
+              : () {
+                  Feel.tick();
+                  setState(() => _expanded = !_expanded);
+                },
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -207,10 +240,12 @@ class _NoticeKey extends StatelessWidget {
 
 /// `ChatState.error` 的行内横幅:浮在输入条上方,可关闭。
 /// [info] 用于 `ChatState.notice`:提示而非失败,换成信息色和图标。
-class ErrorBanner extends StatelessWidget {
+/// 带 [details] 的点一下展开原始的错误码和消息,可选中、可复制,方便反馈。
+class ErrorBanner extends StatefulWidget {
   const ErrorBanner({
     super.key,
     required this.message,
+    this.details,
     this.onDismiss,
     this.info = false,
     this.action,
@@ -218,19 +253,122 @@ class ErrorBanner extends StatelessWidget {
   });
 
   final String message;
+
+  /// The raw error behind [message]; null when the wording says it all.
+  final String? details;
   final VoidCallback? onDismiss;
   final bool info;
   final NoticeAction? action;
   final int? maxLines;
 
   @override
+  State<ErrorBanner> createState() => _ErrorBannerState();
+}
+
+class _ErrorBannerState extends State<ErrorBanner> with WidgetsBindingObserver {
+  bool _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // The keyboard coming or going changes the room the details may take.
+  @override
+  void didChangeMetrics() {
+    if (_open && mounted) setState(() {});
+  }
+
+  /// A fifth of the height the keyboard leaves, so the controls above stay on
+  /// screen in landscape with it open. Read from the view: the Scaffold above
+  /// takes the keyboard out of this subtree's MediaQuery.
+  double _detailsHeight() {
+    final view = View.of(context);
+    final room = (view.physicalSize.height - view.viewInsets.bottom) / view.devicePixelRatio;
+    return (room / 5).clamp(40.0, 160.0);
+  }
+
+  @override
+  void didUpdateWidget(ErrorBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Another error folds back up: its details are not the ones opened.
+    if (widget.details != oldWidget.details) _open = false;
+  }
+
+  void _toggle() {
+    Feel.tick();
+    setState(() => _open = !_open);
+  }
+
+  Future<void> _copy() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final copied = context.l10n.commonCopied;
+    Feel.tap();
+    await Clipboard.setData(ClipboardData(text: '${widget.message}\n${widget.details}'));
+    messenger?.showBriefNotice(copied);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
+    final info = widget.info;
+    final details = widget.details;
     final container = info ? dsh.infoContainer : dsh.dangerContainer;
     final accent = info ? dsh.info : dsh.danger;
     final onContainer = info ? dsh.onInfoContainer : dsh.onDangerContainer;
+    final message = Text(
+      widget.message,
+      maxLines: _open ? null : widget.maxLines,
+      overflow: _open || widget.maxLines == null ? TextOverflow.visible : TextOverflow.ellipsis,
+      style: theme.textTheme.bodySmall?.copyWith(color: onContainer),
+    );
+    final row = Row(
+      children: [
+        Icon(info ? AppIcons.info : AppIcons.error, size: 17, color: accent),
+        const SizedBox(width: 8),
+        Expanded(
+          child: details == null
+              ? message
+              : GestureDetector(behavior: HitTestBehavior.opaque, onTap: _toggle, child: message),
+        ),
+        if (details != null)
+          IconButton(
+            tooltip: l10n.commonDetails,
+            onPressed: _toggle,
+            iconSize: 18,
+            style: IconButton.styleFrom(minimumSize: const Size(40, 40), foregroundColor: onContainer),
+            icon: AnimatedRotation(
+              turns: _open ? 0.5 : 0,
+              duration: AppMotion.of(context, AppMotion.quick),
+              curve: AppMotion.std,
+              child: const Icon(AppIcons.expand),
+            ),
+          ),
+        if (widget.action case final action?)
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: onContainer),
+            onPressed: action.onPressed,
+            child: Text(action.label),
+          ),
+        if (widget.onDismiss case final onDismiss?)
+          IconButton(
+            tooltip: l10n.commonClose,
+            onPressed: onDismiss,
+            iconSize: 18,
+            style: IconButton.styleFrom(minimumSize: const Size(40, 40), foregroundColor: onContainer),
+            icon: const Icon(AppIcons.close),
+          ),
+      ],
+    );
     return Semantics(
       liveRegion: true,
       child: DecoratedBox(
@@ -247,34 +385,50 @@ class ErrorBanner extends StatelessWidget {
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-          child: Row(
-            children: [
-              Icon(info ? AppIcons.info : AppIcons.error, size: 17, color: accent),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  message,
-                  maxLines: maxLines,
-                  overflow: maxLines == null ? TextOverflow.visible : TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(color: onContainer),
+          child: details == null
+              ? row
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    row,
+                    ExpandReveal(
+                      open: _open,
+                      child: Padding(
+                        // Under the text, past the icon column.
+                        padding: const EdgeInsets.only(left: 25, right: 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxHeight: _detailsHeight()),
+                              child: SingleChildScrollView(
+                                child: SelectableText(
+                                  details,
+                                  style: AppType.monoSmall(color: onContainer.withValues(alpha: 0.8)),
+                                ),
+                              ),
+                            ),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(48, 40),
+                                  foregroundColor: onContainer,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: _copy,
+                                icon: const Icon(AppIcons.copy, size: 16),
+                                label: Text(l10n.commonCopy),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              if (action case final action?)
-                TextButton(
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: onContainer),
-                  onPressed: action.onPressed,
-                  child: Text(action.label),
-                ),
-              if (onDismiss != null)
-                IconButton(
-                  tooltip: l10n.commonClose,
-                  onPressed: onDismiss,
-                  iconSize: 18,
-                  style: IconButton.styleFrom(minimumSize: const Size(40, 40), foregroundColor: onContainer),
-                  icon: const Icon(AppIcons.close),
-                ),
-            ],
-          ),
         ),
       ),
     );

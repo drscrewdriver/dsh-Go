@@ -820,6 +820,7 @@ void main() {
   testWidgets('B03 actual auxiliary usage exhausting the shared output budget suppresses the Page wording POST', (
     tester,
   ) async {
+    const budget = CompanionMemoryBudget(dailyOutputTokens: 3000);
     var maintenanceCalls = 0;
     final room = _Room(tester, root)
       ..maintenanceAnswer = (body) async {
@@ -836,7 +837,10 @@ void main() {
         // each physical Messages request reports its actual fixed usage.
         return _generated('这轮没有新增记忆。', outputTokens: 720);
       };
-    await room.open(seed: _seedFollowup);
+    await room.open(seed: (memory) {
+      memory.store.setRequestBudget(budget);
+      _seedFollowup(memory);
+    });
     // The room's worker belongs to its process-level visit, which a test cannot
     // name. Run the same owner's real extraction under a stand-in room, then
     // hand the owner back to a fresh actual visit for the wording opportunity.
@@ -862,7 +866,7 @@ void main() {
     }
     room.memory.leave(standIn);
     await room.close();
-    await room.open();
+    await room.open(seed: (memory) => memory.store.setRequestBudget(budget));
     expect(maintenanceCalls, 4);
     expect(room.requests, hasLength(4));
     expect(
@@ -944,12 +948,8 @@ void main() {
           }
           chats.add(body);
           if (chats.length == 1) {
-            expect(jsonEncode(body['messages']), contains(_cardId!));
             return _toolUse('call-plan', state == 'cancelled' ? 'cancel' : 'postpone', {'card': _cardId!});
           }
-          final results = (((body['messages']! as List).last as Map)['content']! as List).cast<Map>();
-          expect(results.single['tool_use_id'], 'call-plan');
-          expect(jsonDecode(results.single['content']! as String), containsPair('applied', true));
           return _generated('好，那就不问啦。');
         };
       await room.open(seed: _seedFollowup);
@@ -961,6 +961,12 @@ void main() {
       await tester.tap(find.byIcon(AppIcons.send).last);
       await room.settle();
       expect(chats, hasLength(2));
+      // The transport converts callback failures into network errors, so check
+      // both captured requests after it has returned to the test.
+      expect(jsonEncode(chats.first['messages']), contains(_cardId!));
+      final results = (((chats.last['messages']! as List).last as Map)['content']! as List).cast<Map>();
+      expect(results.single['tool_use_id'], 'call-plan');
+      expect(jsonDecode(results.single['content']! as String), containsPair('applied', true));
       expect(room.memory.store.cards().single['plan_state'], state);
       await room.wait(const Duration(minutes: 2));
       expect(find.text(_followup), findsNothing);

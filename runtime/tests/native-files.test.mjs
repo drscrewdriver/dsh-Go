@@ -34,7 +34,7 @@ async function fixture(t, declaration = manifest, native = {}) {
   const connection = { requestRejection(req) { guardCalls++; if (req.headers.authorization !== 'Bearer test') return 401; if (req.headers.origin === 'https://evil.invalid') return 403; } };
   const ctx = { logger: { warn(error) { t.diagnostic(String(error?.stack ?? error)); } }, get: n => n === 'loader' ? { entries: () => entries } : n === 'connection' ? connection : services[n],
     provide(n, s) { services[n] = s; }, effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d); return d; },
-    on(n, fn) { hooks.set(n, fn); }, inject(deps, fn) { fn(ctx); },
+    on(n, fn) { hooks.set(n, fn); }, inject(deps, fn) { if (deps.every(name => (ctx.get(name) ?? ctx[name]) !== undefined)) fn(ctx); },
     webServer: { tapIndex() { return () => {}; }, register(r) { routes.push(r); return () => {}; }, registerUpgrade(r) { upgrades.push(r); return () => {}; } } };
   apply(ctx, { persist: false, guardRoutes: false, native });
   let fileRouteGate;
@@ -49,7 +49,7 @@ async function fixture(t, declaration = manifest, native = {}) {
     if (r) await r.handler(req, res); else { res.writeHead(404); res.end(); }
     gate?.done.resolve();
   });
-  server.on('upgrade', (req, socket, head) => upgrades[0].handler(req, socket, head));
+  server.on('upgrade', (req, socket, head) => upgrades.find(u => req.url.startsWith(u.path)).handler(req, socket, head));
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const port = server.address().port;
   const pluginCtx = { fiber: { entry }, effect: ctx.effect };

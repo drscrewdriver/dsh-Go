@@ -7,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../state/chat_state.dart';
 import '../../../state/goal_dock_state.dart';
+import '../../../ui_config/ui_config.dart' show UiHideItem, uiHiddenProvider;
 import 'dock_pill.dart';
 import 'extension_dock.dart';
 import 'goal_bar.dart';
 import 'goal_sheet.dart';
+import 'timeline_bar.dart';
 import 'todo_bar.dart';
 
 /// 输入条上方的停靠区:待办在上、目标在下(官方的顺序:Todo、Goal),再往下
@@ -32,6 +34,7 @@ class ChatDock extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          TimelineDockSlot(sessionId: sessionId),
           ExtensionDockSlot(sessionId: sessionId),
           TodoDockSlot(sessionId: sessionId),
           GoalDockSlot(sessionId: sessionId),
@@ -49,8 +52,9 @@ class TodoDockSlot extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final hidden = ref.watch(uiHiddenProvider(UiHideItem.todoPill));
     final (items, running) = ref.watch(chatProvider(sessionId).select((s) => (s.todos, s.running)));
-    final todos = TodoDockSummary.of(items, running: running);
+    final todos = hidden ? null : TodoDockSummary.of(items, running: running);
     return DockSlot(
       key: const ValueKey('todo'),
       child: todos == null ? null : TodoBar(key: ValueKey(sessionId), summary: todos),
@@ -66,10 +70,11 @@ class GoalDockSlot extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final hidden = ref.watch(uiHiddenProvider(UiHideItem.goalBar));
     final goal = ref.watch(goalDockProvider(sessionId));
     return DockSlot(
       key: const ValueKey('goal'),
-      child: goal == null ? null : GoalBar(goal: goal, onTap: () => runGoalActions(context, ref, sessionId)),
+      child: hidden || goal == null ? null : GoalBar(goal: goal, onTap: () => runGoalActions(context, ref, sessionId)),
     );
   }
 }

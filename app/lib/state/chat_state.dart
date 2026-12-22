@@ -2,9 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:clock/clock.dart' show clock;
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:dsh_client/dsh_client.dart';
+import 'package:dsh_remote/dsh_remote.dart' show RemoteHostSession, RemoteRpcException, RemoteTunnelCarrier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../companion/companion_state.dart';
 import '../diagnostics/app_error_log.dart';
 import '../l10n/l10n.dart';
 import '../usage/usage_stats.dart';
@@ -14,9 +18,13 @@ import 'chat_transcript_cache.dart';
 import 'connection_state.dart';
 import 'hosts_state.dart';
 import 'models_state.dart';
-import 'notify_state.dart' show appForegroundProvider;
+import 'notify_state.dart' show appForegroundProvider, callChatProvider, chatAlertsProvider;
 import 'run_pulse.dart';
 import 'sessions_state.dart';
+import 'session_detail_state.dart';
+import 'talk_days_state.dart';
+
+part 'chat_compaction.dart';
 
 /// How a message sent while a turn is running reaches the agent.
 enum SendMode {
@@ -140,6 +148,21 @@ class PendingPrompt {
   bool get queued => slot == InboxSlot.nextTurn || (slot == null && mode == SendMode.queue);
 
   PendingPrompt withMode(SendMode mode) => PendingPrompt(
+    requestId: requestId,
+    text: text,
+    time: time,
+    mode: mode,
+    attachments: attachments,
+    inboxId: inboxId,
+    slot: slot,
+    resendable: resendable,
+    sourceKind: sourceKind,
+    sourceForm: sourceForm,
+    failureSeq: failureSeq,
+  );
+
+  /// The same input under another request id: sent again, it is a new one.
+  PendingPrompt withRequestId(String requestId) => PendingPrompt(
     requestId: requestId,
     text: text,
     time: time,
@@ -280,6 +303,7 @@ class ChatState {
     this.loading = true,
     this.loadingOlder = false,
     this.error,
+    this.errorDetail,
     this.syncError,
     this.defaultModelSaveFailed = false,
     this.notice,
@@ -292,6 +316,7 @@ class ChatState {
     this.turns = const [],
     this.todos,
     this.goal,
+    this.conversationContinuation,
     this.clockSkew = Duration.zero,
     this.staleCache = false,
   });
@@ -318,6 +343,10 @@ class ChatState {
   final bool loading;
   final bool loadingOlder;
   final String? error;
+
+  /// The raw error behind [error], folded under its banner for a person to
+  /// read or copy into a report; null when the wording says it all.
+  final String? errorDetail;
 
   /// The current history follow failure, separate from action errors.
   final String? syncError;
@@ -362,6 +391,9 @@ class ChatState {
   /// none.
   final GoalProjection? goal;
 
+  /// Live Host eligibility for continuing a failed turn; absent while syncing.
+  final int? conversationContinuation;
+
   /// Device clock minus Host clock, estimated from live events (zero on the
   /// on-device engine). Live timers subtract it from `DateTime.now()`.
   final Duration clockSkew;
@@ -393,6 +425,7 @@ class ChatState {
     bool? loading,
     bool? loadingOlder,
     String? error,
+    String? errorDetail,
     bool clearError = false,
     String? syncError,
     bool clearSyncError = false,
@@ -405,6 +438,8 @@ class ChatState {
     Set<String>? autoAnswered,
     List<CommandNotice>? commands,
     bool? staleCache,
+    int? conversationContinuation,
+    bool clearConversationContinuation = false,
   }) => ChatState(
     items: items,
     running: running,
@@ -419,6 +454,8 @@ class ChatState {
     loading: loading ?? this.loading,
     loadingOlder: loadingOlder ?? this.loadingOlder,
     error: clearError ? null : (error ?? this.error),
+    // A new error brings its own detail, or none.
+    errorDetail: clearError ? null : (error != null ? errorDetail : this.errorDetail),
     syncError: clearSyncError ? null : (syncError ?? this.syncError),
     defaultModelSaveFailed: defaultModelSaveFailed ?? this.defaultModelSaveFailed,
     notice: clearNotice ? null : (notice ?? this.notice),
@@ -431,6 +468,9 @@ class ChatState {
     turns: turns,
     todos: todos,
     goal: goal,
+    conversationContinuation: clearConversationContinuation
+        ? null
+        : (conversationContinuation ?? this.conversationContinuation),
     clockSkew: clockSkew,
     staleCache: staleCache ?? this.staleCache,
   );
@@ -470,6 +510,10 @@ class ChatController extends Notifier<ChatState> {
 
   final String sessionId;
   final ChatTranscript _transcript = ChatTranscript();
+  Map<String, ApprovalRequest>? _approvalsMap;
+  List<ApprovalRequest> _approvalsList = const [];
+  Map<String, UserQuestionRequest>? _questionsMap;
+  List<UserQuestionRequest> _questionsList = const [];
   int? _usageTurn;
   String? _usageAttempt;
   void Function(UsageOutcome, {UsageOperation? actual})? _usageTurnEnd;
@@ -483,6 +527,7 @@ class ChatController extends Notifier<ChatState> {
   ModelSelection? _model;
   Object? _modelChange;
   bool _defaultModelSaveFailed = false;
+  int? _conversationContinuation;
   Object? _historyRead;
   List<PendingPrompt> _pending = const [];
 
@@ -513,6 +558,7 @@ class ChatController extends Notifier<ChatState> {
   Object _syncScope = Object();
   SessionFollowEpoch? _followEpoch;
   MuxGeneration? _snapshotGeneration;
+  SessionSnapshotEvent? _followSnapshot;
   bool _synchronized = false;
   bool _watchEnded = false;
   Completer<bool> _syncReady = Completer<bool>();
@@ -523,6 +569,7 @@ class ChatController extends Notifier<ChatState> {
   HostRef? _approvalHost;
   Object _approvalScope = Object();
   final _commands = CommandLog();
+  _RemoteCompaction? _compaction;
   var _localCommands = 0;
   Timer? _cacheWrite;
   String _cacheHostKey = '';
@@ -538,7 +585,10 @@ class ChatController extends Notifier<ChatState> {
   Duration? _skew;
   bool _sameClock = false;
 
-  DshClient? get _client => ref.read(activeConnectionProvider).value?.client;
+  DshClient? get _client {
+    final conn = ref.read(activeConnectionProvider).value;
+    return conn != null && conn.hasDsh ? conn.client : null;
+  }
 
   bool get _canControl =>
       _synchronized && (_followEpoch?.isCurrent ?? true) && identical(_snapshotGeneration, _client?.mux.generation);
@@ -569,6 +619,16 @@ class ChatController extends Notifier<ChatState> {
 
   /// The loaded durable log and the session header (deliverables, artifacts:
   /// see `artifacts.dart`). [ChatState.turns] changes whenever the log does.
+  /// The Host's current follow window, before it is merged with retained UI history.
+  SessionSnapshotEvent? get followSnapshot => _canControl ? _followSnapshot : null;
+
+  /// Only events delivered after this baseline. A rewind can leave newer rows in the UI.
+  Iterable<SessionLogEvent> get eventsAfterFollowSnapshot {
+    final snapshot = followSnapshot;
+    if (snapshot == null) return const [];
+    return _transcript.eventsFrom(snapshot.cursor + 1).takeWhile((event) => event.seq <= _transcript.cursor);
+  }
+
   Iterable<SessionLogEvent> get events => _transcript.events;
   SessionHeader? get header => _transcript.header;
 
@@ -597,6 +657,7 @@ class ChatController extends Notifier<ChatState> {
     }
     // Async continuations from the previous build no longer own these marks.
     _modelChange = null;
+    _conversationContinuation = null;
     _historyRead = null;
     _moving.clear();
     _delivering.clear();
@@ -622,7 +683,12 @@ class ChatController extends Notifier<ChatState> {
 
     ref.onCancel(releaseLater);
     ref.onResume(() => release?.cancel());
-    final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
+    final client = ref.watch(
+      activeConnectionProvider.select((c) {
+        final conn = c.value;
+        return conn != null && conn.hasDsh ? conn.client : null;
+      }),
+    );
     ref.onDispose(() {
       // Invalidation runs before a lazy rebuild replaces the still-mounted Ref.
       _modelChange = null;
@@ -642,13 +708,40 @@ class ChatController extends Notifier<ChatState> {
     unawaited(_restoreWarmCache(host));
     // Not connected is a screen state (the composer explains it), not an
     // error. What was loaded stays until a new snapshot replaces it.
+    _compaction = null;
+    _commands.removeWhere((_, command) => command is CompactNotice);
     if (client == null) return _retained(loading: false);
+    if (client.carrier case final RemoteTunnelCarrier carrier) {
+      _compaction = _RemoteCompaction(ref, carrier, sessionId, (notice) {
+        _commands[notice.id] = notice;
+        state = state.copyWith(commands: _commandList());
+      });
+    }
+    final continuation = sessionPanelsProvider(sessionId).select((panels) => panels.conversationContinuation);
+    final continuationOwner = ref;
+    ref.listen(continuation, (_, ending) {
+      if (!continuationOwner.mounted || !identical(client, _client)) return;
+      _conversationContinuation = ending;
+      state = state.copyWith(
+        conversationContinuation: _canControl ? ending : null,
+        clearConversationContinuation: !_canControl || ending == null,
+      );
+    });
+    _conversationContinuation = ref.read(continuation);
     _sameClock = ref.read(activeConnectionProvider).value!.isLocal;
     if (_sameClock) {
       _quiet = false;
     } else {
-      _onScreen(ref.read(appForegroundProvider), building: true);
-      ref.listen(appForegroundProvider, (_, onScreen) => _onScreen(onScreen));
+      final host = ref.read(activeHostProvider);
+      bool liveNeeded() {
+        if (ref.read(appForegroundProvider)) return true;
+        final call = ref.read(callChatProvider);
+        return call != null && call.host == host && call.sessionId == sessionId;
+      }
+
+      _onScreen(liveNeeded(), building: true);
+      ref.listen(appForegroundProvider, (_, _) => _onScreen(liveNeeded()));
+      ref.listen(callChatProvider, (_, _) => _onScreen(liveNeeded()));
     }
     // Token speed and compaction for the activity pill (see run_pulse.dart).
     final pulse = ref.watch(runPulseProvider(sessionId));
@@ -657,7 +750,10 @@ class ChatController extends Notifier<ChatState> {
     final buildOwner = ref;
     _states = client.mux.states.listen((connection) {
       if (!buildOwner.mounted || !identical(client, _client)) return;
-      if (connection != DshConnectionState.connected) _markSyncing();
+      if (connection != DshConnectionState.connected) {
+        _markSyncing();
+        _compaction?.disconnected();
+      }
       final stopping = _stoppingOperation;
       if (stopping != null && !_currentOperation(stopping)) _endStopping();
       if (connection == DshConnectionState.connected && _watchEnded) {
@@ -712,6 +808,7 @@ class ChatController extends Notifier<ChatState> {
     turns: _transcript.turns,
     todos: _transcript.todos,
     goal: _transcript.goal,
+    conversationContinuation: null,
     hasMoreHistory: _transcript.hasMoreHistory,
     loading: loading,
     syncing: true,
@@ -812,7 +909,13 @@ class ChatController extends Notifier<ChatState> {
     _stopTimeout?.cancel();
     _stoppingOperation = null;
     if (!building) {
-      state = state.copyWith(syncing: true, stopping: false, loadingOlder: false, clearSyncError: epoch != null);
+      state = state.copyWith(
+        syncing: true,
+        stopping: false,
+        loadingOlder: false,
+        clearSyncError: epoch != null,
+        clearConversationContinuation: true,
+      );
     }
   }
 
@@ -1001,6 +1104,7 @@ class ChatController extends Notifier<ChatState> {
               // A replacement transcript may have the same sequence bounds.
               _lookupKey = null;
               _snapshotGeneration = client.mux.generation;
+              _followSnapshot = event;
               _synchronized = true;
               // One publication: no ready state containing the old inbox.
               _publish(freshSnapshot: true);
@@ -1142,10 +1246,8 @@ class ChatController extends Notifier<ChatState> {
       if (!ref.mounted || !identical(scope, _approvalScope)) return;
       // Put the card back so the person can answer it by hand.
       _autoAnswered = Set.unmodifiable({..._autoAnswered}..remove(request.eventId));
-      state = state.copyWith(
-        autoAnswered: _autoAnswered,
-        error: chatErrorText(e, action: appL10n.stateChatAutoApproveFailed),
-      );
+      final failure = chatError(e, action: appL10n.stateChatAutoApproveFailed);
+      state = state.copyWith(autoAnswered: _autoAnswered, error: failure.text, errorDetail: failure.detail);
     }
   }
 
@@ -1182,13 +1284,25 @@ class ChatController extends Notifier<ChatState> {
 
   List<CommandNotice> _commandList() => _commands.view;
 
-  /// Runs a slash command line (`/compact`, `/permission read-only`) through
-  /// `commands/execute`; the result shows inline as a [CommandNotice].
+  /// Only a bare `/compact` on an opted-in Remote Host bypasses
+  /// `commands/execute`; either path reports inline as a [CommandNotice].
   Future<bool> runCommand(String line) async {
     final owner = ref;
     final client = _client;
     final trimmed = line.trim();
     if (client == null || !trimmed.startsWith('/')) return false;
+    final compaction = _compaction;
+    if (trimmed == '/compact' && compaction != null) {
+      final session = compaction.carrier.session;
+      if (session == null || session.isClosed) {
+        state = state.copyWith(error: appL10n.chatConnectToSend);
+        return false;
+      }
+      if (compaction.supported) {
+        state = state.copyWith(clearError: true);
+        return compaction.run(start: true);
+      }
+    }
     final space = trimmed.indexOf(RegExp(r'\s'));
     final name = trimmed.substring(1, space < 0 ? trimmed.length : space);
     final args = space < 0 ? null : trimmed.substring(space);
@@ -1332,12 +1446,13 @@ class ChatController extends Notifier<ChatState> {
       resyncing: state.resyncing,
       stopping: running && state.stopping,
       title: _transcript.title,
-      approvals: _transcript.pendingApprovals.values.toList(),
-      questions: _transcript.pendingQuestions.values.toList(),
+      approvals: _pendingApprovalsList(),
+      questions: _pendingQuestionsList(),
       hasMoreHistory: _transcript.hasMoreHistory,
       loading: false,
       loadingOlder: state.loadingOlder,
       error: freshSnapshot ? null : state.error,
+      errorDetail: freshSnapshot ? null : state.errorDetail,
       syncError: freshSnapshot ? null : state.syncError,
       defaultModelSaveFailed: _defaultModelSaveFailed,
       notice: freshSnapshot ? null : state.notice,
@@ -1350,8 +1465,23 @@ class ChatController extends Notifier<ChatState> {
       turns: _transcript.turns,
       todos: _transcript.todos,
       goal: _transcript.goal,
+      conversationContinuation: _canControl ? _conversationContinuation : null,
       clockSkew: _skew ?? Duration.zero,
     );
+  }
+
+  List<ApprovalRequest> _pendingApprovalsList() {
+    final map = _transcript.pendingApprovals;
+    if (identical(map, _approvalsMap)) return _approvalsList;
+    _approvalsMap = map;
+    return _approvalsList = map.isEmpty ? const [] : List<ApprovalRequest>.unmodifiable(map.values);
+  }
+
+  List<UserQuestionRequest> _pendingQuestionsList() {
+    final map = _transcript.pendingQuestions;
+    if (identical(map, _questionsMap)) return _questionsList;
+    _questionsMap = map;
+    return _questionsList = map.isEmpty ? const [] : List<UserQuestionRequest>.unmodifiable(map.values);
   }
 
   /// Our pending prompts with their inbox slot, plus prompts waiting in the
@@ -1417,9 +1547,8 @@ class ChatController extends Notifier<ChatState> {
   }
 
   /// Sends [text] with [attachments]; resolves to `false` when it could not be
-  /// delivered. Files are staged first (streamed as raw bytes on a Host with
-  /// `/api/session/uploadFileBinary`, else `fileUploads/upload`); images go
-  /// inline.
+  /// delivered. Files are staged for a receipt or referenced by their
+  /// uploaded workspace path; images go inline.
   ///
   /// While a turn runs, [mode] picks how the message reaches the agent; when
   /// idle every mode just starts a turn.
@@ -1494,6 +1623,17 @@ class ChatController extends Notifier<ChatState> {
           return false;
         }
       }
+      // Prompt IDs deduplicate prompts, not uploads. A late inbox entry or
+      // echo can settle the original request even while staging this retry.
+      bool settledAttachmentRetry() {
+        if (!retrying || attachments.isEmpty) return false;
+        if (_inboxIds().contains(requestId)) _retireSend(requestId);
+        if (_pending.any((p) => p.requestId == requestId)) return false;
+        _sent();
+        return true;
+      }
+
+      if (settledAttachmentRetry()) return true;
       final receipts = await _stageFiles(operation, attachments);
       if (!_currentOperation(operation)) return retire();
       var promptMode = effective == SendMode.steer ? PromptMode.steer : PromptMode.queue;
@@ -1505,6 +1645,7 @@ class ChatController extends Notifier<ChatState> {
       // still winding down, and if it hands an unread interjection back to
       // the inbox it drops the wake of a prompt that came in meanwhile (#1762).
       if (effective == SendMode.interrupt) {
+        if (settledAttachmentRetry()) return true;
         final stopped = await _stop(operation);
         // Retirement is not a failed cancel: it must never fall back to steer.
         if (!_currentOperation(operation)) return retire();
@@ -1521,6 +1662,7 @@ class ChatController extends Notifier<ChatState> {
           state = state.copyWith(pending: _placePending());
         }
       }
+      if (settledAttachmentRetry()) return true;
       final notice = await _deliver(
         operation,
         body,
@@ -1531,6 +1673,9 @@ class ChatController extends Notifier<ChatState> {
         deliveryAllowed: deliveryAllowed,
       );
       _sent();
+      if (ref.exists(chatAlertsProvider)) {
+        ref.read(chatAlertsProvider.notifier).markPromptActivity(ref.read(activeHostProvider), sessionId);
+      }
       // Delivered: sent, even if the watch moved on meanwhile (its echo comes on the new one).
       if (!_currentOperation(operation)) return true;
       state = state.copyWith(error: stopFailed, notice: notice);
@@ -1548,18 +1693,54 @@ class ChatController extends Notifier<ChatState> {
         _sent();
         return true;
       }
-      if (!_currentOperation(operation)) return retire(uncertain: _outcomeUnknown(e));
-      _recordSendFailure(operation, e);
-      if (_outcomeUnknown(e)) {
+      final unknown = _outcomeUnknown(e, attachments);
+      if (!_currentOperation(operation)) return retire(uncertain: unknown);
+      _recordSendFailure(operation, e, unknown: unknown);
+      if (unknown) {
         _unsettled = (content: content, requestId: requestId);
       }
       _pending = List.unmodifiable(_pending.where((p) => p.requestId != requestId));
-      state = state.copyWith(pending: _placePending(), error: _sendFailure(e));
+      final failure = _sendFailure(e);
+      state = state.copyWith(pending: _placePending(), error: failure.text, errorDetail: failure.detail);
+      if (ref.exists(chatAlertsProvider)) {
+        ref
+            .read(chatAlertsProvider.notifier)
+            .reportSendFailure(
+              host: ref.read(activeHostProvider),
+              sessionId: sessionId,
+              title: state.title,
+              text: failure.text,
+              detail: failure.detail,
+            );
+      }
       return false;
     } finally {
       _delivering.remove(requestId);
     }
   }
+
+  /// Has the Host run again, in place and with no new message, the failed
+  /// turn it offered as [ChatState.conversationContinuation]. False when it
+  /// refused; the turn stays as it was and the error says why. A second press
+  /// while the first is on its way does nothing.
+  Future<bool> continueFailedTurn() async {
+    final client = _client;
+    if (client == null || state.conversationContinuation == null || _continuing) return false;
+    _continuing = true;
+    try {
+      await client.continueConversation(sessionId);
+      return true;
+    } catch (e) {
+      if (ref.mounted && identical(client, _client)) {
+        _showError(chatError(e, action: appL10n.stateSendFailed));
+      }
+      return false;
+    } finally {
+      _continuing = false;
+    }
+  }
+
+  bool _continuing = false;
 
   /// Explicit recovery for an older Host that lost a claimed input. It never
   /// writes into the composer, and rechecks identity after the editor/sync wait.
@@ -1622,9 +1803,14 @@ class ChatController extends Notifier<ChatState> {
   }
 
   /// A message went out: one more turn in the usage statistics (only how
-  /// many).
+  /// many), and in today's square of 过去一年的对话 — unless it was to her in
+  /// the companion room, which counts her lines itself.
   void _sent() {
-    if (ref.mounted) ref.read(usageStatsProvider.notifier).count(UsageCount.turns);
+    if (!ref.mounted) return;
+    ref.read(usageStatsProvider.notifier).count(UsageCount.turns);
+    if (!ref.read(companionSessionFilterProvider)(ref.read(activeHostProvider), sessionId)) {
+      ref.read(talkDaysProvider.notifier).count();
+    }
   }
 
   void _finishUsageTurn(UsageOutcome outcome) {
@@ -1713,8 +1899,8 @@ class ChatController extends Notifier<ChatState> {
     [for (final a in attachments) a.id],
   ]);
 
-  /// Stages attachment receipts locally/over SSH, or publishes Remote files
-  /// into the current workspace. Images stay inline unless [images] is set.
+  /// Stage receipts or publish to the workspace when staging is unavailable.
+  /// Images stay inline unless [images] is set.
   Future<({List<String> receipts, List<String> paths})> _stageFiles(
     _ChatOperation operation,
     List<DraftAttachment> attachments, {
@@ -1727,10 +1913,11 @@ class ChatController extends Notifier<ChatState> {
       if (attachment.isImage != images) continue;
       _requireCurrent(operation);
       try {
-        if (client.supportsEndpoint('fileUploads/upload')) {
-          final receipt = await client.uploadFile(sessionId, attachment.bytes, name: attachment.name);
+        final receipt = await client.tryStagePromptFile(sessionId, attachment.bytes, name: attachment.name);
+        if (receipt != null) {
           receipts.add(receipt.receiptId);
         } else {
+          _requireCurrent(operation);
           final file = await client.uploadWorkspaceFile(sessionId, attachment.bytes, name: attachment.name);
           paths.add(file.path);
         }
@@ -1804,45 +1991,37 @@ class ChatController extends Notifier<ChatState> {
       e is DshRemoteException && e.details['reason'] == 'MODEL_DOES_NOT_SUPPORT_IMAGES';
 
   /// The banner for a send that did not go through.
-  static String _sendFailure(Object e) => switch (e) {
-    _UploadFailed(:final cause) => chatErrorText(cause, action: appL10n.stateAttachmentUploadFailed),
+  static ChatError _sendFailure(Object e) => switch (e) {
+    _UploadFailed(:final cause) => chatError(cause, action: appL10n.stateAttachmentUploadFailed),
     // Older Remote Hosts may not support workspace uploads either.
-    _ when _imagesRefused(e) => appL10n.stateChatImageModelRequired,
-    _ => chatErrorText(e, action: appL10n.stateSendFailed),
+    _ when _imagesRefused(e) => (text: appL10n.stateChatImageModelRequired, detail: null),
+    _ => chatError(e, action: appL10n.stateSendFailed),
   };
 
   /// A current send without observed acceptance reaches this diagnostic.
   /// Keep content and arbitrary remote error text out of the process log.
-  void _recordSendFailure(_ChatOperation operation, Object error) {
+  void _recordSendFailure(_ChatOperation operation, Object error, {required bool unknown}) {
     final cause = error is _UploadFailed ? error.cause : error;
     final stage = error is _UploadFailed ? 'attachment_upload' : 'prompt';
-    final category = switch (cause) {
-      DshRemoteException(code: 'session/writer-held') => 'session_writer_held',
-      DshRemoteException() => 'remote_other',
-      DshTransportException() => 'transport',
-      DshCarrierLostException() => 'carrier_lost',
-      DshHttpException() => 'http',
-      DshProtocolException() => 'protocol',
-      DshCarrierRefusedException() => 'carrier_refused',
-      DshClosedException() => 'closed',
-      _ => 'unknown',
-    };
     final connection = ref.read(activeConnectionProvider).value;
     final host = connection != null && identical(connection.client, operation.client)
         ? connection.kind.name
         : 'unknown';
     appErrorLog.record(
       AppErrorSource.session,
-      'chat_send_failure stage=$stage host=$host category=$category outcome_unknown=${_outcomeUnknown(error)}',
+      'chat_send_failure stage=$stage host=$host category=${chatFailureCategory(cause)} '
+      'outcome_unknown=$unknown${chatFailureCode(cause)}',
       StackTrace.empty,
     );
   }
 
-  /// The connection dropped mid-call: the prompt may have landed.
-  static bool _outcomeUnknown(Object e) => switch (e is _UploadFailed ? e.cause : e) {
-    DshTransportException() || DshCarrierLostException() => true,
-    _ => false,
-  };
+  /// A prompt response can overflow after dispatch. An upload overflow,
+  /// however, cannot mean that the prompt was submitted.
+  static bool _outcomeUnknown(Object error, List<DraftAttachment> attachments) {
+    if (error is DshRemoteException && error.code == 'RESPONSE_TOO_LARGE') return attachments.isNotEmpty;
+    final cause = error is _UploadFailed ? error.cause : error;
+    return cause is DshTransportException || cause is DshCarrierLostException;
+  }
 
   void dismissNotice() => state = state.copyWith(clearNotice: true);
 
@@ -1894,6 +2073,7 @@ class ChatController extends Notifier<ChatState> {
     void done() {
       if (!settled.isCompleted) settled.complete();
     }
+
     final unlisten = listenSelf((_, next) {
       if (!next.stopping) done();
     });
@@ -1952,6 +2132,7 @@ class ChatController extends Notifier<ChatState> {
       undispose();
       lease.close();
     }
+
     void check() {
       scheduled = false;
       if (closed) return;
@@ -1960,13 +2141,14 @@ class ChatController extends Notifier<ChatState> {
         return;
       }
       if (!state.controlReady) return;
-      final echo = events.whereType<UserMessageEvent>().where(
-        (e) => e.isHumanPrompt && !e.message.source.raw.containsKey('principal') && e.requestId == requestId,
-      ).firstOrNull;
+      final echo = events
+          .whereType<UserMessageEvent>()
+          .where((e) => e.isHumanPrompt && !e.message.source.raw.containsKey('principal') && e.requestId == requestId)
+          .firstOrNull;
       if (echo != null) {
-        final turn = state.turns.reversed.where(
-          (t) => t.startSeq <= echo.seq && (t.endSeq == null || echo.seq <= t.endSeq!),
-        ).firstOrNull;
+        final turn = state.turns.reversed
+            .where((t) => t.startSeq <= echo.seq && (t.endSeq == null || echo.seq <= t.endSeq!))
+            .firstOrNull;
         if (turn == null) return;
         if (turn.running && state.runningTurn?.turn == turn.turn && !state.stopping) {
           unawaited(_stop(_ChatOperation(owner, client, _syncScope), failure: appL10n.stateChatStopFailed));
@@ -1981,11 +2163,14 @@ class ChatController extends Notifier<ChatState> {
       }
       if (pending != null && pending.inboxId != null && pending.inboxId != lastSlot) {
         lastSlot = pending.inboxId;
-        unawaited(withdrawQueued(pending).then((ok) {
-          if (ok) close(); // A concurrent claim will instead arrive as an echo.
-        }));
+        unawaited(
+          withdrawQueued(pending).then((ok) {
+            if (ok) close(); // A concurrent claim will instead arrive as an echo.
+          }),
+        );
       }
     }
+
     unlisten = listenSelf((_, _) {
       if (!scheduled && !closed) {
         scheduled = true;
@@ -2104,24 +2289,27 @@ class ChatController extends Notifier<ChatState> {
       if (!_currentOperation(operation)) return false;
       _finishMoving(operation, prompt.requestId);
       if (e is! DshRemoteException || e.code != 'session/queue-item-not-found') {
-        state = state.copyWith(error: chatErrorText(e, action: appL10n.stateSendFailed));
+        _showError(chatError(e, action: appL10n.stateSendFailed));
       }
       _publish();
       return false;
     }
   }
 
-  /// Sends [prompts] again, in order, after [_takeOut]: each under its own
-  /// request id (DSH dedups those against the inbox and the log only, so the
-  /// echo still lands on its bubble), files staged anew (taking a prompt out
-  /// retired their receipts), an interjection as one again. The first to
-  /// arrive after a stop starts the next turn. Resolves to the ones that did
-  /// not make it back; their bubbles go and the banner says why.
+  /// Sends [prompts] again, in order, after [_takeOut]: each under a new
+  /// request id (the Host keeps every id it took, even once the input left
+  /// its queue, and would only acknowledge the old one again), its bubble
+  /// following it; files staged anew (taking a prompt out retired their
+  /// receipts), an interjection as one again. The first to arrive after a
+  /// stop starts the next turn. Resolves to the ones that did not make it
+  /// back; their bubbles go and the banner says why.
   Future<List<PendingPrompt>> _putBack(_ChatOperation operation, List<PendingPrompt> prompts) async {
     final lost = <PendingPrompt>[];
     Object? failure;
-    for (final prompt in prompts) {
-      if (!_currentOperation(operation)) return _retireTaken([...lost, prompt]);
+    for (final taken in prompts) {
+      if (!_currentOperation(operation)) return _retireTaken([...lost, taken]);
+      // A retry after an unclear answer keeps this id ([_unsettled]).
+      final prompt = _reissue(taken);
       try {
         await _deliver(
           operation,
@@ -2140,7 +2328,7 @@ class ChatController extends Notifier<ChatState> {
         if (!_pending.any((p) => p.requestId == prompt.requestId)) continue;
         lost.add(prompt);
         failure = e;
-        if (_outcomeUnknown(e)) {
+        if (_outcomeUnknown(e, prompt.attachments)) {
           _unsettled = (content: _contentKey(prompt.text, prompt.attachments), requestId: prompt.requestId);
         }
       } finally {
@@ -2152,10 +2340,18 @@ class ChatController extends Notifier<ChatState> {
     if (failure != null) {
       final gone = {for (final p in lost) p.requestId};
       _pending = List.unmodifiable(_pending.where((p) => !gone.contains(p.requestId)));
-      state = state.copyWith(error: _sendFailure(failure));
+      _showError(_sendFailure(failure));
     }
     _publish();
     return lost;
+  }
+
+  /// [prompt]'s bubble and move under a new request id, for [_putBack].
+  PendingPrompt _reissue(PendingPrompt prompt) {
+    final id = _requestId();
+    _pending = List.unmodifiable([for (final p in _pending) p.requestId == prompt.requestId ? p.withRequestId(id) : p]);
+    if (_moving.remove(prompt.requestId) case final operation?) _moving[id] = operation;
+    return prompt.withRequestId(id);
   }
 
   /// Moves a queued prompt into the running turn (`session/updateQueue` steer).
@@ -2169,15 +2365,15 @@ class ChatController extends Notifier<ChatState> {
       return _currentOperation(operation);
     } on DshRemoteException catch (e) {
       if (!_currentOperation(operation)) return false;
-      state = state.copyWith(
-        error: e.code == 'session/steer-unavailable'
-            ? appL10n.stateChatTurnEnded
-            : chatErrorText(e, action: appL10n.stateChatSteerFailed),
+      _showError(
+        e.code == 'session/steer-unavailable'
+            ? (text: appL10n.stateChatTurnEnded, detail: null)
+            : chatError(e, action: appL10n.stateChatSteerFailed),
       );
       return false;
     } catch (e) {
       if (!_currentOperation(operation)) return false;
-      state = state.copyWith(error: chatErrorText(e, action: appL10n.stateChatSteerFailed));
+      _showError(chatError(e, action: appL10n.stateChatSteerFailed));
       return false;
     }
   }
@@ -2193,15 +2389,15 @@ class ChatController extends Notifier<ChatState> {
       await client.updateQueue(sessionId, id, remove: true);
     } on DshRemoteException catch (e) {
       if (!_currentOperation(operation)) return false;
-      state = state.copyWith(
-        error: e.code == 'session/queue-item-not-found'
-            ? appL10n.stateChatUndoTooLate
-            : chatErrorText(e, action: appL10n.stateChatUndoFailed),
+      _showError(
+        e.code == 'session/queue-item-not-found'
+            ? (text: appL10n.stateChatUndoTooLate, detail: null)
+            : chatError(e, action: appL10n.stateChatUndoFailed),
       );
       return false;
     } catch (e) {
       if (!_currentOperation(operation)) return false;
-      state = state.copyWith(error: chatErrorText(e, action: appL10n.stateChatUndoFailed));
+      _showError(chatError(e, action: appL10n.stateChatUndoFailed));
       return false;
     }
     if (!_currentOperation(operation)) return false;
@@ -2216,7 +2412,7 @@ class ChatController extends Notifier<ChatState> {
       await _client?.respondApproval(request, decision);
     } catch (e) {
       if (!ref.mounted || !identical(scope, _approvalScope)) return;
-      state = state.copyWith(error: chatErrorText(e, action: appL10n.stateChatApprovalFailed));
+      _showError(chatError(e, action: appL10n.stateChatApprovalFailed));
     }
   }
 
@@ -2227,7 +2423,7 @@ class ChatController extends Notifier<ChatState> {
       return true;
     } catch (e) {
       if (!ref.mounted || !identical(scope, _approvalScope)) return false;
-      state = state.copyWith(error: chatErrorText(e, action: appL10n.stateChatAnswerFailed));
+      _showError(chatError(e, action: appL10n.stateChatAnswerFailed));
       return false;
     }
   }
@@ -2247,7 +2443,7 @@ class ChatController extends Notifier<ChatState> {
       return true;
     } catch (e) {
       if (ref.mounted && identical(scope, _approvalScope)) {
-        state = state.copyWith(error: chatErrorText(e, action: appL10n.stateChatAnswerFailed));
+        _showError(chatError(e, action: appL10n.stateChatAnswerFailed));
       }
       return false;
     }
@@ -2299,6 +2495,7 @@ class ChatController extends Notifier<ChatState> {
     } catch (e) {
       if (!current()) return false;
       _model = previous;
+      final failure = chatError(e, action: appL10n.stateChatModelSwitchFailed);
       state = ChatState(
         items: state.items,
         running: state.running,
@@ -2312,7 +2509,8 @@ class ChatController extends Notifier<ChatState> {
         hasMoreHistory: state.hasMoreHistory,
         loading: state.loading,
         loadingOlder: state.loadingOlder,
-        error: chatErrorText(e, action: appL10n.stateChatModelSwitchFailed),
+        error: failure.text,
+        errorDetail: failure.detail,
         syncError: state.syncError,
         defaultModelSaveFailed: _defaultModelSaveFailed,
         connection: state.connection,
@@ -2324,6 +2522,7 @@ class ChatController extends Notifier<ChatState> {
         turns: state.turns,
         todos: state.todos,
         goal: state.goal,
+        conversationContinuation: state.conversationContinuation,
         clockSkew: state.clockSkew,
       );
       return false;
@@ -2371,7 +2570,8 @@ class ChatController extends Notifier<ChatState> {
     } catch (e) {
       if (!current()) return;
       _historyRead = null;
-      state = state.copyWith(loadingOlder: false, error: chatErrorText(e, action: appL10n.stateChatHistoryFailed));
+      final failure = chatError(e, action: appL10n.stateChatHistoryFailed);
+      state = state.copyWith(loadingOlder: false, error: failure.text, errorDetail: failure.detail);
     }
   }
 
@@ -2391,10 +2591,14 @@ class ChatController extends Notifier<ChatState> {
   /// live outside this controller, e.g. feedback).
   void reportError(String message) => state = state.copyWith(error: message);
 
-  /// Per-reply lookups over the loaded log, valid until it changes.
+  /// The banner for a failed action, with its raw error folded under it.
+  void _showError(ChatError failure) => state = state.copyWith(error: failure.text, errorDetail: failure.detail);
+
+  /// Per-message lookups over the loaded log, valid until it changes.
   (int?, int?)? _lookupKey;
   final Map<int, int?> _branchPoints = {};
   final Map<int, String?> _replyIds = {};
+  final Map<int, String?> _userIds = {};
 
   void _checkLookups() {
     final key = (_transcript.oldestSeq, _transcript.newestSeq);
@@ -2402,6 +2606,7 @@ class ChatController extends Notifier<ChatState> {
     _lookupKey = key;
     _branchPoints.clear();
     _replyIds.clear();
+    _userIds.clear();
   }
 
   /// Where "从这里分叉" cuts for [item]: the `turn/end` of the turn it
@@ -2423,6 +2628,22 @@ class ChatController extends Notifier<ChatState> {
       for (final event in _transcript.eventsFrom(seq)) {
         if (event.seq == seq) {
           final id = event is AssistantMessageEvent ? event.message.id : '';
+          return id.isEmpty ? null : id;
+        }
+        if (event.seq > seq) break;
+      }
+      return null;
+    });
+  }
+
+  /// DSH `message.id` of the durable user prompt [item].
+  String? userMessageId(UserChatItem item) {
+    final seq = item.seq;
+    _checkLookups();
+    return _userIds.putIfAbsent(seq, () {
+      for (final event in _transcript.eventsFrom(seq)) {
+        if (event.seq == seq) {
+          final id = event is UserMessageEvent ? event.message.id : '';
           return id.isEmpty ? null : id;
         }
         if (event.seq > seq) break;
@@ -2460,7 +2681,7 @@ class ChatController extends Notifier<ChatState> {
         cut = forkPointBeforePrompt(page.events, item.seq);
       } catch (e) {
         if (!_currentOperation(operation)) return null;
-        state = state.copyWith(error: chatErrorText(e, action: appL10n.stateChatEarlierHistoryFailed));
+        _showError(chatError(e, action: appL10n.stateChatEarlierHistoryFailed));
         return null;
       }
     }
@@ -2468,20 +2689,20 @@ class ChatController extends Notifier<ChatState> {
       state = state.copyWith(error: appL10n.stateChatNoEarlierHistory);
       return null;
     }
-    return _forkAt(cut, action: action, operation: operation);
+    return _forkAt(cut, action: action, operation: operation, bumpTitle: false);
   }
 
-  Future<ForkOutcome?> _forkAt(int cut, {String? action, _ChatOperation? operation}) async {
+  Future<ForkOutcome?> _forkAt(int cut, {String? action, _ChatOperation? operation, bool bumpTitle = true}) async {
     final client = operation?.client ?? _client;
     if (client == null) return null;
     final owner = operation ?? _ChatOperation(ref, client, _syncScope);
     if (!_currentOperation(owner)) return null;
     try {
-      final outcome = await client.forkAt(sessionId, cut, sourceTitle: state.title);
+      final outcome = await client.forkAt(sessionId, cut, sourceTitle: state.title, bumpTitle: bumpTitle);
       return _currentOperation(owner) ? outcome : null;
     } catch (e) {
       if (!_currentOperation(owner)) return null;
-      state = state.copyWith(error: chatErrorText(e, action: action ?? appL10n.stateChatBranchFailed));
+      _showError(chatError(e, action: action ?? appL10n.stateChatBranchFailed));
     }
     return null;
   }

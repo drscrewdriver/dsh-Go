@@ -5,7 +5,6 @@
 // floating-composer height sync and the "content scrolls under glass" layout.
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -13,22 +12,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agents/header_agents.dart' show HeaderBack;
+import '../engine/file_sharing_actions.dart';
+import '../engine/root_maintenance_banner.dart';
+import '../../diagnostics/app_error_log.dart';
+import '../../desktop/clipboard_attachments.dart';
+import '../../desktop/platform.dart';
+import '../../desktop/ui/file_drop_overlay.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../remote/computer/computer_link.dart' show ComputerLink;
+import '../../remote/computer/unified_computer_link.dart' show UnifiedComputerLink;
 import '../../notify/chat_alerts.dart' show AlertKind, approvalText, questionText;
 import '../../runtime/local_footprint.dart' show RuntimeMissing;
 import '../../runtime/runtime_bridge.dart' show RuntimePhase;
 import '../../runtime/runtime_state.dart' show localRuntimeProvider;
 import '../../speech/read_aloud.dart';
-import '../../speech/voice_cloud.dart';
-import '../../state/android_features.dart';
-import '../../state/account_state.dart';
+import '../remote/agents_page.dart' show AgentsPage;
 import '../speech/voice_call_page.dart';
-import '../../state/streaming_asr_state.dart';
-import '../../state/streaming_pcm_state.dart';
-import '../../voice/live_words.dart';
-import '../../voice/live_words_model.dart';
-import '../../voice/streaming_pcm.dart';
 import '../../state/agents_state.dart' show subagentParentProvider;
 import '../../state/attachments.dart';
 import '../../state/balance_state.dart';
@@ -44,29 +45,30 @@ import '../../state/draft_store.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/engine_control.dart';
 import '../../state/engine_settings_state.dart' show engineSettingsProvider;
+import '../../state/exec_host_state.dart' show execHostStateProvider;
 import '../../state/features_state.dart' show agentPresetsProvider, jobsProvider, permissionStateProvider;
-import '../../state/hosts_state.dart' show HostKind, HostRef, activeHostProvider, hostLabel;
+import '../../state/fork_prompt_receipt.dart';
+import '../../state/hosts_state.dart' show HostKind, HostRef, activeHostProvider, hostLabel, hostsProvider;
 import '../../state/media_generation.dart';
 import '../../state/mention_state.dart';
 import '../../state/models_state.dart';
 import '../../state/new_chat_modes.dart';
 import '../../state/notify_state.dart' show isViewedChat, viewedChatProvider;
 import '../../state/session_search.dart' show folderLabel;
+import '../../state/reply_versions_state.dart';
 import '../../state/safe_mode_state.dart';
 import '../../state/session_modes.dart';
 import '../../state/sessions_state.dart';
 import '../../state/settings_state.dart';
+import '../../state/slim_mode_state.dart';
 import '../../state/usage_state.dart';
 import '../../state/voice_state.dart';
-import '../../state/voice_model_state.dart';
-import '../../state/voice_settings.dart';
 import '../../state/workspaces_state.dart' show selectedWorkspaceProvider, workspaceTitle;
 import '../../usage/usage_stats.dart';
-import '../common/app_sheet.dart';
 import '../common/brief_notice.dart';
+import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
 import '../common/ui_trace.dart';
-import '../common/sheet_title_bar.dart';
 import '../common/smooth_size.dart';
 import '../common/status_dot.dart';
 import '../features/all_features_page.dart';
@@ -75,29 +77,44 @@ import '../onboarding/local_install.dart';
 import '../pets/pet_perch.dart';
 import '../pets/pet_stage.dart';
 import '../plugins/native/composer_strip.dart' show ComposerStripSlot;
+import '../../plugins/native/native_state.dart'
+    show
+        emitNativeSessionOpened,
+        nativeAuthorizedBeforeSendPluginsProvider,
+        nativeBridgeProvider,
+        nativeComposerMentionsProvider,
+        nativeLocaleProvider,
+        nativePluginTitleProvider;
+import '../plugins/native/native_before_send_guard.dart';
 import '../plugins/native/native_composer_bar.dart';
-import '../plugins/native/native_taps.dart' show NativeComposerHost, NativeComposerScope, runNativeAction;
+import '../plugins/native/native_dock_slot.dart';
+import '../plugins/native/native_empty_starters.dart';
+import '../plugins/native/native_taps.dart'
+    show NativeAttachmentComposerHost, NativeBackendComposerHost, NativeComposerScope, runNativeAction;
 import '../plugins/seats/plugin_overlay_layer.dart';
 import '../remote/host_status.dart';
 import '../safe_mode/engine_failure_card.dart';
 import '../safe_mode/safe_mode_banner.dart';
+import '../session/exec_host_sheet.dart' show execHostLabel;
 import '../session/session_detail_page.dart';
 import '../settings/media_settings_page.dart' show MediaSettingsPage, showMediaInstallSheet, showMediaUnavailableSheet;
-import '../settings/settings_widgets.dart' show SettingsTile;
 import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
 import '../shell/drawer/folder_sheets.dart';
-import '../theme/app_icons.dart';
+import '../terminal/terminal_open.dart';
 import '../theme/theme.dart';
 import '../wallpaper/wallpaper_backdrop.dart';
 import '../workspace/workspace_switcher.dart' show showWorkspaceSheet;
 import '../workspace/workspaces_page.dart';
 import 'balance_widgets.dart';
+import 'chat_chrome.dart';
 import 'chat_header.dart';
 import 'chat_list.dart';
 import 'composer.dart';
 import 'composer_toast.dart';
+import 'reply_feel.dart';
 import 'dock/chat_dock.dart';
 import 'dock/dock_stack.dart';
+import 'dock/timeline_bar.dart';
 import 'empty_state.dart';
 import 'new_chat_options.dart';
 import 'media/generate_mode.dart';
@@ -112,6 +129,7 @@ import 'run_info.dart';
 import 'slash_palette.dart';
 import 'trajectory_sheet.dart';
 import 'usage_sheet.dart';
+import 'voice/chat_voice.dart';
 import 'voice/voice_controller.dart';
 import 'widgets/activity_strip.dart';
 import 'widgets/attachments.dart';
@@ -119,54 +137,23 @@ import 'widgets/notice_row.dart';
 import 'widgets/permission_pill.dart';
 import 'widgets/plus_panel.dart';
 import 'widgets/quote_chip.dart';
+import 'widgets/send_mode.dart';
 import 'widgets/read_only_bar.dart';
 import 'widgets/phone_skill_banner.dart';
 import 'widgets/unknown_results_banner.dart';
-
-/// A turn this long lands with its full beat and chime when it finishes in the conversation on
-/// screen; a shorter one only settles, barely felt (it was watched).
-const _feelDoneAfter = Duration(seconds: 10);
-
-/// The reply streaming in, null when nothing streams.
-String? _streamingText(ChatState s) => switch (s.items.lastOrNull) {
-  AssistantChatItem(streaming: true, :final text) => text,
-  _ => null,
-};
-
-/// The current turn's tools: how many have started, come back, and failed.
-(int, int, int) _toolBeats(ChatState s) {
-  var started = 0;
-  var done = 0;
-  var failed = 0;
-  for (final item in s.items.reversed) {
-    if (item is UserChatItem) break;
-    if (item is! ToolChatItem) continue;
-    switch (item.status) {
-      // Not yet started, or waiting on the person (the approval's own knock says so).
-      case ToolStatus.streaming || ToolStatus.awaitingApproval:
-        break;
-      case ToolStatus.succeeded:
-        started++;
-        done++;
-      case ToolStatus.failed:
-        started++;
-        failed++;
-      case ToolStatus.running || ToolStatus.denied || ToolStatus.cancelled:
-        started++;
-    }
-  }
-  return (started, done, failed);
-}
 
 /// 聊天页:玻璃顶栏 + 消息列表 + 玻璃输入条。
 ///
 /// 读 [currentSessionProvider];为 null 时是"新对话"空状态,第一次发送时
 /// 才建会话(create → select → send)。
 class ChatScreen extends ConsumerStatefulWidget {
-  const ChatScreen({super.key, this.onOpenDrawer, this.backdrop = true});
+  const ChatScreen({super.key, this.onOpenDrawer, this.back, this.backdrop = true});
 
   /// Opens the sessions drawer (the shell owns the drawer).
   final VoidCallback? onOpenDrawer;
+
+  /// Opened over another page (伙伴小屋): the header's 「‹」 returns to it.
+  final HeaderBack? back;
 
   /// False when the shell already paints the page backdrop.
   final bool backdrop;
@@ -191,8 +178,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     if (current == _routeCurrent) return;
     _routeCurrent = current;
     if (current) {
+      // A chat opened over this one (伙伴小屋's) may have changed the same draft.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_routeCurrent) return;
+        final stored = ref.read(draftStoreProvider).drafts[_draftKey];
+        if ((stored?.text ?? '') != _input.text || (stored?.attachments.length ?? 0) != _drafts.length) {
+          _showDraft(stored);
+        }
+      });
       _scheduleInteraction();
     } else {
+      _sendToolbar = null;
       _endInteraction?.call();
       _endInteraction = null;
     }
@@ -244,6 +240,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     sessionId: () => ref.read(currentSessionProvider),
     localSessions: () => ref.read(sessionsProvider.future),
     recents: ref.read(mentionRecentsProvider),
+    backend: () => 'dsh',
+    pluginSources: () => ref.read(nativeComposerMentionsProvider('dsh')),
+    pluginTitleOf: (pkg) => ref.read(nativePluginTitleProvider(pkg)),
+    queryPluginMentions: ({required query, prefix, required scope}) {
+      final bridge = ref.read(nativeBridgeProvider);
+      if (bridge == null) return Future.value(DshGoMentionResult.empty);
+      return bridge.queryMentions(
+        query: query,
+        prefix: prefix,
+        scope: scope,
+        locale: ref.read(nativeLocaleProvider),
+      );
+    },
   );
 
   /// Dictation into [_input]. Made in [initState], not on first use: a
@@ -260,10 +269,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   final _slashDraft = ValueNotifier<TextEditingValue?>(null);
   double? _keyboardInset;
   final _composerGroup = Object();
+  bool _fullscreenDraft = false;
+
+  void _setDraftEditor(bool open) {
+    if (open && _voice.active) return;
+    setState(() {
+      _sendToolbar = null;
+      _fullscreenDraft = open;
+    });
+    if (open) _focus.requestFocus();
+  }
 
   void _updateSlashDraft() {
     final value = _input.value;
     final text = value.text;
+    if (_sendToolbar != null && text != _sendToolbar!.text) {
+      setState(() => _sendToolbar = null);
+    }
     final slash = text.trimLeft().startsWith('/');
     _slashDraft.value = slash ? value : null;
     final dismissed = _dismissedSlashText;
@@ -286,10 +308,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         );
 
   KeyEventResult _composerKey(FocusNode node, KeyEvent event) {
-    final mention = _mentions.handleKey(node, event);
-    if (mention != KeyEventResult.ignored) return mention;
     final composing = _input.value.composing;
     if (composing.isValid && !composing.isCollapsed) return KeyEventResult.ignored;
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape && _sendToolbar != null) {
+      _dismissSendToolbar();
+      return KeyEventResult.handled;
+    }
+    final mention = _mentions.handleKey(node, event);
+    if (mention != KeyEventResult.ignored) return mention;
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape && _slashContent(_commands) != null) {
       _dismissSlashPalette();
       return KeyEventResult.handled;
@@ -297,11 +323,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     return KeyEventResult.ignored;
   }
 
-  /// 底色遮罩的实心高度:页面布局排好输入条时写入(见 [_ChatLayout])。
-  final _veilHeight = ValueNotifier<double>(0);
+  /// The list's edges under the page's glass (see [ChatChrome]).
+  final _edges = ChatScrollEdges();
 
-  /// How far the list has scrolled under the header (0..1), for its fade.
-  final _scrolledUnder = ValueNotifier<double>(0);
+  /// Active inline send-mode toolbar intent (when `AppMotion.dynamicToolbar` is on).
+  _SendToolbarIntent? _sendToolbar;
+
+  void _dismissSendToolbar() {
+    if (_sendToolbar != null) setState(() => _sendToolbar = null);
+  }
 
   /// Picked in the ＋ menu, not sent yet.
   List<DraftAttachment> _drafts = const [];
@@ -377,11 +407,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   /// Attachments first: setting the text saves both.
   void _showDraft(ChatDraft? draft) {
     _drafts = draft?.attachments ?? const [];
-    final text = draft?.text ?? '';
-    _input.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
+    _input.restoreDraft(draft?.text ?? '');
   }
 
   void _reportVoice() => _voiceFlag.set(_voice.active);
@@ -390,6 +416,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final key = sessionId ?? 'new';
     if (key == _draftKey) return;
     _dropPreparedPhoneSkill();
+    _fullscreenDraft = false;
     _draftScope = Object();
     _creating = null;
     _syncWait = null;
@@ -397,6 +424,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     if (_voice.active) unawaited(_voice.cancel());
     _mentions.dismiss();
     _dismissedSlashText = null;
+    _sendToolbar = null;
+    _edges.resetBottom();
     _saveDraft();
     _draftKey = key;
     _spoken = null;
@@ -405,7 +434,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   }
 
   /// 没有会话时的错误(建会话失败),会话内的错误走 ChatState.error。
-  String? _localError;
+  ChatError? _localError;
 
   @override
   void initState() {
@@ -413,49 +442,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     WidgetsBinding.instance.addObserver(this);
     _scheduleInteraction();
     ref.listenManual(currentSessionProvider, (_, _) => _scheduleInteraction());
-    _voice = VoiceInputController(
-      input: _input,
-      bridge: ref.read(voiceBridgeProvider),
-      mode: () async {
-        final mode = await ref.read(voiceSettingsProvider.notifier).ready();
-        return mounted && ref.read(harmonyLocalVoiceProvider) ? voiceModeOnHarmonyLocal(mode) : mode;
-      },
-      harmony: () => ref.read(operatingSystemProvider) == 'ohos',
-      cloud: (mode) => ref.read(voiceCloudProvider)(mode),
-      cloudLikely: () => ref.read(voiceCloudLikelyProvider)(),
-      signedIn: () => ref.read(accountProvider).signedIn,
-      liveWords: (onWords) async {
-        final pcm = ref.read(streamingPcmCaptureProvider);
-        final asr = ref.read(streamingAsrProvider);
-        try {
-          final chosen = await liveWordsModel(ref);
-          if (chosen == null || !mounted) return null;
-          final live = LiveWords(pcm, asr, chosen.model, StreamingPcmSource.dictation, onWords, trial: chosen.trial);
-          await live.start();
-          return live;
-        } on Object {
-          // Without live words dictation works as before.
-          return null;
-        }
-      },
-      // The voice model lives in the on-device engine: it counts for that host only.
-      modelReady: () =>
-          mounted &&
-          (ref.read(activeConnectionProvider).value?.isLocal ?? false) &&
-          ref.read(voiceModelProvider).status == VoiceModelStatus.ready,
-      // The capability probe is async and can finish after this page is gone.
-      client: () => mounted ? ref.read(activeConnectionProvider).value?.client : null,
-      inputOwner: () => mounted ? ref.read(activeHostProvider) : null,
-      onRecognized: () {
-        if (mounted) ref.read(usageStatsProvider.notifier).count(UsageCount.voice);
-      },
-    );
-    // A download or deletion changes capabilities without replacing the host.
-    ref.listenManual(voiceModelProvider.select((s) => s.status == VoiceModelStatus.ready), (_, _) {
-      if (mounted && (ref.read(activeConnectionProvider).value?.isLocal ?? false)) {
-        unawaited(_voice.refreshAfterModelChange());
-      }
-    });
+    _voice = chatVoiceInput(ref, _input, () => mounted);
     _voiceFlag = ref.read(voiceInputActiveProvider.notifier);
     _voice.addListener(_reportVoice);
     _draftKey = ref.read(currentSessionProvider) ?? 'new';
@@ -465,20 +452,36 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _input.addListener(_updateSlashDraft);
     _showDraft(ref.read(draftStoreProvider).drafts[_draftKey]);
     _input.addListener(_saveDraft);
-    ref.listenManual(currentSessionProvider, (_, next) {
+    ref.listenManual(currentSessionProvider, (previous, next) {
       // Another conversation: nothing of this one is read aloud any more.
       ref.read(readAloudProvider.notifier).stop();
       _switchDraft(next);
+      if (next != null && next != previous) {
+        emitNativeSessionOpened(ref, sessionId: next, backend: 'dsh');
+      }
     });
     ref.listenManual(activeConnectionProvider.select((c) => c.value?.client), (_, _) {
       _dropPreparedPhoneSkill();
       _draftScope = Object();
-      if (_creating != null || _syncWait != null) {
+      // A create failure (and its Host's raw error) belongs to the old client.
+      if (_creating != null || _syncWait != null || _sendToolbar != null || _fullscreenDraft || _localError != null) {
         setState(() {
+          _fullscreenDraft = false;
           _creating = null;
           _syncWait = null;
+          _sendToolbar = null;
+          _localError = null;
         });
       }
+    });
+    // A create, and its failure, belong to their host, and another host may
+    // keep the client (an unknown SSH host falls back to this one).
+    ref.listenManual(activeHostProvider, (previous, next) {
+      if (previous == next || (_creating == null && _localError == null)) return;
+      setState(() {
+        _creating = null;
+        _localError = null;
+      });
     });
     // Saved drafts arrive a moment after launch.
     ref.listenManual(draftStoreProvider.select((s) => s.loaded), (_, loaded) {
@@ -489,6 +492,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     // Opening the chat counts as "open" for the balance (throttled to 1/min).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ref.read(balanceProvider.notifier).refresh();
+      if (mounted) {
+        if (ref.read(currentSessionProvider) case final sid?) {
+          emitNativeSessionOpened(ref, sessionId: sid, backend: 'dsh');
+        }
+      }
       // Asked for from another page before this one was built.
       if (mounted && ref.read(repairDraftProvider) != null) _takeRepairDraft();
       if (mounted && ref.read(composerInsertProvider) != null) {
@@ -537,9 +545,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     }
     _switchDraft(insert.sessionId);
     if (insert.skill case final name?) _handedSkills.add(name);
-    _input.value = insertComposerToken(_input.value, insert.token);
-    _focus.requestFocus();
-    _composerToast(composerInsertedText);
+    if (insert.attachments.isNotEmpty) {
+      _addPluginDrafts(insert.attachments);
+    }
+    if (insert.token.isNotEmpty) {
+      _input.value = insertComposerToken(_input.value, insert.token);
+      _focus.requestFocus();
+      _composerToast(composerInsertedText);
+    }
+  }
+
+  /// Accepts plugin `attach` drafts under the same file/image staging rules as
+  /// manual drops and pastes; never auto-sends.
+  void _addPluginDrafts(List<DraftAttachment> drafts) {
+    if (drafts.isEmpty) return;
+    final allowFiles = canStageFiles(ref.read(activeConnectionProvider).value, ref.read(activeHostProvider));
+    final accepted = allowFiles ? drafts : [for (final d in drafts) if (d.isImage) d];
+    final droppedNonImage = !allowFiles && accepted.length < drafts.length;
+    _addDrafts(accepted, problem: droppedNonImage ? appL10n.stateShareImagesOnly : null);
   }
 
   /// A toast about the composer (a fork's 「返回原对话」, an inserted skill): above
@@ -551,7 +574,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       showComposerToast(
         context,
         message,
-        composerHeight: _veilHeight.value + _ChatLayout.overlap,
+        composerHeight: _edges.veilHeight.value + ChatLayout.overlap,
         actionLabel: actionLabel,
         onAction: onAction,
       );
@@ -599,8 +622,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     scheduleMicrotask(() => flag.set(false));
     _input.dispose();
     _focus.dispose();
-    _scrolledUnder.dispose();
-    _veilHeight.dispose();
+    _edges.dispose();
     super.dispose();
   }
 
@@ -623,6 +645,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     if (_creating != null) return null;
     final host = ref.read(activeHostProvider);
     final pendingFolder = ref.read(pendingSessionFolderProvider);
+    // What the chips show is what the session gets: a pick the Host no
+    // longer offers falls back to the default, a Host default not offered
+    // (hidden, or gone with its plugin) to the offered one. It goes with the
+    // create itself: a Host default that is gone would fail that first.
+    final presets = ref.read(agentPresetsProvider).value;
+    final picked = ref.read(pendingNewChatModesProvider).preset;
+    final preset = newChatPresetToApply(presets, picked);
     final attempt = Object();
     bool ownsCreation() => identical(_creating, attempt) && isCurrent();
     setState(() {
@@ -632,10 +661,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     try {
       final String sessionId;
       try {
-        sessionId = await ref.read(sessionsProvider.notifier).create();
+        sessionId = await ref
+            .read(sessionsProvider.notifier)
+            .create(
+              agentPreset: preset,
+              onPresetFallback: (missing, used) {
+                if (!ownsCreation()) return;
+                final name = presets?.where((p) => p.id == used).firstOrNull?.name ?? used;
+                _toast(
+                  missing == null
+                      ? appL10n.chatPresetFallbackNoDefault(name)
+                      : appL10n.chatPresetFallback(missing, name),
+                );
+              },
+            );
       } catch (e) {
         if (ownsCreation()) {
-          setState(() => _localError = chatErrorText(e, action: appL10n.chatCreateFailed));
+          // Like a failed send: the kind and Host code only, never its message.
+          appErrorLog.record(
+            AppErrorSource.session,
+            'chat_create_failure host=${host.kind.name} category=${chatFailureCategory(e)}${chatFailureCode(e)}',
+            StackTrace.empty,
+          );
+          setState(() => _localError = chatError(e, action: appL10n.chatCreateFailed));
         }
         return null;
       }
@@ -653,13 +701,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             );
         if (!ownsCreation() || ref.read(pendingSessionFolderProvider) != pendingFolder) return null;
       }
-      final pendingModes = ref.read(pendingNewChatModesProvider);
-      // What the chips show is what the session gets: a pick the Host no
-      // longer offers falls back to the default, a hidden Host default to
-      // the offered one.
+      // Picked again while the session was being made: switched to after,
+      // as any pick was before it went with the create.
+      final repicked = ref.read(pendingNewChatModesProvider).preset;
+      final latest = ref.read(agentPresetsProvider).value;
       final setup = OwedSetup(
-        preset: newChatPresetToApply(ref.read(agentPresetsProvider).value, pendingModes.preset),
-        permission: newChatPermissionToApply(ref.read(permissionStateProvider(null)).value, pendingModes.permission),
+        preset: repicked == picked
+            ? null
+            : newChatPresetToApply(latest, repicked) ?? defaultPreset(newChatPresets(latest))?.id,
+        permission: newChatPermissionToApply(
+          ref.read(permissionStateProvider(null)).value,
+          ref.read(pendingNewChatModesProvider).permission,
+        ),
         model: ref.read(pendingModelProvider),
       );
       _draftKey = sessionId;
@@ -672,11 +725,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       ref.read(generateModeProvider.notifier).move('new', sessionId);
       if (!ownsCreation() || _draftKey != sessionId) return null;
       _draftStore.clear('new');
-      if (!setup.isEmpty) {
+      if (preset != null || !setup.isEmpty) {
         if (!ownsCreation()) return null;
-        // The picks move to the session: owed until the Host confirms each.
+        // The picks move to the session: the preset came with it, the rest
+        // owed until the Host confirms each.
         ref.read(pendingNewChatModesProvider.notifier).clear();
         ref.read(pendingModelProvider.notifier).select(null);
+      }
+      if (!setup.isEmpty) {
         ref.read(owedSetupsProvider.notifier).put(host, sessionId, setup);
         if (!ownsCreation()) return null;
         if (!await _applyOwedSetup(host, sessionId, setup, ownsCreation)) return null;
@@ -739,6 +795,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   }
 
   Future<void> _send({SendMode mode = SendMode.now}) async {
+    _dismissSendToolbar();
     // The `@` picker is open on a typed name: sending picks its marked row.
     if (_mentions.pickHighlighted()) return;
     final typed = _input.text.trim();
@@ -783,6 +840,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
           await _runSlash(command, line);
         }
         return;
+      }
+    }
+
+    var sendText = text;
+    if (ref.read(nativeAuthorizedBeforeSendPluginsProvider).isNotEmpty) {
+      final decision = await runNativeBeforeSendGuard(
+        context,
+        ref,
+        text: text,
+        attachments: drafts,
+        sessionId: ref.read(currentSessionProvider),
+        backend: 'dsh',
+        stillCurrent: () =>
+            ownsDraft() &&
+            _input.text.trim() == typed &&
+            identical(_drafts, drafts) &&
+            ref.read(composerQuoteProvider)[_draftKey] == quote,
+      );
+      switch (decision) {
+        case BeforeSendCancel():
+          return;
+        case BeforeSendProceed(:final text):
+          sendText = text;
       }
     }
 
@@ -836,9 +916,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             generate == null &&
             mode == SendMode.now &&
             current.openApproval == null) {
-      ok = await chat.answer(request, [QuestionAnswer(request.questions.single.id, custom: text)]);
+      ok = await chat.answer(request, [QuestionAnswer(request.questions.single.id, custom: sendText)]);
     } else {
-      ok = await chat.send(text, attachments: drafts, mode: mode);
+      ok = await _sendVersionPrompt(chat, sessionId, sendText, client, attachments: drafts, mode: mode);
       // A generation request, counted on top of its turn.
       if (ok && generate != null && mounted) ref.read(usageStatsProvider.notifier).count(UsageCount.gen);
     }
@@ -882,13 +962,67 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _saveDraft();
   }
 
-  /// 「重新回答」, second half: the fork is open; send the prompt there as
-  /// it was. Not sent: it waits in that conversation's composer.
-  Future<void> _resend(String sessionId, String text, List<DraftAttachment> images) async {
-    final client = ref.read(activeConnectionProvider).value?.client;
-    if (client == null) return;
-    final ok = await ref.read(chatProvider(sessionId).notifier).send(text, attachments: images);
-    if (ok || !_sameHost(client)) return;
+  Future<bool> _sendVersionPrompt(
+    ChatController chat,
+    String sessionId,
+    String text,
+    DshClient client, {
+    required List<DraftAttachment> attachments,
+    SendMode mode = SendMode.now,
+  }) async {
+    final host = ref.read(activeHostProvider);
+    final index = ref.read(replyVersionsProvider).value;
+    if (index == null || index.host != host || !index.needsPrompt(sessionId)) {
+      return chat.send(text, attachments: attachments, mode: mode);
+    }
+    final container = ProviderScope.containerOf(context, listen: false);
+    final versions = ref.read(replyVersionsProvider.notifier);
+    String? requestId;
+    final sent = await chat.send(
+      text,
+      attachments: attachments,
+      mode: mode,
+      beforeDeliver: (id) async {
+        requestId = id;
+        return true;
+      },
+    );
+    final dispatched = requestId;
+    if (dispatched != null && (sent || chat.awaitingPromptOutcome(dispatched))) {
+      unawaited(_bindVersionPrompt(container, versions, host, client, sessionId, dispatched));
+    }
+    return sent;
+  }
+
+  Future<void> _bindVersionPrompt(
+    ProviderContainer container,
+    ReplyVersionsController versions,
+    HostRef host,
+    DshClient client,
+    String sessionId,
+    String requestId,
+  ) async {
+    final seq = await waitForForkPrompt(container, sessionId: sessionId, requestId: requestId, client: client);
+    if (seq == null) return;
+    try {
+      if (container.read(activeHostProvider) != host) return;
+    } on StateError {
+      // The scope closed after the receipt arrived.
+      return;
+    }
+    await versions.bindChildPrompt(host, sessionId, seq);
+  }
+
+  /// Send the original prompt in the new version. A failed send keeps its
+  /// draft; [send] false only puts it there.
+  Future<void> _resend(String sessionId, String text, List<DraftAttachment> images, {bool send = true}) async {
+    if (send) {
+      final client = ref.read(activeConnectionProvider).value?.client;
+      if (client == null) return;
+      final chat = ref.read(chatProvider(sessionId).notifier);
+      final ok = await _sendVersionPrompt(chat, sessionId, text, client, attachments: images);
+      if (ok || !_sameHost(client)) return;
+    }
     final (:quote, :body) = splitQuote(text);
     _giveBack(sessionId, quote == null ? text : body, images, quote: quote);
   }
@@ -957,11 +1091,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         _compose(merged.text, quoteChip: false, focus: !request.voice);
         _saveDraft();
         if (request.voice) {
+          _fullscreenDraft = false;
           _focus.unfocus();
           unawaited(_voice.start());
         }
         if (merged.problem ?? request.note case final line?) {
-          showComposerToast(context, line, composerHeight: _veilHeight.value + _ChatLayout.overlap);
+          showComposerToast(context, line, composerHeight: _edges.veilHeight.value + ChatLayout.overlap);
         }
       }
     } finally {
@@ -969,63 +1104,65 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     }
   }
 
-  /// Long-press on send while a turn runs: how this message should land.
+  _SendToolbarIntent _captureSendIntent(String sessionId) {
+    final client = ref.read(activeConnectionProvider).value?.client;
+    return _SendToolbarIntent(
+      scope: _draftScope,
+      sessionId: sessionId,
+      client: client,
+      generation: client?.mux.generation,
+      readyNumber: client?.mux.lastReadyGenerationNumber,
+      text: _input.text,
+      drafts: _drafts,
+      quote: ref.read(composerQuoteProvider)[sessionId],
+    );
+  }
+
+  bool _matchesSendIntent(_SendToolbarIntent intent) =>
+      mounted &&
+      identical(_draftScope, intent.scope) &&
+      _draftKey == intent.sessionId &&
+      ref.read(currentSessionProvider) == intent.sessionId &&
+      intent.client != null &&
+      _sameConnection(intent.client!, intent.generation) &&
+      intent.client!.mux.lastReadyGenerationNumber == intent.readyNumber &&
+      _input.text == intent.text &&
+      identical(_drafts, intent.drafts) &&
+      ref.read(composerQuoteProvider)[intent.sessionId] == intent.quote;
+
+  void _pickSendToolbarMode(SendMode mode) {
+    final intent = _sendToolbar;
+    if (intent == null) return;
+    setState(() => _sendToolbar = null);
+    if (!_matchesSendIntent(intent)) return;
+    Feel.tick();
+    unawaited(_send(mode: mode));
+  }
+
+  /// 「接着说」: what is said goes into the draft at the caret; null without dictation.
+  VoidCallback? get _dictateMore => !_voice.available || _voice.active
+      ? null
+      : () {
+          _dismissSendToolbar();
+          Feel.tick();
+          _focus.unfocus();
+          unawaited(_voice.start());
+        };
+
+  /// Long-press on send: how this message should land while a turn runs, else 接着说.
   Future<void> _sendOptions() async {
     final sessionId = ref.read(currentSessionProvider);
     final running = sessionId != null && ref.read(chatProvider(sessionId)).running;
-    if (!running) return _send();
+    if (!running) return (_dictateMore ?? _send)();
     // The choice belongs to the draft and connection that opened this menu.
-    // A surviving sheet must not send a newly selected conversation or draft.
-    final scope = _draftScope;
-    final client = ref.read(activeConnectionProvider).value?.client;
-    final generation = client?.mux.generation;
-    final readyNumber = client?.mux.lastReadyGenerationNumber;
-    final text = _input.text;
-    final drafts = _drafts;
-    final quote = ref.read(composerQuoteProvider)[sessionId];
-    final mode = await showAppSheet<SendMode>(
-      context,
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SheetTitleBar(appL10n.chatSendMode),
-            SheetGroup(
-              margin: const EdgeInsets.symmetric(horizontal: SheetTitleBar.inset),
-              children: [
-                for (final (mode, icon, title, subtitle) in [
-                  (SendMode.steer, AppIcons.steer, appL10n.chatSteer, appL10n.chatSteerHint),
-                  (SendMode.interrupt, AppIcons.interrupt, appL10n.chatInterruptAndSend, appL10n.chatInterruptHint),
-                  (SendMode.queue, AppIcons.queued, appL10n.chatQueue, appL10n.chatQueueHint),
-                ])
-                  SettingsTile(
-                    tinted: false,
-                    chevron: false,
-                    icon: icon,
-                    title: title,
-                    subtitle: subtitle,
-                    onTap: () => Navigator.pop(sheet, mode),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-          ],
-        ),
-      ),
-    );
-    if (mode == null ||
-        !mounted ||
-        !identical(_draftScope, scope) ||
-        _draftKey != sessionId ||
-        ref.read(currentSessionProvider) != sessionId ||
-        client == null ||
-        !_sameConnection(client, generation) ||
-        client.mux.lastReadyGenerationNumber != readyNumber ||
-        _input.text != text ||
-        !identical(_drafts, drafts) ||
-        ref.read(composerQuoteProvider)[sessionId] != quote) {
+    // A surviving sheet or toolbar must not send a newly selected conversation or draft.
+    final intent = _captureSendIntent(sessionId);
+    if (AppMotion.dynamicToolbar(context)) {
+      setState(() => _sendToolbar = intent);
+      return;
+    }
+    final mode = await showSendModeSheet(context, onDictate: _dictateMore);
+    if (mode == null || !_matchesSendIntent(intent)) {
       return;
     }
     await _send(mode: mode);
@@ -1117,15 +1254,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       if (previous != next) hostRetired = true;
     });
     try {
+      final sessionId = ref.read(currentSessionProvider);
+      final usage = sessionId == null ? null : ref.read(sessionUsageProvider(sessionId));
       final choice = await showPlusPanel(
         context,
         files: canStageFiles(ref.read(activeConnectionProvider).value, ref.read(activeHostProvider)),
-        sessionId: ref.read(currentSessionProvider),
+        sessionId: sessionId,
+        contextUse: (fraction: usage?.contextFraction, used: usage?.contextTokens, window: usage?.contextWindow),
         generate: ref.read(mediaPluginProvider) != MediaPluginState.absent,
-        call: true,
+        call: !isDesktop,
       );
       if (choice is CallChoice) {
         if (ownsDraft() && mounted) await _startCall(ownsDraft);
+        return;
+      }
+      if (choice is ContextChoice) {
+        if (sessionId != null && ownsDraft()) _openUsage(sessionId, ref.read(chatProvider(sessionId)).model);
         return;
       }
       if (choice is GenerateChoice) {
@@ -1175,49 +1319,103 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   /// An image from the keyboard (screenshot, sticker): into the tray, not sent.
   void _pasteContent(KeyboardInsertedContent content) {
-    final data = content.data;
-    if (data == null || data.isEmpty) {
-      _toast(appL10n.chatReadImageFailed);
-      return;
+    final picture = keyboardPicture(content);
+    if (picture == null) return _toast(appL10n.chatReadImageFailed);
+    _addDrafts([picture]);
+  }
+
+  /// Desktop Ctrl/Cmd+V or right-click Paste: reads clipboard files or image.
+  /// Returns `false` when clipboard has no attachment so plain text pastes.
+  Future<bool> _pasteDesktop() async {
+    final connection = ref.read(activeConnectionProvider).value;
+    final host = ref.read(activeHostProvider);
+    final client = connection?.client;
+    final scope = _draftScope;
+    final generation = client?.mux.generation;
+    final readyNumber = client?.mux.lastReadyGenerationNumber;
+    var hostRetired = false;
+    bool ownsDraft() =>
+        mounted &&
+        !hostRetired &&
+        identical(_draftScope, scope) &&
+        identical(ref.read(activeConnectionProvider).value?.client, client) &&
+        identical(client?.mux.generation, generation) &&
+        client?.mux.lastReadyGenerationNumber == readyNumber;
+    final hostChanges = ref.listenManual(activeHostProvider, (previous, next) {
+      if (previous != next) hostRetired = true;
+    });
+    try {
+      final picked = await readDesktopClipboardAttachments(
+        ref.read(desktopClipboardProvider),
+        limit: maxAttachments - _drafts.length,
+        heldBytes: totalAttachmentBytes(_drafts),
+        imagesOnly: !canStageFiles(connection, host),
+      );
+      if (picked == null) return false;
+      if (!ownsDraft()) return true;
+      if (picked.attachments.isNotEmpty) Feel.tick();
+      _addDrafts(picked.attachments, problem: picked.problem);
+      return true;
+    } finally {
+      hostChanges.close();
     }
-    final extension = switch (content.mimeType) {
-      'image/jpeg' => 'jpg',
-      'image/gif' => 'gif',
-      'image/webp' => 'webp',
-      _ => 'png',
-    };
-    _addDrafts([DraftAttachment.sniff('${appL10n.fileImageName}.$extension', data)]);
+  }
+
+  /// Files dropped onto the desktop chat window from Explorer.
+  Future<void> _dropFiles(List<String> paths) async {
+    if (paths.isEmpty) return;
+    final connection = ref.read(activeConnectionProvider).value;
+    final host = ref.read(activeHostProvider);
+    final client = connection?.client;
+    final scope = _draftScope;
+    final generation = client?.mux.generation;
+    final readyNumber = client?.mux.lastReadyGenerationNumber;
+    var hostRetired = false;
+    bool ownsDraft() =>
+        mounted &&
+        !hostRetired &&
+        identical(_draftScope, scope) &&
+        identical(ref.read(activeConnectionProvider).value?.client, client) &&
+        identical(client?.mux.generation, generation) &&
+        client?.mux.lastReadyGenerationNumber == readyNumber;
+    final hostChanges = ref.listenManual(activeHostProvider, (previous, next) {
+      if (previous != next) hostRetired = true;
+    });
+    try {
+      final picked = await readAttachmentFilePaths(
+        paths,
+        limit: maxAttachments - _drafts.length,
+        heldBytes: totalAttachmentBytes(_drafts),
+        imagesOnly: !canStageFiles(connection, host),
+      );
+      if (!ownsDraft()) return;
+      if (picked.attachments.isNotEmpty) Feel.tick();
+      _addDrafts(picked.attachments, problem: picked.problem);
+    } finally {
+      hostChanges.close();
+    }
   }
 
   void _addDrafts(List<DraftAttachment> picked, {String? problem}) {
-    final room = maxAttachments - _drafts.length;
-    var heldBytes = totalAttachmentBytes(_drafts);
-    final ok = <DraftAttachment>[];
-    for (final a in picked) {
-      final p = attachmentProblem(a) ?? attachmentBudgetProblem(heldBytes, a);
-      if (p != null) {
-        problem ??= p;
-      } else if (ok.length < room) {
-        ok.add(a);
-        heldBytes += a.size;
-      } else {
-        problem ??= appL10n.chatAttachmentLimit(maxAttachments);
-      }
-    }
+    final (:ok, problem: said) = admitDrafts(_drafts, picked, problem: problem);
     if (ok.isNotEmpty) {
-      setState(() => _drafts = [..._drafts, ...ok]);
+      setState(() {
+        _drafts = [..._drafts, ...ok];
+        _sendToolbar = null;
+      });
       _saveDraft();
     }
-    if (problem != null) _toast(problem);
+    if (said != null) _toast(said);
   }
 
   void _removeDraft(DraftAttachment a) {
-    setState(
-      () => _drafts = [
+    setState(() {
+      _drafts = [
         for (final d in _drafts)
           if (d.id != a.id) d,
-      ],
-    );
+      ];
+      _sendToolbar = null;
+    });
     _saveDraft();
   }
 
@@ -1492,6 +1690,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             await _showModelSheet();
           case 'features':
             await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AllFeaturesPage()));
+          case 'terminal':
+            await openTerminal(context, ref, sessionId: ref.read(currentSessionProvider));
           case 'export':
             final sessionId = ref.read(currentSessionProvider);
             if (sessionId == null) {
@@ -1503,6 +1703,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         }
       case SlashCommandKind.skill:
         _pick(command);
+      case SlashCommandKind.plugin:
+        final native = command.nativeCommand;
+        if (native == null) return;
+        final rest = parseSlashInput(line)?.rest?.trim() ?? '';
+        _input.clear();
+        await runNativeSlashCommand(
+          context,
+          ref,
+          native,
+          args: rest,
+          sessionId: ref.read(currentSessionProvider),
+          backend: 'dsh',
+          composer: _nativeHost,
+        );
       case SlashCommandKind.host:
         final client = ref.read(activeConnectionProvider).value?.client;
         if (client == null) return;
@@ -1653,14 +1867,50 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     };
   }
 
+  /// What a host without DSH offers: start/install on a computer, open external agents on SSH,
+  /// or show an explanatory message on agents-only DSH Remote hosts.
+  ChatIdleAction _noDshAction(HostRef host) {
+    final l10n = context.l10n;
+    final link = ref.read(hostLinkProvider(host));
+    final ComputerLink? computerLink = switch (link) {
+      ComputerLink() => link,
+      UnifiedComputerLink() => link.activeComputerLink,
+      _ => null,
+    };
+    if (computerLink != null) {
+      final install = !computerLink.dshInstalled;
+      return ChatIdleAction(
+        message: install ? l10n.computerNoDshTitle : l10n.computerDshIdleTitle,
+        label: install ? l10n.computerInstallDsh : l10n.computerStartDsh,
+        onTap: () async {
+          final messenger = ScaffoldMessenger.maybeOf(context);
+          try {
+            await computerLink.useDsh(install: install);
+          } catch (e) {
+            messenger?.showSnackBar(SnackBar(content: Text(l10n.computerDshFailed('$e'))));
+          }
+        },
+      );
+    }
+    if (host.kind == HostKind.ssh) {
+      return ChatIdleAction(
+        message: l10n.remoteAgentsOnlyConnected,
+        label: l10n.agentBackendGroup,
+        onTap: () => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgentsPage()))),
+      );
+    }
+    return ChatIdleAction(message: l10n.computerNoDshTitle);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final sessionId = ref.watch(currentSessionProvider);
     final connAsync = ref.watch(activeConnectionProvider);
     final conn = connAsync.value;
-    final connected = conn != null;
     final host = ref.watch(activeHostProvider);
+    // A computer without DSH is connected for its agents, not for conversations.
+    final connected = conn != null && conn.hasDsh;
     final local = host.isLocal;
     final starting = local && ref.watch(localRuntimeProvider.select((s) => s.status.phase == RuntimePhase.starting));
     final tidying = starting && ref.watch(localRuntimeProvider.select((s) => s.status.tidyingFiles));
@@ -1669,6 +1919,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final failureCard = local && ref.watch(localRuntimeProvider.select((s) => EngineFailureCard.visibleFor(s.status)));
     // 本机 down for good: no runtime (notInstalled), or stopped with auto
     // start off (installed). Null otherwise.
+    final localMaintenance = local && ref.watch(localRuntimeProvider.select((s) => s.status.rootMaintenanceEnabled));
     final localIdle = local && !failureCard
         ? ref.watch(
             localRuntimeProvider.select(
@@ -1680,24 +1931,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             ),
           )
         : null;
-    final idle = switch (localIdle) {
-      RuntimePhase.notInstalled => switch (localMissingCopy(
-        l10n,
-        available: ref.watch(localRuntimeProvider.select((s) => s.available)),
-      )) {
-        final copy => ChatIdleAction(
-          message: copy.title,
-          label: copy.action,
-          onTap: () => unawaited(openLocalInstall(context)),
-        ),
-      },
-      RuntimePhase.installed => ChatIdleAction(
-        message: l10n.shellEngineNotRunning,
-        label: l10n.shellStartEngine,
-        onTap: () => unawaited(EngineControl.ensureStarted(ProviderScope.containerOf(context, listen: false))),
-      ),
-      _ => null,
-    };
+    final idle = localMaintenance
+        ? ChatIdleAction(
+            message: l10n.fileSharingBannerTitle,
+            label: l10n.fileSharingBannerExitAndStart,
+            onTap: () => unawaited(FileSharingActions.disableRootMaintenance(context, restart: true)),
+          )
+        : switch (localIdle) {
+            RuntimePhase.notInstalled => switch (localMissingCopy(
+              l10n,
+              available: ref.watch(localRuntimeProvider.select((s) => s.available)),
+            )) {
+              final copy => ChatIdleAction(
+                message: copy.title,
+                label: copy.action,
+                onTap: () => unawaited(openLocalInstall(context)),
+              ),
+            },
+            RuntimePhase.installed => ChatIdleAction(
+              message: l10n.shellEngineNotRunning,
+              label: l10n.shellStartEngine,
+              onTap: () => unawaited(EngineControl.ensureStarted(ProviderScope.containerOf(context, listen: false))),
+            ),
+            _ => null,
+          };
     // A conversation open with nothing loaded while 本机 is down (a cold
     // start back into the last one, auto start off): the empty page with its
     // one fix rather than a blank list.
@@ -1723,6 +1980,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                 singleQuestion: s.singleQuestion != null,
                 model: s.model,
                 error: s.error,
+                errorDetail: s.errorDetail,
                 syncError: s.syncError,
                 defaultModelSaveFailed: s.defaultModelSaveFailed,
                 notice: s.notice,
@@ -1763,12 +2021,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         if (running) {
           _spoken = null;
         } else if (previous == true) {
+          _dismissSendToolbar();
           final last = ref.read(chatProvider(sessionId)).turns.lastOrNull;
-          final end = switch (last?.endReason?.kind) {
-            'aborted' => AlertKind.stopped,
-            null || 'completed' || 'max-tokens' => AlertKind.done,
-            _ => AlertKind.failed,
-          };
+          final end = turnEndOf(last);
           _spoken = switch (end) {
             AlertKind.stopped => l10n.commonStopped,
             AlertKind.done => l10n.chatTurnCompleted,
@@ -1778,16 +2033,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
           // say it, notify_state.dart): a failure always; a finish in full only after a turn
           // long enough to have looked away from, else barely; a stop was the person's own, felt
           // and heard at the stop key (composer.dart).
-          if (ModalRoute.isCurrentOf(context) ?? true) {
-            switch (end) {
-              case AlertKind.done when (last?.duration ?? Duration.zero) < _feelDoneAfter:
-                Feel.moment(Haptic.settle, Cue.settle);
-              case AlertKind.stopped:
-                break;
-              default:
-                end.feel();
-            }
-          }
+          if (ModalRoute.isCurrentOf(context) ?? true) feelTurnEnd(end, last?.duration);
           ref.read(balanceProvider.notifier).refresh();
         }
       });
@@ -1803,20 +2049,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       bool inFront() => ModalRoute.isCurrentOf(context) ?? true;
       // The reply coming in, felt while this page is the one in front: its words, its paragraphs
       // and code, its tools starting and coming back.
-      ref.listen(chatProvider(sessionId).select(_streamingText), (previous, next) {
+      ref.listen(chatProvider(sessionId).select((s) => streamingReplyText(s.items)), (previous, next) {
         if (next == null) return _texture.reset();
         final beat = _texture.next(next);
         if (beat != null && inFront()) Feel.stream(beat);
       });
-      ref.listen(chatProvider(sessionId).select(_toolBeats), (previous, next) {
+      ref.listen(chatProvider(sessionId).select((s) => toolBeats(s.items)), (previous, next) {
         if (previous == null || !ref.read(chatProvider(sessionId)).running || !inFront()) return;
-        if (next.$3 > previous.$3) {
-          Feel.tool(ok: false);
-        } else if (next.$2 > previous.$2) {
-          Feel.tool(ok: true);
-        } else if (next.$1 > previous.$1) {
-          Feel.tool();
-        }
+        feelToolBeats(previous, next);
       });
     }
 
@@ -1862,14 +2102,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       _ => _localOfflineStatus(
         starting: starting,
         connecting: connAsync.isLoading,
-        idleLabel: switch (localIdle) {
-          RuntimePhase.notInstalled => l10n.phoneEngineNotInstalled,
-          RuntimePhase.installed => l10n.commonStopped,
-          _ => null,
-        },
+        idleLabel: localMaintenance
+            ? l10n.fileSharingEngineLocked
+            : switch (localIdle) {
+                RuntimePhase.notInstalled => l10n.phoneEngineNotInstalled,
+                RuntimePhase.installed => l10n.commonStopped,
+                _ => null,
+              },
       ),
     };
-    final narrow = MediaQuery.sizeOf(context).width < WindowClass.mediumMin;
+    final viewport = ChatViewport.of(context);
+    final narrow = viewport.narrow;
     // Where a new conversation starts (the drawer's workspace, else the one a
     // remote host falls back to, so the host's start directory is never silent).
     final newChat = sessionId == null;
@@ -1887,10 +2130,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final liveJobs = sessionId == null
         ? 0
         : ref.watch(jobsProvider(sessionId).select((jobs) => jobs.value?.where((job) => job.live).length ?? 0));
+    // Commands running on another computer: that computer and its folder
+    // take the folder's place, since the folder is the one over there. Only
+    // the phone's engine runs on the phone's saved computers, so the header
+    // asks only then; elsewhere the side panel row shows it.
+    final canRunElsewhere = local && ref.watch(hostsProvider.select((hosts) => hosts.ssh.isNotEmpty));
+    final execHost = sessionId == null || !canRunElsewhere ? null : ref.watch(execHostStateProvider(sessionId)).value;
     final headerDetails = [
       if (!local) hostLabel(host.kind, ref.watch(hostNameProvider(host))),
       if (liveJobs > 0) l10n.chatHeaderJobs(liveJobs),
-      if (narrow && !isChild)
+      if (execHost != null && execHost.selection != null)
+        execHostLabel(l10n, execHost, phone: local)
+      else if (narrow && !isChild)
         ?folderLabel(
           ref.watch(
             sessionsProvider.select(
@@ -1927,15 +2178,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         (chat?.singleQuestion ?? false) && approval == null && _drafts.isEmpty && quote == null && generate == null;
     final modelDefaultWarning = sessionId != null && chat?.error == null && (chat?.defaultModelSaveFailed ?? false);
     final error = sessionId == null
-        ? _localError
+        ? _localError?.text
         : chat?.error ?? (modelDefaultWarning ? l10n.engineModelDefaultSaveFailed : null);
+    final errorDetail = sessionId == null ? _localError?.detail : chat?.errorDetail;
     // An error wins the slot; a notice shows when there is none.
     final notice = error == null && sessionId != null ? chat?.notice : null;
-    // A phone on its side with the keyboard up keeps a strip of chat: the
-    // header and the dock step aside until the keyboard goes, so the latest
-    // messages stay in sight above the composer.
-    final typing =
-        MediaQuery.sizeOf(context).height < WindowClass.compactHeight && MediaQuery.viewInsetsOf(context).bottom > 0;
+    // A phone on its side typing: the header and the dock step aside.
+    final typing = ChatChrome.typingOf(context);
     // 「自动允许中」/「完全权限」 ride on the bar right above the composer, not a
     // row of their own: beside the activity strip while a reply generates, at
     // the start of the capsule row otherwise. Their own row only where neither
@@ -1949,7 +2198,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       generate: readOnly ? null : generate,
       risk: !pillsBesideStrip,
     );
-    final headerHeight = typing ? MediaQuery.paddingOf(context).top + AppSpace.sm : ChatHeader.heightOf(context);
+    final headerHeight = ChatChrome.headerHeightOf(context, typing: typing);
 
     Widget backdrop(Widget child) {
       final framed = widget.backdrop ? WallpaperBackdrop(child: child) : child;
@@ -1970,82 +2219,97 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             child: PetStage(
               sessionId: sessionId,
               aside: typing,
-              child: CustomMultiChildLayout(
-                delegate: _ChatLayout(_veilHeight),
-                children: [
-                  LayoutId(
-                    id: _Slot.body,
-                    child: sessionId == null || idleBlank
-                        ? Padding(
-                            padding: EdgeInsets.only(top: headerHeight, bottom: _ChatLayout.overlap),
-                            child: Align(
-                              alignment: const Alignment(0, -0.25),
-                              child: SingleChildScrollView(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    // The on-device engine stopped on its
-                                    // own (a remote host has its own errors).
-                                    if (failureCard)
-                                      const EngineFailureCard(padding: EdgeInsets.fromLTRB(16, 0, 16, 20)),
-                                    ChatEmptyState(
-                                      connected: connected,
-                                      suggestions: ref.watch(settingsProvider.select((s) => s.chatSuggestions))
-                                          ? defaultSuggestions
-                                          : const [],
-                                      connecting: connAsync.isLoading,
-                                      starting: starting,
-                                      tidying: tidying,
-                                      idle: idle,
-                                      onReconnect: connAsync.hasError && !connAsync.isLoading && !failureCard
-                                          ? _reconnect
-                                          : null,
-                                      onSuggestion: _onSuggestion,
-                                      options: NewChatOptions(
-                                        folderLabel: !hasFolders
-                                            ? null
-                                            : newFolder == null
-                                            ? context.l10n.shellFolders
-                                            : context.l10n.shellFolderLabel(newFolder.name),
-                                        onFolder: hasFolders ? _pickNewChatFolder : null,
-                                      ),
-                                      workspace: workspace != null
-                                          ? workspaceTitle(workspace)
-                                          : inHostDefault
-                                          ? context.l10n.viewEmptyHostDefaultDirectory
-                                          : null,
-                                      onWorkspace: () => showWorkspaceSheet(
-                                        context,
-                                        onManage: () =>
-                                            Navigator.of(context)
-                                                .push(MaterialPageRoute<void>(builder: (_) => const WorkspacesPage())),
-                                      ),
-                                    ),
-                                  ],
+              child: ChatChrome(
+                edges: _edges,
+                veiled: sessionId != null && !idleBlank,
+                aside: typing,
+                body: sessionId == null || idleBlank
+                    ? Padding(
+                        padding: EdgeInsets.only(top: headerHeight, bottom: ChatLayout.overlap),
+                        child: Align(
+                          alignment: const Alignment(0, -0.25),
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // The on-device engine stopped on its
+                                // own (a remote host has its own errors).
+                                if (failureCard) const EngineFailureCard(padding: EdgeInsets.fromLTRB(16, 0, 16, 20)),
+                                ChatEmptyState(
+                                  connected: connected,
+                                  suggestions: ref.watch(settingsProvider.select((s) => s.chatSuggestions))
+                                      ? mergedEmptyStateSuggestions(
+                                          context,
+                                          ref,
+                                          defaults: defaultSuggestions,
+                                          backend: 'dsh',
+                                          sessionId: sessionId,
+                                        )
+                                      : const [],
+                                  tips: defaultTips(hidden: ref.watch(slimModeProvider.select((s) => s.hidden))),
+                                  connecting: connAsync.isLoading,
+                                  starting: starting,
+                                  tidying: tidying,
+                                  idle: idle ?? (conn != null && !conn.hasDsh ? _noDshAction(host) : null),
+                                  onReconnect: connAsync.hasError && !connAsync.isLoading && !failureCard
+                                      ? _reconnect
+                                      : null,
+                                  onSuggestion: _onSuggestion,
+                                  options: NewChatOptions(
+                                    folderLabel: !hasFolders
+                                        ? null
+                                        : newFolder == null
+                                        ? context.l10n.shellFolders
+                                        : context.l10n.shellFolderLabel(newFolder.name),
+                                    onFolder: hasFolders ? _pickNewChatFolder : null,
+                                  ),
+                                  workspace: workspace != null
+                                      ? workspaceTitle(workspace)
+                                      : inHostDefault
+                                      ? context.l10n.viewEmptyHostDefaultDirectory
+                                      : null,
+                                  onWorkspace: () => showWorkspaceSheet(
+                                    context,
+                                    onManage: () =>
+                                        Navigator.of(context)
+                                            .push(MaterialPageRoute<void>(builder: (_) => const WorkspacesPage())),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
-                          )
-                        : _ChatTextScale(
-                            child: MediaCardActions(
-                              regenerate: readOnly ? null : (meta) => unawaited(_regenerateMedia(sessionId, meta)),
-                              revise: readOnly || !mediaReady ? null : _reviseMedia,
-                              edit: readOnly || !mediaEdit
-                                  ? null
-                                  : (meta, item) => unawaited(_reuseMedia(sessionId, meta, item, video: false)),
-                              makeVideo: readOnly || !mediaVideo
-                                  ? null
-                                  : (meta, item) => unawaited(_reuseMedia(sessionId, meta, item, video: true)),
-                              // Keyed by conversation: opening another one fades it in.
-                              child: FluidFadeIn(
-                                key: ValueKey(sessionId),
+                          ),
+                        ),
+                      )
+                    : ChatTextScale(
+                        child: MediaCardActions(
+                          regenerate: readOnly ? null : (meta) => unawaited(_regenerateMedia(sessionId, meta)),
+                          revise: readOnly || !mediaReady ? null : _reviseMedia,
+                          edit: readOnly || !mediaEdit
+                              ? null
+                              : (meta, item) => unawaited(_reuseMedia(sessionId, meta, item, video: false)),
+                          makeVideo: readOnly || !mediaVideo
+                              ? null
+                              : (meta, item) => unawaited(_reuseMedia(sessionId, meta, item, video: true)),
+                          // Keyed by conversation: opening another one fades it in.
+                          child: FluidFadeIn(
+                            key: ValueKey(sessionId),
+                            child: NotificationListener<ScrollMetricsNotification>(
+                              onNotification: (n) {
+                                if (n.depth == 0) _edges.reportBottom(n.metrics);
+                                return false;
+                              },
+                              child: NotificationListener<ScrollNotification>(
+                                onNotification: (n) {
+                                  if (n.depth == 0) _edges.reportBottom(n.metrics);
+                                  return false;
+                                },
                                 child: ChatList(
                                   key: ValueKey(sessionId),
                                   sessionId: sessionId,
                                   toTop: _toTop,
                                   topInset: headerHeight,
-                                  bottomInset: _ChatLayout.overlap,
-                                  scrolledUnder: _scrolledUnder,
+                                  bottomInset: ChatLayout.overlap,
+                                  scrolledUnder: _edges.scrolledUnder,
                                   onWithdraw: _withdraw,
                                   onSendNow: _sendNow,
                                   onEditPrompt: _compose,
@@ -2057,412 +2321,383 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                               ),
                             ),
                           ),
+                        ),
+                      ),
+                pluginOverlay: _ZeroInsetPluginOverlay(sessionId: sessionId),
+                header: ChatHeader(
+                  scrolledUnder: sessionId == null ? null : _edges.scrolledUnder,
+                  title: title,
+                  status: status,
+                  sessionStatus: local ? null : sessionStatus,
+                  detail: headerDetails.isEmpty ? null : headerDetails.join(' · '),
+                  sessionId: sessionId,
+                  backend: 'dsh',
+                  onOpenDrawer: widget.onOpenDrawer,
+                  back: widget.back,
+                  onNewChat: sessionId == null || isChild || widget.back != null
+                      ? null
+                      : () {
+                          Feel.tick();
+                          ref.read(currentSessionProvider.notifier).select(null);
+                        },
+                  onCall: isChild || isDesktop ? null : _callFromHeader,
+                  // The title pill opens the whole session's details (on a
+                  // wide window it folds and unfolds the panel beside us).
+                  onTitleTap: sessionId == null ? null : () => SessionDetailPage.open(context, sessionId, toggle: true),
+                  // A phone's conversation has no room for it beside its title: the
+                  // model is shown and picked at the composer's foot while typing.
+                  // A new chat's title is only 「新对话」, so the model takes the
+                  // header's right like on a wide window — picked before typing,
+                  // once there is an engine to send to.
+                  trailing: narrow && (sessionId != null || !connected)
+                      ? null
+                      : ModelChip(
+                          selection: sessionId == null ? pendingModel : chat?.model,
+                          onSelected: _modelTarget(),
+                          grouped: true,
+                        ),
+                ),
+                palette: ListenableBuilder(
+                  listenable: Listenable.merge([_slashDraft, _mentions]),
+                  builder: (context, _) {
+                    // The `@` word at the caret wins over a "/" line.
+                    final editing = _fullscreenDraft && !readOnly;
+                    final live = connected && !readOnly && !editing;
+                    final mention = live && _mentions.isOpen;
+                    final content = live && !mention ? _slashContent(commands) : null;
+                    // The pet steps aside while a panel is up.
+                    final sendToolbarOpen =
+                        _sendToolbar != null &&
+                        !readOnly &&
+                        connected &&
+                        (chat?.running ?? false) &&
+                        AppMotion.dynamicToolbar(context);
+                    return PopScope<Object?>(
+                      canPop: !editing && content == null && !sendToolbarOpen,
+                      onPopInvokedWithResult: (didPop, _) {
+                        if (!didPop) {
+                          if (editing) {
+                            _setDraftEditor(false);
+                          } else if (sendToolbarOpen) {
+                            _dismissSendToolbar();
+                          } else {
+                            _dismissSlashPalette();
+                          }
+                        }
+                      },
+                      child: PaletteSwitcher(
+                        active: mention || content != null,
+                        child: mention
+                            ? MentionPicker(key: const ValueKey('mention'), controller: _mentions)
+                            : content == null
+                            ? const SizedBox(key: ValueKey('none'), width: double.infinity)
+                            : TextFieldTapRegion(
+                                key: ValueKey(content is PaletteHint),
+                                groupId: _composerGroup,
+                                onTapOutside: (_) => _dismissSlashPalette(),
+                                child: SlashPalette(content: content, onPick: _pick),
+                              ),
+                      ),
+                    );
+                  },
+                ),
+                composer: [
+                  // Banners are capsules too: the pet stands on
+                  // the topmost one (an empty slot is 0 high).
+                  PetPerch(
+                    kind: PerchKind.banner,
+                    child: SmoothSize(
+                      duration: AppMotion.of(context, AppMotion.standard),
+                      curve: AppMotion.std,
+                      alignment: Alignment.bottomCenter,
+                      child: connected && sessionId != null && !(chat?.controlReady ?? true)
+                          ? Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: ErrorBanner(
+                                maxLines: null,
+                                info: !(chat?.streamLost ?? false),
+                                message: chat?.streamLost ?? false
+                                    ? chat?.syncError ?? l10n.stateChatSyncInterrupted
+                                    : l10n.stateChatSynchronizing,
+                                action: chat?.resyncing ?? false
+                                    ? null
+                                    : (
+                                        label: l10n.stateChatSyncRetry,
+                                        onPressed: () {
+                                          unawaited(ref.read(chatProvider(sessionId).notifier).resync());
+                                        },
+                                      ),
+                              ),
+                            )
+                          : error == null && notice == null
+                          ? const SizedBox(width: double.infinity)
+                          : notice != null
+                          ? Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: ErrorBanner(
+                                info: true,
+                                message: notice,
+                                onDismiss: () => ref.read(chatProvider(sessionId!).notifier).dismissNotice(),
+                              ),
+                            )
+                          : Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: ErrorBanner(
+                                message: error!,
+                                details: errorDetail,
+                                onDismiss: () {
+                                  if (sessionId == null) {
+                                    setState(() => _localError = null);
+                                  } else if (modelDefaultWarning) {
+                                    ref.read(chatProvider(sessionId).notifier).dismissDefaultModelSaveWarning();
+                                  } else {
+                                    ref.read(chatProvider(sessionId).notifier).dismissError();
+                                  }
+                                },
+                              ),
+                            ),
+                    ),
                   ),
-                  LayoutId(
-                    id: _Slot.pluginOverlay,
-                    child: ClipRect(
-                      child: MediaQuery(
-                        // The layout already reserves the native chrome and keyboard.
-                        data: MediaQuery.of(context).copyWith(padding: EdgeInsets.zero, viewInsets: EdgeInsets.zero),
-                        child: PluginOverlayLayer(sessionId: sessionId),
+                  PetPerch(
+                    kind: PerchKind.banner,
+                    child: SmoothSize(
+                      duration: AppMotion.of(context, AppMotion.standard),
+                      curve: AppMotion.std,
+                      alignment: Alignment.bottomCenter,
+                      child: connected ? const _BalanceBannerSlot() : const SizedBox(width: double.infinity),
+                    ),
+                  ),
+                  // Safe mode / trial banner; draws nothing otherwise.
+                  const PetPerch(
+                    kind: PerchKind.banner,
+                    child: SafeModeBanner(padding: EdgeInsets.only(bottom: 8)),
+                  ),
+                  const PetPerch(
+                    kind: PerchKind.banner,
+                    child: RootMaintenanceBanner(padding: EdgeInsets.only(bottom: 8)),
+                  ),
+                  PetPerch(
+                    kind: PerchKind.banner,
+                    child: SmoothSize(
+                      duration: AppMotion.of(context, AppMotion.standard),
+                      curve: AppMotion.std,
+                      alignment: Alignment.bottomCenter,
+                      child: connected && sessionId != null
+                          ? UnknownResultsBanner(sessionId: sessionId, padding: const EdgeInsets.only(bottom: 8))
+                          : const SizedBox(width: double.infinity),
+                    ),
+                  ),
+                  SmoothSize(
+                    duration: AppMotion.of(context, AppMotion.standard),
+                    curve: AppMotion.std,
+                    alignment: Alignment.bottomCenter,
+                    child: sessionId != null && !readOnly
+                        ? PhoneSkillBanner(sessionId: sessionId, padding: const EdgeInsets.only(bottom: 8))
+                        : const SizedBox(width: double.infinity),
+                  ),
+                  SmoothSize(
+                    duration: AppMotion.of(context, AppMotion.standard),
+                    curve: AppMotion.std,
+                    alignment: Alignment.bottomLeft,
+                    child: switch (pillsInCapsules ? null : composerPills) {
+                      final pill? => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: PetPerch(kind: PerchKind.banner, child: pill),
+                        ),
+                      ),
+                      null => const SizedBox(width: double.infinity),
+                    },
+                  ),
+                  // The status bars as one deck: the todo and
+                  // goal bars (official input dock), the
+                  // activity strip, a plugin's status line;
+                  // each zero high when empty. Folded, they take
+                  // one row (dock_stack.dart). They fold away
+                  // while a phone on its side types.
+                  DockAside(
+                    aside: typing,
+                    child: BackdropGroup(
+                      child: DockStack(
+                        cards: [
+                          ...nativeDockSlots(sessionId: sessionId, backend: 'dsh', visible: !readOnly),
+                          if (sessionId != null) ...[
+                            TimelineDockSlot(sessionId: sessionId),
+                            TodoDockSlot(sessionId: sessionId),
+                            GoalDockSlot(sessionId: sessionId),
+                            ActivityStripSlot(
+                              sessionId: sessionId,
+                              onTap: () => _openRunningTrajectory(sessionId),
+                              // The todo bar shows it, unless it is folded behind the strip.
+                              todoProgress: ref.watch(dockFoldedProvider),
+                            ),
+                          ],
+                          // It gives the activity strip its place while a reply generates.
+                          if (!readOnly) ComposerStripSlot(sessionId: sessionId, visible: !running),
+                        ],
+                        accessory: pillsBesideStrip
+                            ? _stripRisk(sessionId, autoApprove: chat?.autoApprove ?? false)
+                            : null,
                       ),
                     ),
                   ),
-                  // The page's own backdrop again under the composer area: content
-                  // scrolled behind the composer and strip fades into it, so the
-                  // gaps between them show the background, never a sliver of text.
-                  // Solid from 6 below the column's top; the fade above stays inside
-                  // the list's 8dp bottom padding, so the last message is untouched.
-                  LayoutId(
-                    id: _Slot.veil,
-                    child: BackdropVeil(solidHeight: _veilHeight),
-                  ),
-                  LayoutId(
-                    id: _Slot.header,
-                    child: _HeaderAside(
+                  // The capsules (ui.json's and plugins'), led
+                  // by the chat's pills; they step aside while a
+                  // reply generates; nothing at all without any.
+                  if (!readOnly)
+                    DockAside(
                       aside: typing,
-                      child: ChatHeader(
-                        scrolledUnder: sessionId == null ? null : _scrolledUnder,
-                        title: title,
-                        status: status,
-                        sessionStatus: local ? null : sessionStatus,
-                        detail: headerDetails.isEmpty ? null : headerDetails.join(' · '),
-                        onOpenDrawer: widget.onOpenDrawer,
-                        onNewChat: sessionId == null || isChild
-                            ? null
-                            : () {
-                                Feel.tick();
-                                ref.read(currentSessionProvider.notifier).select(null);
-                              },
-                        onCall: isChild ? null : _callFromHeader,
-                        // The title pill opens the whole session's details (on a
-                        // wide window it folds and unfolds the panel beside us).
-                        onTitleTap: sessionId == null
-                            ? null
-                            : () => SessionDetailPage.open(context, sessionId, toggle: true),
-                        // A phone's conversation has no room for it beside its title: the
-                        // model is shown and picked at the composer's foot while typing.
-                        // A new chat's title is only 「新对话」, so the model takes the
-                        // header's right like on a wide window — picked before typing,
-                        // once there is an engine to send to.
-                        trailing: narrow && (sessionId != null || !connected)
-                            ? null
-                            : ModelChip(
-                                selection: sessionId == null ? pendingModel : chat?.model,
-                                onSelected: _modelTarget(),
-                                grouped: true,
-                              ),
+                      child: NativeComposerBar(
+                        sessionId: sessionId,
+                        visible: !running,
+                        leading: pillsInCapsules ? composerPills : null,
+                        strip: false,
                       ),
                     ),
-                  ),
-                  LayoutId(
-                    id: _Slot.palette,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: AppSpace.floatingWidth),
-                        child: ListenableBuilder(
-                          listenable: Listenable.merge([_slashDraft, _mentions]),
-                          builder: (context, _) {
-                            // The `@` word at the caret wins over a "/" line.
-                            final live = connected && !readOnly;
-                            final mention = live && _mentions.isOpen;
-                            final content = live && !mention ? _slashContent(commands) : null;
-                            // The pet steps aside while a panel is up.
-                            return PopScope<Object?>(
-                              canPop: content == null,
-                              onPopInvokedWithResult: (didPop, _) {
-                                if (!didPop) _dismissSlashPalette();
-                              },
-                              child: PetCover(
-                                active: mention || content != null,
-                                child: AnimatedSwitcher(
-                                  duration: AppMotion.of(context, AppMotion.quick),
-                                  switchInCurve: AppMotion.enter,
-                                  switchOutCurve: AppMotion.exit,
-                                  transitionBuilder: (child, animation) => FadeTransition(
-                                    opacity: animation,
-                                    child: ScaleTransition(
-                                      alignment: Alignment.bottomCenter,
-                                      scale: Tween(begin: 0.96, end: 1.0).animate(animation),
-                                      child: child,
-                                    ),
-                                  ),
-                                  child: mention
-                                      ? MentionPicker(key: const ValueKey('mention'), controller: _mentions)
-                                      : content == null
-                                      ? const SizedBox(key: ValueKey('none'), width: double.infinity)
-                                      : TextFieldTapRegion(
-                                          key: ValueKey(content is PaletteHint),
-                                          groupId: _composerGroup,
-                                          onTapOutside: (_) => _dismissSlashPalette(),
-                                          child: SlashPalette(content: content, onPick: _pick),
-                                        ),
+                  if (_preparedPhoneSkill case final prepared?)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: GlassSurface(
+                        tier: GlassTier.card,
+                        borderRadius: AppShape.radiusLg,
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(l10n.phoneSkillReplayReview, style: Theme.of(context).textTheme.titleSmall),
+                            const SizedBox(height: 6),
+                            SelectableText(prepared.text, style: Theme.of(context).textTheme.bodyMedium),
+                            const SizedBox(height: 10),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                TextButton(
+                                  onPressed: _phoneSkillSending ? null : () => setState(_dropPreparedPhoneSkill),
+                                  child: Text(l10n.commonClose),
                                 ),
-                              ),
-                            );
-                          },
+                                const SizedBox(width: 8),
+                                FilledButton(
+                                  onPressed: _phoneSkillSending || readOnly || !connected ? null : _sendPhoneSkill,
+                                  child: Text(l10n.phoneSkillReplayQueue),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                  ),
-                  LayoutId(
-                    id: _Slot.composer,
-                    child: SafeArea(
-                      top: false,
-                      minimum: const EdgeInsets.only(bottom: 8),
-                      child: Padding(
-                        // A little air above the (transparent) gesture bar;
-                        // 12 at the sides like the header's keys above.
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: AppSpace.floatingWidth),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                // Banners are capsules too: the pet stands on
-                                // the topmost one (an empty slot is 0 high).
-                                PetPerch(
-                                  kind: PerchKind.banner,
-                                  child: SmoothSize(
-                                    duration: AppMotion.of(context, AppMotion.standard),
-                                    curve: AppMotion.std,
-                                    alignment: Alignment.bottomCenter,
-                                    child: connected && sessionId != null && !(chat?.controlReady ?? true)
-                                        ? Padding(
-                                            padding: const EdgeInsets.only(bottom: 8),
-                                            child: ErrorBanner(
-                                              maxLines: null,
-                                              info: !(chat?.streamLost ?? false),
-                                              message: chat?.streamLost ?? false
-                                                  ? chat?.syncError ?? l10n.stateChatSyncInterrupted
-                                                  : l10n.stateChatSynchronizing,
-                                              action: chat?.resyncing ?? false
-                                                  ? null
-                                                  : (
-                                                      label: l10n.stateChatSyncRetry,
-                                                      onPressed: () {
-                                                        unawaited(ref.read(chatProvider(sessionId).notifier).resync());
-                                                      },
-                                                    ),
-                                            ),
-                                          )
-                                        : error == null && notice == null
-                                        ? const SizedBox(width: double.infinity)
-                                        : notice != null
-                                        ? Padding(
-                                            padding: const EdgeInsets.only(bottom: 8),
-                                            child: ErrorBanner(
-                                              info: true,
-                                              message: notice,
-                                              onDismiss: () =>
-                                                  ref.read(chatProvider(sessionId!).notifier).dismissNotice(),
-                                            ),
-                                          )
-                                        : Padding(
-                                            padding: const EdgeInsets.only(bottom: 8),
-                                            child: ErrorBanner(
-                                              message: error!,
-                                              onDismiss: () {
-                                                if (sessionId == null) {
-                                                  setState(() => _localError = null);
-                                                } else if (modelDefaultWarning) {
-                                                  ref
-                                                      .read(chatProvider(sessionId).notifier)
-                                                      .dismissDefaultModelSaveWarning();
-                                                } else {
-                                                  ref.read(chatProvider(sessionId).notifier).dismissError();
-                                                }
-                                              },
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                                PetPerch(
-                                  kind: PerchKind.banner,
-                                  child: SmoothSize(
-                                    duration: AppMotion.of(context, AppMotion.standard),
-                                    curve: AppMotion.std,
-                                    alignment: Alignment.bottomCenter,
-                                    child: connected
-                                        ? const _BalanceBannerSlot()
-                                        : const SizedBox(width: double.infinity),
-                                  ),
-                                ),
-                                // Safe mode / trial banner; draws nothing otherwise.
-                                const PetPerch(
-                                  kind: PerchKind.banner,
-                                  child: SafeModeBanner(padding: EdgeInsets.only(bottom: 8)),
-                                ),
-                                PetPerch(
-                                  kind: PerchKind.banner,
-                                  child: SmoothSize(
-                                    duration: AppMotion.of(context, AppMotion.standard),
-                                    curve: AppMotion.std,
-                                    alignment: Alignment.bottomCenter,
-                                    child: connected && sessionId != null
-                                        ? UnknownResultsBanner(
-                                            sessionId: sessionId,
-                                            padding: const EdgeInsets.only(bottom: 8),
-                                          )
-                                        : const SizedBox(width: double.infinity),
-                                  ),
-                                ),
-                                SmoothSize(
-                                  duration: AppMotion.of(context, AppMotion.standard),
-                                  curve: AppMotion.std,
-                                  alignment: Alignment.bottomCenter,
-                                  child: sessionId != null && !readOnly
-                                      ? PhoneSkillBanner(sessionId: sessionId, padding: const EdgeInsets.only(bottom: 8))
-                                      : const SizedBox(width: double.infinity),
-                                ),
-                                SmoothSize(
-                                  duration: AppMotion.of(context, AppMotion.standard),
-                                  curve: AppMotion.std,
-                                  alignment: Alignment.bottomLeft,
-                                  child: switch (pillsInCapsules ? null : composerPills) {
-                                    final pill? => Padding(
-                                      padding: const EdgeInsets.only(bottom: 8),
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: PetPerch(kind: PerchKind.banner, child: pill),
-                                      ),
-                                    ),
-                                    null => const SizedBox(width: double.infinity),
-                                  },
-                                ),
-                                // The status bars as one deck: the todo and
-                                // goal bars (official input dock), the
-                                // activity strip, a plugin's status line;
-                                // each zero high when empty. Folded, they take
-                                // one row (dock_stack.dart). They fold away
-                                // while a phone on its side types.
-                                _DockAside(
-                                  aside: typing,
-                                  child: BackdropGroup(
-                                    child: DockStack(
-                                      cards: [
-                                        if (sessionId != null) ...[
-                                          TodoDockSlot(sessionId: sessionId),
-                                          GoalDockSlot(sessionId: sessionId),
-                                          ActivityStripSlot(
-                                            sessionId: sessionId,
-                                            onTap: () => _openRunningTrajectory(sessionId),
-                                            // The todo bar shows it, unless it is folded behind the strip.
-                                            todoProgress: ref.watch(dockFoldedProvider),
-                                          ),
-                                        ],
-                                        // It gives the activity strip its place while a reply generates.
-                                        if (!readOnly) ComposerStripSlot(sessionId: sessionId, visible: !running),
-                                      ],
-                                      accessory: pillsBesideStrip
-                                          ? _stripRisk(sessionId, autoApprove: chat?.autoApprove ?? false)
-                                          : null,
-                                    ),
-                                  ),
-                                ),
-                                // The capsules (ui.json's and plugins'), led
-                                // by the chat's pills; they step aside while a
-                                // reply generates; nothing at all without any.
-                                if (!readOnly)
-                                  _DockAside(
-                                    aside: typing,
-                                    child: NativeComposerBar(
-                                      sessionId: sessionId,
-                                      visible: !running,
-                                      leading: pillsInCapsules ? composerPills : null,
-                                      strip: false,
-                                    ),
-                                  ),
-                                if (_preparedPhoneSkill case final prepared?)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: GlassSurface(
-                                      tier: GlassTier.card,
-                                      borderRadius: AppShape.radiusLg,
-                                      padding: const EdgeInsets.all(14),
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            l10n.phoneSkillReplayReview,
-                                            style: Theme.of(context).textTheme.titleSmall,
-                                          ),
-                                          const SizedBox(height: 6),
-                                          SelectableText(
-                                            prepared.text,
-                                            style: Theme.of(context).textTheme.bodyMedium,
-                                          ),
-                                          const SizedBox(height: 10),
-                                          Row(
-                                            mainAxisAlignment: MainAxisAlignment.end,
-                                            children: [
-                                              TextButton(
-                                                onPressed: _phoneSkillSending
-                                                    ? null
-                                                    : () => setState(_dropPreparedPhoneSkill),
-                                                child: Text(l10n.commonClose),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              FilledButton(
-                                                onPressed: _phoneSkillSending || readOnly || !connected
-                                                    ? null
-                                                    : _sendPhoneSkill,
-                                                child: Text(l10n.phoneSkillReplayQueue),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                if (readOnly)
-                                  const ReadOnlyBar()
-                                else
-                                  Composer(
-                                    hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
-                                    // The send sound plays from _send, once the message has gone.
-                                    sendSound: false,
-                                    controller: _input,
-                                    groupId: _composerGroup,
-                                    // The page's context: Scaffold drops the keyboard inset below.
-                                    maxLines: Composer.linesFor(context),
-                                    focusNode: _focus,
-                                    connected: connected,
-                                    running: chat?.running ?? false,
-                                    stopping: chat?.stopping ?? false,
-                                    sessionReady: chat?.controlReady ?? true,
-                                    busy: _creating != null || _syncWait != null,
-                                    // The header, the tool row and the strip
-                                    // already say an approval waits: the hint
-                                    // stays the plain one.
-                                    waiting: approval != null || question != null,
-                                    modeLabel: question == null
-                                        ? null
-                                        : answerInComposer
-                                        ? l10n.chatAnswerMode
-                                        : l10n.chatMessageMode,
-                                    waitHint: approval != null
-                                        ? null
-                                        : answerInComposer
-                                        ? l10n.chatAnswerHint
-                                        : question != null
-                                        ? l10n.commonWaitingAnswer
-                                        : null,
-                                    placeholder: generate == null
-                                        ? null
-                                        : _editing && !generate.isVideo
-                                        ? l10n.mediaHintEdit
-                                        : generate.isVideo
-                                        ? l10n.mediaHintVideo
-                                        : l10n.mediaHintImage,
-                                    onSend: _send,
-                                    onSendOptions: chat?.controlReady ?? true ? _sendOptions : null,
-                                    voice: _voice,
-                                    onKeyEvent: _composerKey,
-                                    onContentInserted: connected ? _pasteContent : null,
-                                    onStop: _stop,
-                                    hasAttachments: _drafts.isNotEmpty,
-                                    leading: AttachButton(onPressed: connected ? _attach : null),
-                                    keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
-                                    footer: _composerOpens(context) && !isChild
-                                        ? ComposerModelPill(
-                                            selection: sessionId == null ? pendingModel : chat?.model,
-                                            onSelected: _modelTarget(),
-                                          )
-                                        : null,
-                                    tray: ComposerTrayStack.maybe(
-                                      quote: switch (quote) {
-                                        final quote? => QuoteChip(
-                                          quote: quote,
-                                          onRemove: () => ref.read(composerQuoteProvider.notifier).clear(_draftKey),
-                                        ),
-                                        null => null,
-                                      },
-                                      attachments: _drafts.isEmpty
-                                          ? null
-                                          : ComposerTray(
-                                              items: _drafts,
-                                              onRemove: _removeDraft,
-                                              labels: frameLabels(generate, generateModel, _drafts.length),
-                                            ),
-                                    ),
-                                    accessory: sessionId == null || contextFraction == null
-                                        ? null
-                                        : ContextRing(
-                                            fraction: contextFraction,
-                                            onTap: () => _openUsage(sessionId, chat?.model),
-                                          ),
-                                  ),
-                              ],
+                  if (readOnly)
+                    const ReadOnlyBar()
+                  else
+                    PetCover(
+                      active:
+                          _sendToolbar != null &&
+                          connected &&
+                          (chat?.running ?? false) &&
+                          AppMotion.dynamicToolbar(context),
+                      child: ExpandableToolbar(
+                        expanded:
+                            _sendToolbar != null &&
+                            connected &&
+                            (chat?.running ?? false) &&
+                            AppMotion.dynamicToolbar(context),
+                        expandUpward: true,
+                        gap: 8,
+                        tapGroupId: _composerGroup,
+                        decoratePanel: false,
+                        deferEscapeToFocus: _focus,
+                        onDismiss: _dismissSendToolbar,
+                        panel: SendModeToolbar(onPick: _pickSendToolbarMode, onDictate: _dictateMore),
+                        bar: Composer(
+                          // Same-host reconnects must not detach an active hold or its editor.
+                          key: ValueKey((host, sessionId)),
+                          fullscreen: _fullscreenDraft,
+                          onFullscreenChanged: _setDraftEditor,
+                          hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
+                          // The send sound plays from _send, once the message has gone.
+                          sendSound: false,
+                          controller: _input,
+                          groupId: _composerGroup,
+                          // The page's context: Scaffold drops the keyboard inset below.
+                          maxLines: Composer.linesFor(context),
+                          focusNode: _focus,
+                          connected: connected,
+                          running: chat?.running ?? false,
+                          stopping: chat?.stopping ?? false,
+                          sessionReady: chat?.controlReady ?? true,
+                          busy: _creating != null || _syncWait != null,
+                          // The header, the tool row and the strip
+                          // already say an approval waits: the hint
+                          // stays the plain one.
+                          waiting: approval != null || question != null,
+                          modeLabel: question == null
+                              ? null
+                              : answerInComposer
+                              ? l10n.chatAnswerMode
+                              : l10n.chatMessageMode,
+                          waitHint: approval != null
+                              ? null
+                              : answerInComposer
+                              ? l10n.chatAnswerHint
+                              : question != null
+                              ? l10n.commonWaitingAnswer
+                              : null,
+                          placeholder: generate == null
+                              ? null
+                              : _editing && !generate.isVideo
+                              ? l10n.mediaHintEdit
+                              : generate.isVideo
+                              ? l10n.mediaHintVideo
+                              : l10n.mediaHintImage,
+                          onSend: _send,
+                          onSendOptions: chat?.controlReady ?? true ? _sendOptions : null,
+                          voice: _voice,
+                          onKeyEvent: _composerKey,
+                          onContentInserted: connected ? _pasteContent : null,
+                          onDesktopPaste: isDesktop && connected ? _pasteDesktop : null,
+                          hasDesktopClipboardAttachment:
+                              isDesktop && connected ? () => ref.read(desktopClipboardProvider).hasAttachment() : null,
+                          onStop: _stop,
+                          hasAttachments: _drafts.isNotEmpty,
+                          leading: TextFieldTapRegion(
+                            groupId: _composerGroup,
+                            child: AttachButton(
+                              onPressed: connected ? _attach : null,
+                              onExpand: _creating == null && _syncWait == null ? () => _setDraftEditor(true) : null,
+                              contextFraction: contextFraction,
                             ),
+                          ),
+                          keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+                          footer: viewport.composerOpens && !isChild
+                              ? ComposerModelPill(
+                                  selection: sessionId == null ? pendingModel : chat?.model,
+                                  onSelected: _modelTarget(),
+                                )
+                              : null,
+                          tray: ComposerTrayStack.maybe(
+                            quote: switch (quote) {
+                              final quote? => QuoteChip(
+                                quote: quote,
+                                onRemove: () {
+                                  _dismissSendToolbar();
+                                  ref.read(composerQuoteProvider.notifier).clear(_draftKey);
+                                },
+                              ),
+                              null => null,
+                            },
+                            attachments: _drafts.isEmpty
+                                ? null
+                                : ComposerTray(
+                                    items: _drafts,
+                                    onRemove: _removeDraft,
+                                    labels: frameLabels(generate, generateModel, _drafts.length),
+                                  ),
                           ),
                         ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -2470,7 +2705,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         ),
       ),
     );
-    return UiTrace(scope: 'chat', child: screen);
+    final droppable = DesktopDropOverlay(
+      enabled: connected && !readOnly,
+      imagesOnly: !canStageFiles(ref.read(activeConnectionProvider).value, host),
+      onDrop: (paths) => unawaited(_dropFiles(paths)),
+      child: screen,
+    );
+    return UiTrace(scope: 'chat', child: droppable);
   }
 
   /// What sits on the composer's top-left edge: 「自动允许中 ×」 while this
@@ -2582,13 +2823,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 }
 
 /// The chat screen's composer, lent to plugin controls and capsules.
-class _ChatComposerHost implements NativeComposerHost {
+class _ChatComposerHost implements NativeAttachmentComposerHost, NativeBackendComposerHost {
   _ChatComposerHost(this._state);
 
   final _ChatScreenState _state;
 
   @override
   String? get sessionId => _state.ref.read(currentSessionProvider);
+
+  @override
+  String get backend => 'dsh';
 
   @override
   Object get draftOwner => _state._draftScope;
@@ -2598,6 +2842,23 @@ class _ChatComposerHost implements NativeComposerHost {
 
   @override
   void insert(String text) => _state._insertText(text);
+
+  @override
+  void attach(List<DraftAttachment> drafts) => _state._addPluginDrafts(drafts);
+
+  @override
+  String? replyMessageId(Object item) {
+    final sid = sessionId;
+    if (sid == null || item is! AssistantChatItem) return null;
+    return _state.ref.read(chatProvider(sid).notifier).replyMessageId(item);
+  }
+
+  @override
+  String? userMessageId(Object item) {
+    final sid = sessionId;
+    if (sid == null || item is! UserChatItem) return null;
+    return _state.ref.read(chatProvider(sid).notifier).userMessageId(item);
+  }
 
   @override
   BuildContext? get context => _state.mounted ? _state.context : null;
@@ -2615,212 +2876,42 @@ class _BalanceBannerSlot extends ConsumerWidget {
   }
 }
 
-/// The dock (todo / goal bars, the run strip) folding toward the composer
-/// while a phone on its side types ([aside]).
-///
-/// Nothing but pass-through boxes at rest (no clip, no layer): the bars'
-/// shadows and shared glass stay as they are, and the bars stay mounted, so
-/// an open checklist is still open when the keyboard goes.
-class _DockAside extends StatefulWidget {
-  const _DockAside({required this.aside, required this.child});
+/// Strips outer padding and keyboard viewInsets for [PluginOverlayLayer] inside
+/// its own build scope so [ChatScreen.build] does not subscribe to [MediaQuery.of].
+class _ZeroInsetPluginOverlay extends StatelessWidget {
+  const _ZeroInsetPluginOverlay({required this.sessionId});
 
-  final bool aside;
-  final Widget child;
+  final String? sessionId;
 
   @override
-  State<_DockAside> createState() => _DockAsideState();
-}
-
-class _DockAsideState extends State<_DockAside> with SingleTickerProviderStateMixin {
-  late final AnimationController _shown = AnimationController(vsync: this, value: widget.aside ? 0 : 1);
-  late final Animation<double> _height = CurvedAnimation(parent: _shown, curve: AppMotion.std);
-
-  @override
-  void didUpdateWidget(_DockAside oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.aside == oldWidget.aside) return;
-    _shown.duration = AppMotion.of(context, AppMotion.standard);
-    if (widget.aside) {
-      _shown.reverse();
-    } else {
-      _shown.forward();
-    }
-  }
-
-  @override
-  void dispose() {
-    _shown.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _height,
-    child: widget.child,
-    builder: (context, child) {
-      final t = _height.value;
-      return IgnorePointer(
-        ignoring: widget.aside,
-        child: ExcludeSemantics(
-          excluding: t == 0,
-          child: TickerMode(
-            enabled: t > 0,
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              heightFactor: t,
-              // Gone before the space closes, so nothing shows over the
-              // chat while it folds.
-              child: Opacity(opacity: ((t - 0.4) / 0.6).clamp(0.0, 1.0), child: child),
-            ),
-          ),
-        ),
-      );
-    },
+  Widget build(BuildContext context) => ClipRect(
+    child: MediaQuery(
+      // The layout already reserves the native chrome and keyboard.
+      data: MediaQuery.of(context).copyWith(padding: EdgeInsets.zero, viewInsets: EdgeInsets.zero),
+      child: PluginOverlayLayer(sessionId: sessionId),
+    ),
   );
 }
 
-/// The header, stepping aside ([aside]) for the keyboard on a phone on its
-/// side: it fades and lifts away, and a plain fade under the status bar
-/// takes its place so the chat scrolling up there still reads cleanly.
-class _HeaderAside extends StatelessWidget {
-  const _HeaderAside({required this.aside, required this.child});
+/// Captures the exact draft & connection ownership when opening the send-mode menu.
+class _SendToolbarIntent {
+  const _SendToolbarIntent({
+    required this.scope,
+    required this.sessionId,
+    required this.client,
+    required this.generation,
+    required this.readyNumber,
+    required this.text,
+    required this.drafts,
+    required this.quote,
+  });
 
-  final bool aside;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final duration = AppMotion.of(context, AppMotion.standard);
-    return Stack(
-      // The header's own fade runs past its bar.
-      clipBehavior: Clip.none,
-      children: [
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          child: IgnorePointer(
-            child: AnimatedOpacity(
-              opacity: aside ? 1 : 0,
-              duration: duration,
-              curve: AppMotion.std,
-              child: TopFade(height: MediaQuery.paddingOf(context).top + 12),
-            ),
-          ),
-        ),
-        IgnorePointer(
-          ignoring: aside,
-          child: ExcludeSemantics(
-            excluding: aside,
-            child: AnimatedSlide(
-              offset: aside ? const Offset(0, -0.2) : Offset.zero,
-              duration: duration,
-              curve: AppMotion.std,
-              child: AnimatedOpacity(opacity: aside ? 0 : 1, duration: duration, curve: AppMotion.std, child: child),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-enum _Slot { body, pluginOverlay, veil, header, palette, composer }
-
-/// 整页布局:先排输入条区域,挂在它上沿的东西(列表的下沿、底色遮罩、
-/// 斜杠面板)在同一次布局里跟上。
-///
-/// 不走「帧后报高度、下一帧再 setState」:那样胶囊升起 / 收回的每一帧列表
-/// 都晚一拍,最后一条消息和胶囊之间时而压住、时而露出一道缝。
-class _ChatLayout extends MultiChildLayoutDelegate {
-  _ChatLayout(this.veilHeight);
-
-  /// 列表视口伸到输入条上沿以下的距离:底色在那里已经是实心,看不见裁切。
-  static const overlap = 6.0;
-
-  /// 斜杠面板离屏幕两边、离输入条上沿的距离。
-  static const _side = 12.0;
-  static const _gap = 6.0;
-
-  /// 写给底色遮罩:从输入条上沿往下 [overlap] 起实心,到页面底。遮罩在
-  /// 布局之后才画,这一帧就按新高度画。
-  final ValueNotifier<double> veilHeight;
-
-  @override
-  void performLayout(Size size) {
-    final width = size.width;
-    // Height unbounded, as under a bottom-anchored Positioned: the slots
-    // shrink-wrap their content (their Centers would fill a bounded height).
-    final along = BoxConstraints(minWidth: width, maxWidth: width);
-    final composer = layoutChild(_Slot.composer, along);
-    final top = size.height - composer.height;
-    positionChild(_Slot.composer, Offset(0, top));
-    veilHeight.value = math.max(0, composer.height - overlap);
-
-    layoutChild(_Slot.body, BoxConstraints.tight(Size(width, math.max(0, top + overlap))));
-    positionChild(_Slot.body, Offset.zero);
-    layoutChild(_Slot.veil, BoxConstraints.tight(size));
-    positionChild(_Slot.veil, Offset.zero);
-    final header = layoutChild(_Slot.header, along);
-    positionChild(_Slot.header, Offset.zero);
-    // Web content cannot paint or receive touches on native navigation/input.
-    layoutChild(_Slot.pluginOverlay, BoxConstraints.tight(Size(width, math.max(0, top - header.height))));
-    positionChild(_Slot.pluginOverlay, Offset(0, header.height));
-
-    final paletteWidth = math.max(0.0, width - 2 * _side);
-    final palette = layoutChild(_Slot.palette, BoxConstraints(minWidth: paletteWidth, maxWidth: paletteWidth));
-    positionChild(_Slot.palette, Offset(_side, top - _gap - palette.height));
-    if (uiTraceEnabled) {
-      uiTrace('chat', 'slots', {
-        'width': size.width,
-        'height': size.height,
-        'composerHeight': composer.height,
-        'composerTop': top,
-        'bodyHeight': math.max(0, top + overlap),
-        'paletteHeight': palette.height,
-      });
-    }
-  }
-
-  @override
-  bool shouldRelayout(_ChatLayout oldDelegate) => oldDelegate.veilHeight != veilHeight;
-}
-
-/// Applies the 对话字号 setting to chat content only (header and composer
-/// keep the system size), on top of the system font scale.
-class _ChatTextScale extends ConsumerWidget {
-  const _ChatTextScale({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final factor = ref.watch(settingsProvider.select((s) => s.chatTextScale));
-    if (factor == 1.0) return child;
-    final media = MediaQuery.of(context);
-    return MediaQuery(
-      data: media.copyWith(textScaler: _ChatScaler(media.textScaler, factor)),
-      child: child,
-    );
-  }
-}
-
-/// The chat size on top of the system's: Android 14 scales large text less
-/// than small, and that curve is kept.
-class _ChatScaler extends TextScaler {
-  const _ChatScaler(this.base, this.factor);
-  final TextScaler base;
-  final double factor;
-
-  @override
-  double scale(double fontSize) => base.scale(fontSize) * factor;
-
-  @override
-  double get textScaleFactor => scale(1);
-
-  @override
-  bool operator ==(Object other) => other is _ChatScaler && other.base == base && other.factor == factor;
-
-  @override
-  int get hashCode => Object.hash(base, factor);
+  final Object scope;
+  final String sessionId;
+  final DshClient? client;
+  final MuxGeneration? generation;
+  final int? readyNumber;
+  final String text;
+  final List<DraftAttachment> drafts;
+  final String? quote;
 }

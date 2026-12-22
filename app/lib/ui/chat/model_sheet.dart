@@ -16,12 +16,13 @@ import '../../l10n/l10n.dart';
 import '../../state/models_state.dart';
 import '../../state/settings_state.dart';
 import '../common/app_sheet.dart';
+import '../common/edge_fade.dart';
 import '../common/empty_view.dart';
-import '../common/fluid_bits.dart';
 import '../common/pressable.dart';
 import '../common/segmented_pill.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/smooth_size.dart';
+import '../common/text_scramble.dart';
 import '../common/read_list_status.dart';
 import '../common/ui_trace.dart';
 import '../onboarding/api_key_page.dart';
@@ -31,10 +32,16 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'composer.dart';
 
-/// 模型名的短写:去掉 "DeepSeek-" 前缀,连字符换空格,首字母大写。
-/// `DeepSeek-V4-Pro` → `V4 Pro`。
+/// 模型名的短写:去掉重复的厂商路径(`deepseek/deepseek-…`)和 "DeepSeek-" 前缀,连字符换空格,
+/// 首字母大写。`DeepSeek-V4-Pro` → `V4 Pro`;`deepseek/deepseek-v4.1-flash` → `V4.1 Flash`。
+/// 别的厂商路径留着:`a/shared` 和 `b/shared` 还分得开。
 String shortModelName(String raw) {
-  final stripped = raw.replaceFirst(RegExp(r'^deepseek[-_ ]?', caseSensitive: false), '');
+  final slash = raw.indexOf('/');
+  final vendor = slash > 0 ? raw.substring(0, slash).toLowerCase() : null;
+  final name = vendor != null && raw.substring(slash + 1).toLowerCase().startsWith(vendor)
+      ? raw.substring(slash + 1)
+      : raw;
+  final stripped = name.replaceFirst(RegExp(r'^deepseek[-_ ]?', caseSensitive: false), '');
   final words = stripped
       .split(RegExp(r'[-_ ]+'))
       .where((w) => w.isNotEmpty)
@@ -72,8 +79,6 @@ class ComposerModelPill extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final catalog = ref.watch(currentModelCatalogProvider);
     final effective = selection ?? catalog?.defaultSelection;
     final effort = effective?.reasoningEffort;
@@ -83,19 +88,41 @@ class ComposerModelPill extends ConsumerWidget {
       Composer.prepareFooterAction(context);
       showModelSheet(context, current: effective, onSelected: onSelected);
     }
-    return Semantics(
-      button: true,
-      label: [
+
+    return ComposerFootPill(
+      label: label,
+      semanticsLabel: [
         l10n.viewModelLabel(name),
         if (effort != null) l10n.viewModelEffortLabel(effortLabel(effort)),
       ].join(l10n.viewListSeparator),
-      excludeSemantics: true,
       onTap: open,
+    );
+  }
+}
+
+/// The model's words at the composer's foot on a phone, as wide as they are;
+/// DSH's model and an external agent's look the same here.
+class ComposerFootPill extends StatelessWidget {
+  const ComposerFootPill({super.key, required this.label, required this.semanticsLabel, required this.onTap});
+
+  final String label;
+  final String semanticsLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Semantics(
+      button: true,
+      label: semanticsLabel,
+      excludeSemantics: true,
+      onTap: onTap,
       child: Pressable(
         behavior: HitTestBehavior.translucent,
         child: InkResponse(
           key: const ValueKey('composer-model'),
-          onTap: open,
+          onTap: onTap,
           highlightShape: BoxShape.rectangle,
           borderRadius: AppShape.radiusLg,
           child: Container(
@@ -110,17 +137,14 @@ class ComposerModelPill extends ConsumerWidget {
                 duration: AppMotion.of(context, AppMotion.quick),
                 curve: AppMotion.std,
                 alignment: AlignmentDirectional.centerStart,
-                child: FluidTextSwap(
-                  value: label,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontSize: 12.5,
-                      color: colors.onSurface,
-                      fontWeight: FontWeight.w400,
-                    ),
+                child: TextScramble(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontSize: 12.5,
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ),
@@ -163,9 +187,75 @@ class ModelChip extends ConsumerWidget {
     final effort = effective?.reasoningEffort;
     final label = modelShortName(effective, catalog);
     final quick = AppMotion.of(context, AppMotion.quick);
+    final scramble = AppMotion.textScramble(context);
     final em = MediaQuery.textScalerOf(context).scale(13);
     final style = theme.textTheme.labelMedium?.copyWith(fontSize: 13);
     void open() => showModelSheet(context, current: effective, onSelected: onSelected);
+    final chipLabel = scramble
+        ? _ChipLabel(
+            gap: 5,
+            minTextWidth: em * 2.5,
+            maxTextWidth: em * 10,
+            children: [
+              if (effort != null)
+                Row(
+                  key: const ValueKey('chip-name-effort'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: TextScramble(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+                    ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: em * 4.5),
+                      child: TextScramble(
+                        ' · ${effortLabel(effort)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: style?.copyWith(color: theme.colorScheme.onSurfaceVariant, fontWeight: FontWeight.w400),
+                      ),
+                    ),
+                  ],
+                ),
+              TextScramble(
+                label,
+                key: const ValueKey('chip-name'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              ),
+            ],
+          )
+        : AnimatedSwitcher(
+            duration: quick,
+            layoutBuilder: (current, previous) =>
+                Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+            child: _ChipLabel(
+              key: ValueKey('$label\u0000$effort'),
+              gap: 5,
+              // About two letters and an ellipsis; a long name
+              // stops at ten characters' width.
+              minTextWidth: em * 2.5,
+              maxTextWidth: em * 10,
+              children: [
+                if (effort != null)
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: label),
+                        TextSpan(
+                          text: ' · ${effortLabel(effort)}',
+                          style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontWeight: FontWeight.w400),
+                        ),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+              ],
+            ),
+          );
     return GlassSurface(
       tier: GlassTier.chrome,
       // Built by the screen, not by the header, so it asks for the header's glass itself.
@@ -192,42 +282,7 @@ class ModelChip extends ConsumerWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Flexible(
-                    child: AnimatedSwitcher(
-                      duration: quick,
-                      layoutBuilder: (current, previous) =>
-                          Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
-                      child: _ChipLabel(
-                        key: ValueKey('$label\u0000$effort'),
-                        gap: 5,
-                        // About two letters and an ellipsis; a long name
-                        // stops at ten characters' width.
-                        minTextWidth: em * 2.5,
-                        maxTextWidth: em * 10,
-                        children: [
-                          if (effort != null)
-                            Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(text: label),
-                                  TextSpan(
-                                    text: ' · ${effortLabel(effort)}',
-                                    style: TextStyle(
-                                      color: theme.colorScheme.onSurfaceVariant,
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: style,
-                            ),
-                          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
-                        ],
-                      ),
-                    ),
-                  ),
+                  Flexible(child: chipLabel),
                   Icon(AppIcons.expand, size: _chevron, color: theme.colorScheme.onSurfaceVariant),
                 ],
               ),
@@ -560,6 +615,12 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             SheetTitleBar(catalog == null ? l10n.viewModelSelect : readListHeading(l10n.viewModelSelect, view.status)),
+            if (active && catalog != null && !view.readOnly && officialCatalogUnavailable(catalog))
+              TextButton.icon(
+                onPressed: () => ref.invalidate(modelCatalogProvider),
+                icon: const Icon(AppIcons.retry),
+                label: Text('OpenAI · ${l10n.engineSubscriptionModelsFailed} · ${l10n.commonRetry}'),
+              ),
             body,
             if (picking && widget.confirmSelection && !isValidModelSelection(catalog, _selection))
               Padding(
@@ -624,10 +685,18 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
               switchOutCurve: AppMotion.exit,
               layoutBuilder: (current, previous) =>
                   Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
-              child: _ModelGrid(
+              child: ModelCardGrid<ModelInfo>(
                 key: ValueKey(shown.id),
-                models: shown.models,
-                selected: selected,
+                entries: [
+                  for (final model in shown.models)
+                    (
+                      value: model,
+                      key: _cardKey(model),
+                      name: shortModelName(model.name),
+                      description: model.description?.trim(),
+                    ),
+                ],
+                selected: selected == null ? null : _cardKey(selected),
                 onPick: readOnly ? null : _pickModel,
               ),
             ),
@@ -735,16 +804,18 @@ class _ChannelBar extends StatelessWidget {
         final rowHeight = MediaQuery.textScalerOf(context).scale(height);
         return SizedBox(
           height: rowHeight,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: inset),
-            itemCount: groups.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, i) => _ChannelChip(
-              label: groups[i].name,
-              selected: groups[i].id == shown,
-              style: style,
-              onTap: () => onChanged(groups[i].id),
+          child: HorizontalEdgeFade(
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: inset),
+              itemCount: groups.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, i) => _ChannelChip(
+                label: groups[i].name,
+                selected: groups[i].id == shown,
+                style: style,
+                onTap: () => onChanged(groups[i].id),
+              ),
             ),
           ),
         );
@@ -806,23 +877,32 @@ class _ChannelChip extends StatelessWidget {
   }
 }
 
-/// 两列等宽的模型卡,同一行等高、间距 12;单数时最后一张占满整行。
-class _ModelGrid extends StatelessWidget {
-  const _ModelGrid({super.key, required this.models, required this.selected, required this.onPick});
+Key _cardKey(ModelInfo model) => ValueKey('${model.provider}\u0000${model.id}');
 
-  final List<ModelInfo> models;
-  final ModelInfo? selected;
-  final ValueChanged<ModelInfo>? onPick;
+/// One card of a [ModelCardGrid]: [name] as shown, [description] its one line.
+typedef ModelCardEntry<T> = ({T value, Key key, String name, String? description});
+
+/// 两列等宽的模型卡,同一行等高、间距 12;单数时最后一张占满整行。An external
+/// agent's model sheet lays out its models with it too.
+class ModelCardGrid<T> extends StatelessWidget {
+  const ModelCardGrid({super.key, required this.entries, required this.selected, required this.onPick});
+
+  final List<ModelCardEntry<T>> entries;
+
+  /// The [ModelCardEntry.key] of the selected card.
+  final Key? selected;
+  final ValueChanged<T>? onPick;
 
   static const gap = 12.0;
 
   @override
   Widget build(BuildContext context) {
-    Widget card(ModelInfo model) => _ModelCard(
-      key: ValueKey('${model.provider}\u0000${model.id}'),
-      model: model,
-      selected: selected?.id == model.id && selected?.provider == model.provider,
-      onTap: onPick == null ? null : () => onPick!(model),
+    Widget card(ModelCardEntry<T> entry) => _ModelCard(
+      key: entry.key,
+      name: entry.name,
+      description: entry.description,
+      selected: entry.key == selected,
+      onTap: onPick == null ? null : () => onPick!(entry.value),
     );
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -834,7 +914,7 @@ class _ModelGrid extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (var i = 0; i < models.length; i++) ...[if (i > 0) const SizedBox(height: gap), card(models[i])],
+              for (var i = 0; i < entries.length; i++) ...[if (i > 0) const SizedBox(height: gap), card(entries[i])],
             ],
           );
         }
@@ -855,8 +935,8 @@ class _ModelGrid extends StatelessWidget {
       var style = _ModelCard.nameStyle(Theme.of(context));
       // As [Text] draws it under the system's bold text.
       if (MediaQuery.boldTextOf(context)) style = style?.merge(const TextStyle(fontWeight: FontWeight.bold));
-      for (final model in models) {
-        painter.text = TextSpan(text: shortModelName(model.name), style: style);
+      for (final entry in entries) {
+        painter.text = TextSpan(text: entry.name, style: style);
         painter.layout(maxWidth: room);
         if (painter.didExceedMaxLines) return false;
       }
@@ -866,26 +946,26 @@ class _ModelGrid extends StatelessWidget {
     }
   }
 
-  Widget _pairs(Widget Function(ModelInfo) card) {
+  Widget _pairs(Widget Function(ModelCardEntry<T>) card) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (var i = 0; i < models.length; i += 2) ...[
+        for (var i = 0; i < entries.length; i += 2) ...[
           if (i > 0) const SizedBox(height: gap),
-          if (i + 1 < models.length)
+          if (i + 1 < entries.length)
             IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(child: card(models[i])),
+                  Expanded(child: card(entries[i])),
                   const SizedBox(width: gap),
-                  Expanded(child: card(models[i + 1])),
+                  Expanded(child: card(entries[i + 1])),
                 ],
               ),
             )
           else
-            card(models[i]),
+            card(entries[i]),
         ],
       ],
     );
@@ -895,9 +975,16 @@ class _ModelGrid extends StatelessWidget {
 /// 一张模型卡:短名(最多两行)+ 一行描述,右上角选择圈。选中时卡面染一层
 /// 很淡的主色、描一圈主色细边、圈里是实心对勾 —— 这一屏唯一的实心主色。
 class _ModelCard extends StatelessWidget {
-  const _ModelCard({super.key, required this.model, required this.selected, required this.onTap});
+  const _ModelCard({
+    super.key,
+    required this.name,
+    required this.description,
+    required this.selected,
+    required this.onTap,
+  });
 
-  final ModelInfo model;
+  final String name;
+  final String? description;
   final bool selected;
   final VoidCallback? onTap;
 
@@ -913,8 +1000,7 @@ class _ModelCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final dsh = DshColors.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final description = model.description?.trim();
-    final name = shortModelName(model.name);
+    final description = this.description;
     final duration = AppMotion.of(context, AppMotion.quick);
     return Semantics(
       button: true,

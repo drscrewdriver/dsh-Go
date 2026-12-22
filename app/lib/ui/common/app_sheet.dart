@@ -7,7 +7,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
+import '../../desktop/platform.dart';
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
 import '../theme/glass.dart';
@@ -88,8 +91,25 @@ Future<T?> showAppSheet<T>(
   // to its content up to there. Width: Material's 640, centred between the
   // (mirrored) side insets.
   final short = MediaQuery.sizeOf(context).height < WindowClass.compactHeight;
-  final navigator = Navigator.of(context);
   final localizations = MaterialLocalizations.of(context);
+  // On a computer a sheet is a dialog in the middle of the window: nothing rises from an
+  // edge a mouse never pulls at.
+  if (isDesktop) {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = _DeskSheetRoute<T>(
+      onRouteChanged: onRouteChanged,
+      capturedThemes: InheritedTheme.capture(from: context, to: navigator.context),
+      barrierLabel: localizations.scrimLabel,
+      barrierColor: Theme.of(context).bottomSheetTheme.modalBarrierColor ?? Colors.black38,
+      dismissible: draggable,
+      tall: heightFactor,
+      glass: glass,
+      builder: (context) => scoped(Builder(builder: builder)),
+    );
+    onRouteChanged?.call(route, null);
+    return navigator.push(route).whenComplete(() => onRouteChanged?.call(route, null));
+  }
+  final navigator = Navigator.of(context);
   final route = _AppSheetRoute<T>(
     onRouteChanged: onRouteChanged,
     capturedThemes: InheritedTheme.capture(from: context, to: navigator.context),
@@ -123,8 +143,11 @@ Future<T?> showAppSheet<T>(
         ],
       );
       Widget surface([Animation<double>? held]) => glass
-          ? _SheetGlass(
+          ? SlidingGlass(
+              motion: ModalRoute.of(context)!.animation!,
               held: held,
+              tier: GlassTier.sheet,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(AppShape.xl)),
               child: Material(type: MaterialType.transparency, child: content),
             )
           : content;
@@ -167,65 +190,152 @@ class _AppSheetRoute<T> extends ModalBottomSheetRoute<T> {
   }
 }
 
-/// A sheet's glass, which blurs only at rest. A moving blur re-samples what is
-/// behind it every frame, far over the frame budget on some GPUs; so while the
-/// route's animation runs or a finger has the sheet, the glass is an opaque
-/// fill, and once it stops the fill clears over [AppMotion.glassIn].
-class _SheetGlass extends StatefulWidget {
-  const _SheetGlass({this.held, required this.child});
+/// [showAppSheet] on a computer: the same content as a dialog in the middle of the window,
+/// as wide as a sheet's content was drawn for. It fades in rising a few pixels; Esc and a
+/// click beside it close it (asking first where the content holds unsaved input). The
+/// window's title bar stays free, so the window can be moved and closed meanwhile.
+class _DeskSheetRoute<T> extends PopupRoute<T> {
+  _DeskSheetRoute({
+    required this.builder,
+    required this.capturedThemes,
+    required this.dismissible,
+    required this.glass,
+    required this.barrierColor,
+    this.tall,
+    this.barrierLabel,
+    this.onRouteChanged,
+  });
 
-  /// How far a [_HeldSheetDrag] has the sheet off its place.
-  final Animation<double>? held;
-  final Widget child;
+  final WidgetBuilder builder;
+  final CapturedThemes capturedThemes;
+  final bool dismissible;
+  final bool glass;
+
+  /// The fraction of the window a sheet of a fixed height asked for; null sizes to the content.
+  final double? tall;
+  final void Function(ModalRoute<Object?> route, Route<dynamic>? nextRoute)? onRouteChanged;
+
+  static const _width = 560.0;
+  static const _tallWidth = 640.0;
+  static const _margin = 28.0;
 
   @override
-  State<_SheetGlass> createState() => _SheetGlassState();
-}
-
-class _SheetGlassState extends State<_SheetGlass> with SingleTickerProviderStateMixin {
-  late final AnimationController _settled = AnimationController(vsync: this, duration: AppMotion.glassIn);
-  Animation<double>? _route;
+  final String? barrierLabel;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_route != null) return;
-    _route = ModalRoute.of(context)!.animation!..addStatusListener(_onRoute);
-    widget.held?.addListener(_sync);
-    _sync();
+  final Color barrierColor;
+
+  @override
+  bool get barrierDismissible => dismissible;
+
+  @override
+  Duration get transitionDuration => AppMotion.standard;
+
+  @override
+  Duration get reverseTransitionDuration => AppMotion.quick;
+
+  @override
+  void didChangeNext(Route<dynamic>? nextRoute) {
+    super.didChangeNext(nextRoute);
+    onRouteChanged?.call(this, nextRoute);
   }
 
   @override
-  void dispose() {
-    _route?.removeStatusListener(_onRoute);
-    widget.held?.removeListener(_sync);
-    _settled.dispose();
-    super.dispose();
-  }
-
-  void _onRoute(AnimationStatus _) => _sync();
-
-  void _sync() {
-    if (!_route!.isCompleted || (widget.held?.value ?? 0) != 0) {
-      if (_settled.value != 0) _settled.value = 0;
-    } else if (AppMotion.reduced(context)) {
-      _settled.value = 1;
-    } else if (!_settled.isForwardOrCompleted) {
-      unawaited(_settled.forward());
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _settled,
-    builder: (context, child) => GlassSurface(
-      tier: GlassTier.sheet,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(AppShape.xl)),
-      settled: _settled.value,
-      child: child,
-    ),
-    child: widget.child,
+  Widget buildModalBarrier() => Stack(
+    children: [
+      // The title bar dims with the rest but stays the window's: it still moves and closes it.
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        height: desktopTitleBar,
+        child: IgnorePointer(
+          child: FadeTransition(
+            opacity: CurvedAnimation(parent: animation!, curve: barrierCurve),
+            child: ColoredBox(color: barrierColor),
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: desktopTitleBar),
+        child: super.buildModalBarrier(),
+      ),
+    ],
   );
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
+    final window = MediaQuery.sizeOf(context);
+    final room = window.height - desktopTitleBar - 2 * _margin;
+    final radius = BorderRadius.circular(AppShape.xl);
+    final content = Padding(
+      // Where the drag handle stood: the same air above the title.
+      padding: EdgeInsets.only(top: dismissible ? 10 : 0),
+      child: Builder(builder: builder),
+    );
+    final surface = glass
+        ? SlidingGlass(
+            motion: animation,
+            tier: GlassTier.sheet,
+            borderRadius: radius,
+            child: Material(type: MaterialType.transparency, child: content),
+          )
+        : Material(
+            color: Theme.of(context).dialogTheme.backgroundColor,
+            borderRadius: radius,
+            clipBehavior: Clip.antiAlias,
+            child: content,
+          );
+    return capturedThemes.wrap(
+      CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => unawaited(navigator?.maybePop())},
+        child: FocusScope(
+          autofocus: true,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(_margin, desktopTitleBar + _margin, _margin, _margin),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: tall == null ? _width : _tallWidth,
+                  maxHeight: tall == null ? room : math.min(room, math.max(window.height * tall!, 420)),
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 56, offset: Offset(0, 20))],
+                  ),
+                  // A sheet of a fixed height fills it; one sized to its content stays as tall as that.
+                  child: tall == null ? surface : SizedBox.expand(child: surface),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (AppMotion.reduced(context)) return FadeTransition(opacity: animation, child: child);
+    final eased = CurvedAnimation(parent: animation, curve: AppMotion.enter, reverseCurve: AppMotion.exit);
+    return FadeTransition(
+      opacity: CurvedAnimation(parent: animation, curve: const Interval(0, 0.6), reverseCurve: Curves.easeIn),
+      child: AnimatedBuilder(
+        animation: eased,
+        builder: (context, child) => Transform.translate(
+          offset: Offset(0, 12 * (1 - eased.value)),
+          child: Transform.scale(scale: 0.98 + 0.02 * eased.value, child: child),
+        ),
+        child: child,
+      ),
+    );
+  }
 }
 
 /// A draggable sheet's drag while one of its [SheetDragHolds] is on.
@@ -255,10 +365,63 @@ class _HeldSheetDragState extends State<_HeldSheetDrag> with SingleTickerProvide
   late final AnimationController _offset = AnimationController.unbounded(vsync: this);
   double _dragged = 0;
 
+  /// Dragged far enough that letting go closes it: felt each time that flips.
+  bool _closes = false;
+
+  /// Unheld, BottomSheet drags the route itself: followed while a finger that came down on the
+  /// open sheet is still on it (opening and closing move the route too, untouched).
+  Animation<double>? _route;
+  double _was = 0;
+  int _fingers = 0;
+  bool _following = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context)?.animation;
+    if (route == _route) return;
+    _route?.removeListener(_onRoute);
+    _route = route?..addListener(_onRoute);
+  }
+
   @override
   void dispose() {
+    _route?.removeListener(_onRoute);
     _offset.dispose();
     super.dispose();
+  }
+
+  void _onRoute() {
+    // Held, the drag above moves the sheet and keeps the line; the route only rises or closes.
+    if (widget.holds.held) return;
+    final route = _route!;
+    final value = route.value;
+    // A finger that came down while it rose follows once it is up (not a crossing), or as soon as
+    // it pulls the sheet down mid-rise (rising only goes up; closing runs in reverse).
+    if (!_following &&
+        _fingers > 0 &&
+        (route.isCompleted || (value < _was && route.status != AnimationStatus.reverse))) {
+      _following = true;
+    }
+    _was = value;
+    if (_following) _cross(value < 1 - _closeFraction);
+  }
+
+  void _cross(bool closes) {
+    if (closes == _closes) return;
+    _closes = closes;
+    // Past the line a firm click; back over it a lighter one.
+    closes ? Feel.threshold() : Feel.tick();
+  }
+
+  void _fingerDown() {
+    if (_fingers++ == 0) _following = _route?.isCompleted ?? false;
+  }
+
+  void _fingerUp() {
+    if (--_fingers > 0) return;
+    _following = false;
+    _closes = false;
   }
 
   void _update(DragUpdateDetails details) {
@@ -269,11 +432,13 @@ class _HeldSheetDragState extends State<_HeldSheetDrag> with SingleTickerProvide
     }
     _dragged += details.delta.dy;
     _offset.value = math.max(0, _dragged);
+    _cross(_dragged > (context.size?.height ?? double.infinity) * _closeFraction);
   }
 
   /// [velocity]: pixels a second, downwards.
   void _settle([double velocity = 0]) {
     _dragged = 0;
+    _closes = false;
     if (AppMotion.reduced(context) || _offset.value == 0) {
       _offset.value = 0;
       return;
@@ -291,22 +456,27 @@ class _HeldSheetDragState extends State<_HeldSheetDrag> with SingleTickerProvide
   }
 
   @override
-  Widget build(BuildContext context) => RawGestureDetector(
-    gestures: {
-      _HeldDragRecognizer: GestureRecognizerFactoryWithHandlers<_HeldDragRecognizer>(
-        () => _HeldDragRecognizer(holds: widget.holds, debugOwner: this),
-        (recognizer) => recognizer
-          ..holds = widget.holds
-          ..onlyAcceptDragOnThreshold = true
-          ..onUpdate = _update
-          ..onEnd = _end
-          ..onCancel = _settle,
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (_) => _fingerDown(),
+    onPointerUp: (_) => _fingerUp(),
+    onPointerCancel: (_) => _fingerUp(),
+    child: RawGestureDetector(
+      gestures: {
+        _HeldDragRecognizer: GestureRecognizerFactoryWithHandlers<_HeldDragRecognizer>(
+          () => _HeldDragRecognizer(holds: widget.holds, debugOwner: this),
+          (recognizer) => recognizer
+            ..holds = widget.holds
+            ..onlyAcceptDragOnThreshold = true
+            ..onUpdate = _update
+            ..onEnd = _end
+            ..onCancel = _settle,
+        ),
+      },
+      child: AnimatedBuilder(
+        animation: _offset,
+        builder: (context, child) => Transform.translate(offset: Offset(0, _offset.value), child: child),
+        child: widget.builder(_offset),
       ),
-    },
-    child: AnimatedBuilder(
-      animation: _offset,
-      builder: (context, child) => Transform.translate(offset: Offset(0, _offset.value), child: child),
-      child: widget.builder(_offset),
     ),
   );
 }

@@ -1,5 +1,4 @@
-// The composer's ＋ panel (docs/design/settings-ia.md §4.4, media-generation
-// §4.2): the attachment tiles (相册 · 拍照 · 文件, and 生成 where the host can
+// The composer's ＋ panel: the attachment tiles (相册 · 拍照 · 文件, and 生成 where the host can
 // generate), then what applies to this conversation (本对话: permissions and
 // plan mode) and, while phone control is on, how it confirms.
 //
@@ -20,6 +19,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../desktop/platform.dart';
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../plugins/native/native_model.dart';
@@ -43,6 +43,7 @@ import '../../features/feature_format.dart';
 import '../../features/permission_page.dart' show confirmPermission, writePermissionDefault;
 import '../../phone/phone_control_screen.dart' show PhoneConfirmModeText;
 import '../../phone/system_actions_page.dart';
+import '../../session/conversation_overview.dart' show PanelContextRow;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../new_chat_options.dart' show effectiveNewChatPermission;
@@ -71,6 +72,11 @@ final class CallChoice extends PlusChoice {
   const CallChoice();
 }
 
+/// 「上下文」: what fills this conversation's context.
+final class ContextChoice extends PlusChoice {
+  const ContextChoice();
+}
+
 /// A plugin's tool: the caller runs it, in front of the composer.
 final class NativeToolChoice extends PlusChoice {
   const NativeToolChoice(this.action);
@@ -89,15 +95,24 @@ abstract final class PlusPanelMetrics {
   static const square = 60.0;
 }
 
+/// How much of the conversation's context window is used.
+typedef ContextUse = ({double? fraction, int? used, int? window});
+
 /// The ＋ panel. [files] false (DSH Remote stages no files) leaves 文件 out;
 /// [generate] adds 生成; [call] adds 语音通话; [sessionId] adds 本对话 (a new
-/// chat has no conversation to set yet).
+/// chat has no conversation to set yet), and [contextUse] how full its context
+/// is. [dsh] false (an external agent's chat) leaves out DSH-only phone control
+/// and system actions while still surfacing plugin `composer.tools` matching
+/// [backend] when a host bridge is available.
 Future<PlusChoice?> showPlusPanel(
   BuildContext context, {
   bool files = true,
   bool generate = false,
   bool call = false,
   String? sessionId,
+  ContextUse contextUse = (fraction: null, used: null, window: null),
+  bool dsh = true,
+  String backend = 'dsh',
 }) {
   return showAppSheet<PlusChoice>(
     context,
@@ -106,7 +121,15 @@ Future<PlusChoice?> showPlusPanel(
       top: false,
       child: SingleChildScrollView(
         child: SheetNavigator(
-          root: (_) => _PlusRoot(files: files, generate: generate, call: call, sessionId: sessionId),
+          root: (_) => _PlusRoot(
+            files: files,
+            generate: generate,
+            call: call,
+            sessionId: sessionId,
+            contextUse: contextUse,
+            dsh: dsh,
+            backend: backend,
+          ),
         ),
       ),
     ),
@@ -128,21 +151,32 @@ Future<void> showPermissionSheet(BuildContext context, String sessionId) {
 }
 
 class _PlusRoot extends ConsumerWidget {
-  const _PlusRoot({required this.files, required this.generate, required this.call, required this.sessionId});
+  const _PlusRoot({
+    required this.files,
+    required this.generate,
+    required this.call,
+    required this.sessionId,
+    required this.contextUse,
+    this.dsh = true,
+    this.backend = 'dsh',
+  });
 
   final bool files;
   final bool generate;
   final bool call;
   final String? sessionId;
+  final ContextUse contextUse;
+  final bool dsh;
+  final String backend;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final sessionId = this.sessionId;
-    final phoneOn = ref.watch(phoneProvider.select((s) => s.status.enabled));
+    final phoneOn = dsh && ref.watch(phoneProvider.select((s) => s.status.enabled));
     final tiles = [
       (AttachChoice(AttachSource.gallery), AppIcons.gallery, l10n.chatGallery, 0),
-      (AttachChoice(AttachSource.camera), AppIcons.camera, l10n.chatTakePhoto, 2),
+      if (!isDesktop) (AttachChoice(AttachSource.camera), AppIcons.camera, l10n.chatTakePhoto, 2),
       if (files) (AttachChoice(AttachSource.files), AppIcons.files, l10n.chatFile, 4),
       if (generate) (const GenerateChoice(), AppIcons.generateMedia, l10n.mediaGenerateTile, 6),
       if (call) (const CallChoice(), AppIcons.call, l10n.speechCallTile, 1),
@@ -163,10 +197,14 @@ class _PlusRoot extends ConsumerWidget {
             ],
           ),
         ),
-        const _PluginTools(),
-        if (sessionId != null) ...[const SizedBox(height: 16), _ThisChatCard(sessionId: sessionId)],
+        _PluginTools(dsh: dsh, backend: backend),
+        if (sessionId != null || contextUse.fraction != null) ...[
+          const SizedBox(height: 16),
+          _ThisChatCard(sessionId: sessionId, contextUse: contextUse),
+        ],
         if (phoneOn) ...[const SizedBox(height: 24), const _PhoneCard()],
-        if (ref.watch(operatingSystemProvider) == 'ohos' &&
+        if (dsh &&
+            ref.watch(operatingSystemProvider) == 'ohos' &&
             ref.watch(systemActionsProvider.select((s) => s.enabled))) ...[
           const SizedBox(height: 24),
           const _SystemActionsCard(),
@@ -179,13 +217,18 @@ class _PlusRoot extends ConsumerWidget {
 
 /// Plugins' tools on the attachment tiles' grid, four to a row; nothing without any.
 class _PluginTools extends ConsumerWidget {
-  const _PluginTools();
+  const _PluginTools({required this.dsh, required this.backend});
+
+  final bool dsh;
+  final String backend;
 
   static const _perRow = 4;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tools = ref.watch(nativeComposerToolsProvider);
+    // Pure agent-host without a host bridge degrades silently without cold-booting DSH.
+    if (!dsh && ref.watch(nativeBridgeProvider) == null) return const SizedBox.shrink();
+    final tools = ref.watch(nativeComposerToolsForBackendProvider(backend));
     if (tools.isEmpty) return const SizedBox.shrink();
     return Padding(
       key: const ValueKey('plus-plugin-tools'),
@@ -262,29 +305,44 @@ class PlusTile extends StatelessWidget {
   }
 }
 
-/// 本对话: the preset (opens its page) and plan mode.
+/// 本对话: how full the context is, and for a DSH session the preset (opens its
+/// page) and plan mode.
 class _ThisChatCard extends ConsumerWidget {
-  const _ThisChatCard({required this.sessionId});
+  const _ThisChatCard({required this.sessionId, required this.contextUse});
 
-  final String sessionId;
+  final String? sessionId;
+  final ContextUse contextUse;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final preset = ref.watch(sessionModesProvider(sessionId).select((m) => m.preset));
+    final sessionId = this.sessionId;
+    final preset = sessionId == null ? null : ref.watch(sessionModesProvider(sessionId).select((m) => m.preset));
     return ListPageCard(
       title: l10n.nearbyThisChat,
       margin: const EdgeInsets.symmetric(horizontal: PlusPanelMetrics.side),
       children: [
-        ListPageRow(
-          title: l10n.featuresPermissions,
-          value: switch (preset) {
-            final preset? => permissionName(preset),
-            null => null,
-          },
-          onTap: () => SheetNavigator.of(context).push((_) => SessionPermissionPage(sessionId: sessionId)),
-        ),
-        PlanModeRow(sessionId: sessionId),
+        if (contextUse.fraction case final fraction?)
+          PanelContextRow(
+            key: const ValueKey('plus-context'),
+            fraction: fraction,
+            used: contextUse.used,
+            window: contextUse.window,
+            hasTokens: true,
+            facts: const [],
+            onTap: () => Navigator.pop(context, const ContextChoice()),
+          ),
+        if (sessionId != null) ...[
+          ListPageRow(
+            title: l10n.featuresPermissions,
+            value: switch (preset) {
+              final preset? => permissionName(preset),
+              null => null,
+            },
+            onTap: () => SheetNavigator.of(context).push((_) => SessionPermissionPage(sessionId: sessionId)),
+          ),
+          PlanModeRow(sessionId: sessionId),
+        ],
       ],
     );
   }

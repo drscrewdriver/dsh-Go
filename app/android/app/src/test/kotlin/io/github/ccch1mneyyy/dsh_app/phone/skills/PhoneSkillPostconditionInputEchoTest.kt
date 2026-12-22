@@ -35,6 +35,37 @@ class PhoneSkillPostconditionInputEchoTest {
             ScreenFormat.observationKeys(windows), complete = true)
     }
 
+    @Test fun inputNameSourcesRequireTheSameActualLabelWithoutHashingOtherFields() {
+        fun captured(name: String): RuntimeFrame {
+            val field = UiNode(className = "android.widget.EditText", desc = name, editable = true,
+                viewId = "$pkg:id/query", bounds = Box(20, 40, 400, 100))
+            return fromNodes("s1", listOf(UiNode(className = "android.widget.ScrollView",
+                desc = "Public ".repeat(6000), viewId = "$pkg:id/group", scroll = Scroll.DOWN,
+                bounds = bounds, children = listOf(field))))
+        }
+        val name = "Query: $value"
+        val fresh = captured(name)
+        val target = fresh.formatted.elements.single { it.viewId == "$pkg:id/query" }
+        // MAIN reserves inputs independently of their surrounding list in the formatted screen.
+        val selector = PlanSelector.Literal(viewId = target.viewId)
+        assertTrue(PhoneSelector.resolve(selector, fresh.formatted) is SelectorResolution.Found)
+        val fact = PhoneSkillClippedSources.observeInputLabel(selector, target, fresh, target.label).single()
+        assertFalse(fact.limited) // A full description or the unrelated long scope would add work.
+        println("inputNameOnly work=${fact.work} retained=${fact.retainedBytes}")
+        val different = captured(name + " another result")
+        assertEquals(target.label, different.formatted.elements.single { it.viewId == target.viewId }.label)
+        for (frame in listOf(null, fresh.copy(complete = false), fresh.copy(hasSecretFields = true),
+            fresh.copy(snapshot = fresh.snapshot.copy(secure = true)),
+            fresh.copy(snapshot = fresh.snapshot.copy(hidden = true)), different)) {
+            assertTrue(PhoneSkillClippedSources.observeInputLabel(selector, target, frame, target.label).isEmpty())
+        }
+        assertTrue(PhoneSkillClippedSources.observeInputLabel(selector, target, fresh, null).isEmpty())
+        assertTrue(PhoneSkillClippedSources.observeInputLabel(selector, target, fresh, "Another name").isEmpty())
+        val unknown = captured(target.label)
+        val withoutSource = unknown.formatted.elements.single { it.viewId == target.viewId }
+        assertTrue(PhoneSkillClippedSources.observeInputLabel(selector, withoutSource, unknown, target.label).isEmpty())
+    }
+
     private data class Scenario(val plan: PhonePlan, val result: PhonePlanResult, val display: String)
 
     private fun materialize(sources: List<PhoneSkillClippedSources.Source>): List<PhoneSkillClippedSources.Fact> {
@@ -220,6 +251,7 @@ class PhoneSkillPostconditionInputEchoTest {
         val facts = materialize(PhoneSkillClippedSources.observePostconditions(candidates, after))
         assertTrue(facts.isNotEmpty())
         for (unknown in listOf(after.copy(complete = false), after.copy(snapshot = after.snapshot.copy(secure = true)),
+            after.copy(snapshot = after.snapshot.copy(hidden = true)),
             after.copy(hasSecretFields = true))) {
             assertTrue(PhoneSkillClippedSources.observePostconditions(candidates, unknown).isEmpty())
         }

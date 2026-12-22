@@ -246,7 +246,7 @@ class PhoneSkillSessionsTest {
             val drained = checkNotNull(f.drain(old))
             assertEquals(PhoneTaskTrace.key(old), drained.trace.owner)
             assertTrue(drained.trace.ended); assertFalse(drained.trace.eligible); assertFalse(drained.trace.canDraft)
-            assertEquals("miss", drained.outcome); assertEquals(1, f.completions.size); assertNull(f.drain(old))
+            assertEquals("void", drained.outcome); assertEquals(1, f.completions.size); assertNull(f.drain(old))
         }
     }
 
@@ -277,7 +277,7 @@ class PhoneSkillSessionsTest {
     @Test fun legacyIdleRolloverCleansTheOldNativeOwnerWithoutCreatingSkillScopes() {
         Fixture().use { f ->
             assertFalse(f.call(null, PhoneToolCatalog.OPEN).isError); val old = f.nativeOwner(null)
-            f.time.addAndGet(1_000_000); assertTrue(f.legacy.expireIdle())
+            f.time.addAndGet(31 * 60_000L); assertTrue(f.legacy.expireIdle())
             val cleaned = mutableListOf<Long>(); f.cleanup = { cleaned += it }
             assertFalse(f.call(null, PhoneToolCatalog.OPEN).isError); val fresh = f.nativeOwner(null)
             assertNotEquals(old.taskId, fresh.taskId)
@@ -306,7 +306,7 @@ class PhoneSkillSessionsTest {
             f.end("A")
             val drained = checkNotNull(f.drain(owner))
             assertEquals(PhoneTaskTrace.key(owner), drained.trace.owner)
-            assertTrue(drained.trace.ended); assertFalse(drained.trace.eligible); assertEquals("miss", drained.outcome)
+            assertTrue(drained.trace.ended); assertFalse(drained.trace.eligible); assertEquals("void", drained.outcome)
             assertEquals(1, f.completions.size); assertEquals("user-stop", f.completions.single().classification)
             assertTrue(f.completions.single().accepted); assertNull(f.trace.snapshot(owner)); assertNull(f.drain(owner))
         }

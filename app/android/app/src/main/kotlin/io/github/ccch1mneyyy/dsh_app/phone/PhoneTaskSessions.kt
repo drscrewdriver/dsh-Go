@@ -1,5 +1,8 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
+import io.github.ccch1mneyyy.dsh_app.phone.background.Reasons
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.name
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.planWarningText
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillReplaySelections
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillOutcomes
 import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTrace
@@ -36,6 +39,9 @@ class PhoneTaskSessions(
     // Connection preparation precedes any new screen lease and runs outside registry/Tasks locks.
     private val prepareBackground: (Task, PhoneTasks.Owner) -> String? = { _, _ -> null },
     private val trace: PhoneTrace? = null,
+    // Checks and clears the retired driver's local observations. Never performs platform I/O.
+    private val parkScreen: ((Long) -> Boolean)? = null,
+    private val parkedCleanupChanged: () -> Unit = {},
 ) {
     internal class SkillScope(val owner: PhoneTasks.Owner, val draftEpoch: Long, val launchEpoch: Long) {
         var endOwner: PhoneTasks.Owner? = null
@@ -43,9 +49,13 @@ class PhoneTaskSessions(
         var cancelled = false
         var settled = false
     }
+    internal class CompanionDomain { internal var closed = false }
     class Task internal constructor(val sessionId: String?, val runId: String?, val tasks: PhoneTasks, val core: PhoneCore) {
+        internal var takeoverGeneration = 0L
+        internal var takeover: Admission? = null
         internal var pending = 0
         internal var running = false
+        internal var runningAdmission: Admission? = null
         @Volatile internal var activeWorker: SerialWorker? = null
         internal var backgroundWorker: SerialWorker? = null
         internal var closing = false
@@ -65,6 +75,9 @@ class PhoneTaskSessions(
         internal var waitingOwner: PhoneTasks.Owner? = null
         internal val heldApps = linkedSetOf<PhoneAppIdentity>()
         internal var holdsUnknownApp = false
+        internal var parkEpoch: Long? = null
+        internal var sessionClosed = false
+        internal var companionDomain: CompanionDomain? = null
         internal var endRequested = false
         internal var ending = false
         internal var endSettled = false
@@ -73,7 +86,6 @@ class PhoneTaskSessions(
         internal var returnClaimed = false
         internal var skillScope: SkillScope? = null
         internal var journalRecord: PhoneTaskJournal.Record? = null
-        internal var journalMarked = false
         internal var journalEnded = false
         internal var journalFailed = false
         var completion: String = "unknown"
@@ -82,11 +94,20 @@ class PhoneTaskSessions(
     class Admission internal constructor(internal val task: Task?, internal val epoch: Long, internal val refusal: String? = null,
         internal val scopeEpoch: Long? = task?.tasks?.admissionEpoch(), internal val startedAt: Long,
         internal val caller: PhoneCaller? = null, internal val parentDeadlineMs: Long? = null) {
+        internal var takeoverGeneration = task?.takeoverGeneration
+        internal var takeoverOwner: PhoneTasks.Owner? = null
+        internal var moveForUser: (() -> String)? = null
         @Volatile internal var expired = false
         // Capture the first expiry's clock fact before interrupting its runner.
         @Volatile internal var expiredAt: Long? = null
+        // Ready-plan diagnostics only, published once under this monitor before expiry.
+        // They live with this admission and never change a receipt or a later call.
+        @Volatile internal var planWarnings: List<String> = emptyList()
         // Set only by the operator before dispatch. Publish the original receipt before cleanup observers run.
         internal var operatorReceipt: AtomicReference<ToolOutput>? = null
+        internal var operatorWriteRetry: OperatorWriteRetry? = null
+        internal var operatorObservationOnly = false
+        internal var takeoverCancelled = false // Protected by this admission.
         internal var runner: Thread? = null // Protected by this Admission, including interrupt and detach.
     }
 
@@ -104,13 +125,18 @@ class PhoneTaskSessions(
             // Do not take a Thread out of this lock: it could return to the pool before interrupt.
             a.runner?.interrupt()
         }
-        return deadlineOutput()
+        return deadlineOutput(a)
     }
 
-    private fun deadlineOutput() = ToolOutput(
+    private fun deadlineOutput(admission: Admission? = null) = refusalOutput(
         "本次手机调用总期限已到，可能执行了也可能没有。不要自动重试同一个动作；待原操作结束后先查看屏幕。", // l10n:keep agent deadline result
-        isError = true,
+        admission,
     )
+
+    private fun refusalOutput(message: String, admission: Admission? = null): ToolOutput {
+        val warning = planWarningText(admission?.planWarnings.orEmpty())
+        return ToolOutput(if (warning.isEmpty()) message else "$message\n$warning", isError = true)
+    }
     private val mainWorker = legacyCore.worker
     private val lock = Object()
     private var epoch = 0L
@@ -142,7 +168,17 @@ class PhoneTaskSessions(
     // Retired/paused/draining holders remain here until their original cleanup succeeds.
     private val backgroundHolders = linkedSetOf<Task>()
 
-    fun backgroundHeldSlots(): Int = synchronized(lock) { backgroundHolders.size }
+    private class Parked(val launch: Long, val domain: CompanionDomain?, val session: String, val taskId: Long, var lastRun: String, var idleSince: Long) {
+        var releasing = false
+        var closeRequested = false
+        var cleanupFailed = false
+    }
+    // The only physical identifier here is the retired task ID, used for cleanup. No driver or grant.
+    private val parked = linkedMapOf<Long, Parked>()
+    // Only session IDs already occupying this launch's bounded run registry are retained here.
+    private val removedHostSessions = hashSetOf<String>()
+    private fun heldSlotCount() = backgroundHolders.size + parked.size
+    fun backgroundHeldSlots(): Int = synchronized(lock) { heldSlotCount() }
 
     /** Setter barrier: old acquisitions finish before it returns; waiters re-read the new limit. */
     fun backgroundCapacityChanged() {
@@ -158,7 +194,7 @@ class PhoneTaskSessions(
 
     /** Local diagnostic reservation, never a synthetic task or skill scope. */
     fun tryReserveSelfCheck(): SelfCheckLease? = synchronized(lock) {
-        if (resetting || selfCheck != null || mainHolder != null || backgroundHolders.isNotEmpty() || appHolders.isNotEmpty() || retiring.isNotEmpty()) return null
+        if (resetting || selfCheck != null || mainHolder != null || heldSlotCount() != 0 || appHolders.isNotEmpty() || retiring.isNotEmpty()) return null
         if (entries.values.any { it.pending > 0 || it.running || it.closing || it.cancelling ||
                 it.cleanupFailed || it.ending || it.endRequested && !it.endSettled || it.tasks.isActive }) return null
         SelfCheckLease(epoch).also { selfCheck = it }
@@ -218,11 +254,15 @@ class PhoneTaskSessions(
     }
 
     /** Called while PhoneBridge still holds its launch lock, before dispatch enters its pool. */
-    fun admit(attribution: PhoneCaller?, parentDeadlineMs: Long? = null): Admission {
+    fun admit(attribution: PhoneCaller?, parentDeadlineMs: Long? = null) = admitFrom(attribution, parentDeadlineMs, null)
+
+    internal fun admitFrom(attribution: PhoneCaller?, parentDeadlineMs: Long? = null, companionDomain: CompanionDomain?): Admission {
         val startedAt = clock()
-        // Platform state reads may use Binder; bind their result to the current stop epoch.
-        val readinessEpoch = synchronized(lock) { epoch }
-        val ambientReady = attribution?.runLifecycle == 1 && recoveryReady()
+        // Only ambient recovery needs platform state. Bind the out-of-lock read to its stop epoch.
+        val readinessEpoch = synchronized(lock) {
+            epoch.takeIf { attribution?.runLifecycle == 1 && attribution.sessionId in recoverableStoppedSessions }
+        }
+        val ambientReady = readinessEpoch != null && recoveryReady()
         return synchronized(lock) {
             if (attribution?.runLifecycle == 1) modernCallerSeen = true
             // l10n:keep agent resource admission
@@ -234,6 +274,8 @@ class PhoneTaskSessions(
             val caller = attribution?.takeIf { it.runLifecycle == 1 }
             val key = Key(caller?.sessionId, caller?.runId)
             if (caller != null) {
+                if (companionDomain?.closed == true || companionDomain == null && caller.sessionId in removedHostSessions)
+                    return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
                 if (key in endedRuns) return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
                 if (entries[key]?.stopped == true) return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
                 if (caller.sessionId in stoppedSessions && !recoverAmbientStop(key, ambientReady && readinessEpoch == epoch))
@@ -242,9 +284,21 @@ class PhoneTaskSessions(
             }
             val task = entries.getOrPut(key) {
                 val tasks = PhoneTasks(clock = clock, idleMs = Long.MAX_VALUE, idSource = idSource)
-                Task(caller!!.sessionId, caller.runId, tasks, create(tasks, caller.sessionId))
+                Task(caller!!.sessionId, caller.runId, tasks, create(tasks, caller.sessionId)).also { it.companionDomain = companionDomain }
             }
-            if (!blocked(task) && !task.closing) lastAdmitted[task.sessionId] = task
+            if (task.companionDomain !== companionDomain || task.sessionClosed)
+                return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
+            if (task.takeover != null) return Admission(null, epoch, "用户正在接手，请等待交还结束。", // l10n:keep agent handoff result
+                startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
+            if (!blocked(task) && !task.closing) {
+                lastAdmitted[task.sessionId] = task
+                if (caller != null) for (screen in parked.values) {
+                    if (screen.canRenew(caller.sessionId, companionDomain, startedAt) && screen.lastRun != caller.runId) {
+                        screen.lastRun = caller.runId
+                        screen.idleSince = startedAt
+                    }
+                }
+            }
             task.pending++
             Admission(task, epoch, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
         }
@@ -265,9 +319,63 @@ class PhoneTaskSessions(
         return true
     }
 
+    /** Join the card's existing admission; queued calls may not resume after the user takes over. */
+    internal fun joinTakeover(task: Task, owner: PhoneTasks.Owner): Boolean = synchronized(lock) {
+        val running = task.runningAdmission ?: return false
+        if (!registered(task) || blocked(task) || task.closing || mainHolder !== task ||
+            task !in backgroundHolders || !task.tasks.isCurrent(owner)) return false
+        if (task.takeover != null) return task.takeover === running
+        task.takeover = running
+        running.takeoverGeneration = ++task.takeoverGeneration
+        lock.notifyAll()
+        true
+    }
+
+    internal fun takeoverPending(task: Task): Boolean = synchronized(lock) { task.takeover != null }
+
+    /** Local user control only. Invalidate already queued work; the ordinary registry lane
+     * drains any committed action before acquiring MAIN and the existing background lease. */
+    internal fun admitTakeover(task: Task, owner: PhoneTasks.Owner, transfer: () -> String): Admission? = synchronized(lock) {
+        if (!registered(task) || blocked(task) || task.closing || task.takeover != null ||
+            task !in backgroundHolders || !task.tasks.isCurrent(owner)) return null
+        task.takeoverGeneration++
+        val admission = Admission(task, epoch, startedAt = clock()).also {
+            it.takeoverOwner = owner
+            it.moveForUser = transfer
+        }
+        task.takeover = admission
+        task.pending++
+        task.runningAdmission?.let { old ->
+            synchronized(old) { old.takeoverCancelled = true; old.runner?.interrupt() }
+        }
+        task.activeWorker?.interruptCurrent(task.tasks)
+        lock.notifyAll()
+        admission
+    }
+
     internal fun runReplay(admission: Admission, selection: PhoneSkillReplaySelections.Selection,
         selections: PhoneSkillReplaySelections, outcomes: PhoneSkillOutcomes): ToolOutput =
         run(admission, PhoneCore.REPLAY, emptyMap(), selection, selections, outcomes)
+
+    internal fun nativeToolWork(call: McpServer.Dispatch.Call, exactPackage: Boolean = false,
+                               onEncoded: ((String, ToolOutput) -> Unit)? = null): PhoneCallWork {
+        val admission = admit(call.caller)
+        if (onEncoded != null) admission.task?.takeIf { it.sessionId != null && it.runId != null }?.core?.debugProbeDiagnostics = true
+        val commit = PhoneReplyCommit()
+        return PhoneCallWork(
+            invoke = {
+                var output: ToolOutput? = null
+                val line = call.runWithCommit(commit) { name, args, _ ->
+                    run(admission, name, args, exactPackage).also { if (onEncoded != null) output = it }
+                }
+                output?.let { onEncoded?.invoke(line, it) }
+                line
+            },
+            remainingMs = { remainingMs(admission) },
+            expiredReply = { call.run { _, _, _ -> expire(admission) } },
+            nativeReplyCommit = commit,
+        )
+    }
 
     fun run(admission: Admission, name: String, args: Map<String, Any?>, exactOpenPackage: Boolean = false): ToolOutput =
         run(admission, name, args, null, null, null, exactOpenPackage)
@@ -284,7 +392,7 @@ class PhoneTaskSessions(
         } finally {
             synchronized(admission) {
                 admission.runner = null
-                if (admission.expired) Thread.interrupted()
+                if (admission.expired || admission.takeoverCancelled) Thread.interrupted()
             }
         }
     }
@@ -314,6 +422,7 @@ class PhoneTaskSessions(
                 if (remainingMs(admission) <= 0) return deadlineOutput()
                 if (!live(admission) || blocked(task) || task.closing) return stopped()
                 task.running = true
+                task.runningAdmission = admission
                 running = true
             }
             // Legacy can start another logical task in this same record. Clean the prior
@@ -325,7 +434,11 @@ class PhoneTaskSessions(
                 }
             }
             if (remainingMs(admission) <= 0) return deadlineOutput()
-            owner = when (val b = task.tasks.begin(admission.scopeEpoch)) {
+            val userOwner = admission.takeoverOwner
+            owner = if (userOwner != null) {
+                if (!task.tasks.isCurrent(userOwner)) return stopped()
+                userOwner
+            } else when (val b = task.tasks.begin(admission.scopeEpoch)) {
                 is PhoneTasks.Begin.Go -> {
                     trace?.bind(b.owner)
                     if (b.newTask) {
@@ -372,39 +485,92 @@ class PhoneTaskSessions(
                     if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped()
                     task.journalRecord = record
                 }
-                if (!task.journalMarked) {
-                    if (!callJournal.mark(record)) return ToolOutput(PhoneTaskJournal.STORAGE_MESSAGE, isError = true)
-                    synchronized(lock) { task.journalMarked = true }
-                }
+                if (!callJournal.mark(record, name, PhoneTaskJournal.detail(args)))
+                    return ToolOutput(PhoneTaskJournal.STORAGE_MESSAGE, isError = true)
                 synchronized(lock) {
                     if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped()
                 }
             }
             if (remainingMs(admission) <= 0) return deadlineOutput()
-            if (task.tasks.isPaused && !task.tasks.awaitResume(minOf(PhoneCore.PAUSE_WAIT_MS, remainingMs(admission)))) {
-                return if (remainingMs(admission) <= 0) deadlineOutput() else stopped()
+            if (task.tasks.isPaused && userOwner == null) {
+                val resumed = task.tasks.awaitResumeForCall(minOf(PhoneCore.PAUSE_WAIT_MS, remainingMs(admission)))
+                synchronized(lock) {
+                    val expiredAt = admission.expiredAt
+                    if ((expiredAt ?: clock()) >= deadlineMs(admission)) return deadlineOutput()
+                    val admitted = expiredAt == null && live(admission) && !blocked(task) && !task.closing
+                    task.tasks.pauseWaitRefusal(owner, resumed, admitted)?.let { return refusalOutput(it.first) }
+                }
             }
             if (remainingMs(admission) <= 0) return deadlineOutput()
-            val preparation = if (replay == null)
+            val preparation = if (userOwner != null) {
+                check(name == PhoneToolCatalog.HANDOFF)
+                Either.Right(PhoneCore.PreparedCall(name, Args(args), owner, listOf(PhoneScreen.MAIN, PhoneScreen.BACKGROUND))
+                    .also { it.userTakeover = admission.moveForUser })
+            } else if (replay == null)
                 task.core.prepareCall(name, args, owner, exactOpenPackage = exactOpenPackage) { remainingMs(admission) }
                 else task.core.prepareReplayCall(replay, checkNotNull(selections), checkNotNull(outcomes), owner)
             val call = when (val result = preparation) {
                 is Either.Left -> return result.value
                 is Either.Right -> result.value
             }
+            val directRetry = if (admission.operatorWriteRetry == null &&
+                (name == PhoneToolCatalog.TAP || name == PhoneToolCatalog.TYPE || name == PhoneToolCatalog.RUN)) task.tasks.operatorRetry(owner, existingOnly = true)
+                else null
+            call.operatorWriteRetry = admission.operatorWriteRetry ?: directRetry
+            call.operatorObservationOnly = admission.operatorObservationOnly
             prepared = call
-            if (remainingMs(admission) <= 0) return deadlineOutput()
+            synchronized(admission) {
+                if (!admission.expired) admission.planWarnings = call.runtimePlan?.warnings.orEmpty()
+            }
+            if (remainingMs(admission) <= 0) return deadlineOutput(admission)
             // Replay already froze an existing ready driver before acquiring its leases.
             // The ordinary path may bootstrap; replay must never restore/connect/open here.
-            if (PhoneScreen.BACKGROUND in call.screens && replay == null) {
-                prepareBackground(task, owner)?.let { return ToolOutput(it, isError = true) }
-                if (remainingMs(admission) <= 0) return deadlineOutput()
+            if (PhoneScreen.BACKGROUND in call.screens && replay == null && userOwner == null) {
+                // Retire only this session's sealed screens and failed prior holders. Never transfer an old driver or grant.
+                val (previous, failedHolders) = synchronized(lock) {
+                    if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped(admission)
+                    if (task in backgroundHolders) emptyList<Parked>() to emptyList<Long>()
+                    else {
+                        val screens = parked.values.filter { it.belongsTo(task) }
+                        screens.filter { it.releasing }.forEach { it.closeRequested = true }
+                        val holders = if (task.sessionId == null) emptyList() else backgroundHolders.filter { other ->
+                            other !== task && other.sessionId == task.sessionId &&
+                                other.companionDomain === task.companionDomain &&
+                                !other.resourcesReleased && other.cleanupFailed &&
+                                !other.closing && !other.running && other.pending == 0 && !other.cancelling && !other.ending
+                        }.map { (it.retired ?: it.tasks.snapshot()).id }
+                        screens.filter { !it.releasing } to holders
+                    }
+                }
+                for (screen in previous) {
+                    releaseParked(screen) // May wait on the original peer; never hold the registry lock.
+                    if (remainingMs(admission) <= 0) return deadlineOutput(admission)
+                }
+                for (oldTaskId in failedHolders) {
+                    retryCleanup(oldTaskId)
+                    if (remainingMs(admission) <= 0) return deadlineOutput(admission)
+                }
+                synchronized(lock) {
+                    while (live(admission) && !blocked(task) && task.tasks.isCurrent(owner) &&
+                        needsBackgroundSlot(task, call.screens) &&
+                        (parked.values.any { it.belongsTo(task) && it.releasing } || hasClosingSessionBackgroundHolder(task))) {
+                        val left = remainingMs(admission)
+                        if (left <= 0) return deadlineOutput(admission)
+                        lock.wait(minOf(left, 1_000))
+                    }
+                    if (remainingMs(admission) <= 0) return deadlineOutput(admission)
+                    if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped(admission)
+                    if (needsBackgroundSlot(task, call.screens) && (hasParkedScreen(task) || hasFailedSessionBackgroundHolder(task)))
+                        return refusalOutput(PARKED_MESSAGE, admission)
+                }
+                prepareBackground(task, owner)?.let { return refusalOutput(it, admission) }
+                if (remainingMs(admission) <= 0) return deadlineOutput(admission)
             }
             val failure = awaitResources(admission, call)
-            if (failure != null) return ToolOutput(failure, isError = true)
+            if (failure != null) return refusalOutput(failure, admission)
             val selected = synchronized(lock) {
-                if (remainingMs(admission) <= 0) return deadlineOutput()
-                if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped()
+                if (remainingMs(admission) <= 0) return deadlineOutput(admission)
+                if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped(admission)
                 val lane = if (PhoneScreen.BACKGROUND in call.screens) {
                     check(task in backgroundHolders)
                     task.backgroundWorker ?: createBackgroundWorker().also { task.backgroundWorker = it }
@@ -416,14 +582,21 @@ class PhoneTaskSessions(
             return task.core.call(call, selected, { remainingMs(admission) },
                 deadlineReached = { admission.expiredAt?.let { it >= deadlineMs(admission) } },
                 deadlineElapsedMs = deadlineMs(admission))
-                .also { admission.operatorReceipt?.set(it) }
+                .also { result ->
+                    directRetry?.let {
+                        val action = call.runtimePlan?.steps?.singleOrNull()?.action?.name
+                            ?.takeIf { step -> step == PhoneToolCatalog.TAP || step == PhoneToolCatalog.TYPE } ?: name
+                        PhoneOperatorBridge.settleWrite(it, result, action, PhoneScreen.BACKGROUND in call.screens, reportPreflight = false)
+                    }
+                    admission.operatorReceipt?.set(result)
+                }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            return stopped()
+            return stopped(admission)
         } finally {
             // Core closes dispatched calls; admission failures still own the same prepared skill.
             prepared?.closePlan(if (remainingMs(admission) <= 0) io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.TIMEOUT
-                else io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.STOPPED)
+                else io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.STOPPED, warnings = admission.planWarnings)
             task.tasks.callEnded(owner)
             synchronized(lock) { task.pending--; lock.notifyAll() }
             if (running) {
@@ -442,8 +615,10 @@ class PhoneTaskSessions(
                                 task.tasks.runIfCurrent(completedCall.owner) { mainHolder = null }
                             }
                             // Keep this execution slot until the exact original MAIN decision is committed.
+                            if (task.takeover === admission) task.takeover = null
                             task.activeWorker = null
                             task.running = false
+                            task.runningAdmission = null
                             clearWaiting(task)
                             lock.notifyAll()
                         }
@@ -452,8 +627,13 @@ class PhoneTaskSessions(
                         traceDrained?.invoke()
                     }
                 }
-                if (original == null) drained() else original.afterDrained(task.tasks, drained)
-            } else settled(task)
+                // A later same-task capture must not replace the one awaiting its reply decision.
+                val release = PhoneCallWork.holdUntilReply(drained)
+                if (original == null) release() else original.afterDrained(task.tasks, release)
+            } else {
+                synchronized(lock) { if (task.takeover === admission) task.takeover = null }
+                settled(task)
+            }
             changed()
         }
     }
@@ -464,9 +644,9 @@ class PhoneTaskSessions(
         changed()
     }
 
-    private fun live(a: Admission) = a.epoch == epoch && a.task?.let { entries[Key(it.sessionId, it.runId)] === it } == true
-    private fun blocked(task: Task) = task.journalFailed || task.cancelling || task.retired != null || task.cleanupFailed || task.endRequested || task.sessionId != null && (task.stopped || task.sessionId in stoppedSessions)
-    private fun stopped() = ToolOutput(PhoneTasks.STOPPED_MESSAGE + "。", isError = true)
+    private fun live(a: Admission) = a.epoch == epoch && a.task?.let { entries[Key(it.sessionId, it.runId)] === it && a.takeoverGeneration == it.takeoverGeneration } == true
+    private fun blocked(task: Task) = task.sessionClosed || task.journalFailed || task.cancelling || task.retired != null || task.cleanupFailed || task.endRequested || task.sessionId != null && (task.stopped || task.sessionId in stoppedSessions)
+    private fun stopped(admission: Admission? = null) = refusalOutput(PhoneTasks.STOPPED_MESSAGE + "。", admission)
 
     private fun appBlockers(task: Task, known: Set<PhoneAppIdentity>, unknown: Boolean): List<Task> =
         appHolders.filter { holder -> holder !== task && (unknown ||
@@ -477,6 +657,25 @@ class PhoneTaskSessions(
     private fun mandatoryBlockers(task: Task, needed: List<PhoneScreen>, known: Set<PhoneAppIdentity>, unknown: Boolean): Set<Task> =
         (listOfNotNull(mainHolder?.takeIf { PhoneScreen.MAIN in needed && it !== task }) +
             appBlockers(task, known, unknown)).toSet()
+
+    private fun Parked.belongsTo(task: Task): Boolean =
+        launch == callerLaunch && domain === task.companionDomain && session == task.sessionId
+
+    private fun hasParkedScreen(task: Task): Boolean = parked.values.any { it.belongsTo(task) }
+
+    private fun hasClosingSessionBackgroundHolder(task: Task): Boolean = task.sessionId != null &&
+        backgroundHolders.any { other ->
+            other !== task && other.sessionId == task.sessionId &&
+                other.companionDomain === task.companionDomain &&
+                !other.resourcesReleased && other.closing && !other.running && other.pending == 0 && !other.cancelling && !other.ending
+        }
+
+    private fun hasFailedSessionBackgroundHolder(task: Task): Boolean = task.sessionId != null &&
+        backgroundHolders.any { other ->
+            other !== task && other.sessionId == task.sessionId &&
+                other.companionDomain === task.companionDomain &&
+                !other.resourcesReleased && other.cleanupFailed && !other.closing && !other.running && other.pending == 0 && !other.cancelling && !other.ending
+        }
 
     private fun needsBackgroundSlot(task: Task, needed: List<PhoneScreen>): Boolean =
         PhoneScreen.BACKGROUND in needed && task !in backgroundHolders
@@ -538,12 +737,13 @@ class PhoneTaskSessions(
         synchronized(lock) {
             if (remainingMs(a) <= 0) return deadlineOutput().text
             if (!current()) return PhoneTasks.STOPPED_MESSAGE
+            if (needsBackgroundSlot(task, needed) && hasParkedScreen(task)) return PARKED_MESSAGE
             if ((task.heldApps + known).size > MAX_APPS_PER_SCOPE)
                 return "本任务最多可保留 16 个应用身份，请结束并清理本任务后再打开其他应用。" // l10n:keep agent resource result
             val limit = backgroundCapacity()
             if (needsBackgroundSlot(task, needed) && limit == 0) return BACKGROUND_UNAVAILABLE
             if (mandatoryBlockers(task, needed, known, unknown).isEmpty() &&
-                (!needsBackgroundSlot(task, needed) || backgroundHolders.size < limit)) return acquire()
+                (!needsBackgroundSlot(task, needed) || heldSlotCount() < limit)) return acquire()
             // Whole request, not the first blocker: another holder can appear before wakeup.
             task.waitingScreens = needed
             task.waitingApps = known
@@ -559,8 +759,9 @@ class PhoneTaskSessions(
                     if (!current()) return PhoneTasks.STOPPED_MESSAGE
                     val limit = backgroundCapacity()
                     if (needsBackgroundSlot(task, needed) && limit == 0) return BACKGROUND_UNAVAILABLE
+                    if (needsBackgroundSlot(task, needed) && hasParkedScreen(task)) return PARKED_MESSAGE
                     if (mandatoryBlockers(task, needed, known, unknown).isEmpty() &&
-                        (!needsBackgroundSlot(task, needed) || backgroundHolders.size < limit)) return acquire()
+                        (!needsBackgroundSlot(task, needed) || heldSlotCount() < limit)) return acquire()
                     // Zero means unavailable for new slots, never a zero-threshold waiting cycle.
                     if (closedWaitSetContains(task, limit))
                         return "屏幕或应用资源形成等待环，本次没有操作。请结束或交还另一任务占用的资源后重试。" // l10n:keep agent resource result
@@ -629,7 +830,8 @@ class PhoneTaskSessions(
                     // finishScope fires listeners. closing prevents their reentrant cleanup/admission.
                     val ended = if (shouldFinish && task.retired == null) task.pendingFinish ?: task.tasks.finishScope(state.id) else null
                     synchronized(lock) { task.pendingFinish = ended }
-                    if (!task.resourcesReleased) releasePhysical(task, task.resourceTaskId)
+                    if (!task.resourcesReleased) releasePhysical(task, task.resourceTaskId,
+                        tryPark = ended != null && shouldFinish && !state.stopped)
                     synchronized(lock) { task.journalEnded = true }
                     if (!clearJournal(task)) return@dispatchCleanup
                     synchronized(lock) {
@@ -673,7 +875,7 @@ class PhoneTaskSessions(
         val record = synchronized(lock) { task.journalRecord } ?: return true
         val ok = checkNotNull(journal).clear(record) // Never called under registry/Tasks locks.
         synchronized(lock) {
-            if (ok) { task.journalRecord = null; task.journalMarked = false; task.journalEnded = false }
+            if (ok) { task.journalRecord = null; task.journalEnded = false }
             task.journalFailed = !ok
         }
         return ok
@@ -719,8 +921,18 @@ class PhoneTaskSessions(
         skill.settled = true
     }
 
+    internal fun backgroundPeerDied(owner: PhoneTasks.Owner) {
+        val record = task(owner.taskId)
+        if (record != null && stopCommitted(record) {
+                record.tasks.stopForOwner(owner, Reasons.of("deviceUnavailable"), PhoneTasks.StopSource.ENVIRONMENT)
+            }) return
+        if (!stopParked(owner.taskId, peerGone = true)) retryCleanup(owner.taskId)
+    }
+
     /** A user retry only repeats cleanup for the original physical task; it never resumes work. */
     fun retryCleanup(taskId: Long): Boolean {
+        val pending = synchronized(lock) { parked[taskId]?.takeIf { it.cleanupFailed } }
+        if (pending != null) return releaseParked(pending)
         val task = synchronized(lock) {
             (entries.values + retiring).firstOrNull {
                 (it.cleanupFailed || it.closing && !it.resourcesReleased) &&
@@ -731,8 +943,23 @@ class PhoneTaskSessions(
         return synchronized(lock) { task.resourcesReleased && !task.cleanupFailed && !task.closing }
     }
 
-    private fun releasePhysical(task: Task, taskId: Long) {
-        settleResources(taskId) // Can block in platform IPC; neither registry nor worker lock is held.
+    private fun releasePhysical(task: Task, taskId: Long, tryPark: Boolean = false) {
+        val session = task.sessionId
+        val run = task.runId
+        // Concurrent runs can already own separate slots. Retire each screen under its physical task ID.
+        fun eligible() = task in backgroundHolders && registered(task) && task.parkEpoch == epoch && !task.sessionClosed
+        val retained = if (tryPark && session != null && run != null && parkScreen != null &&
+            synchronized(lock) { eligible() } && parkScreen.invoke(taskId)) {
+            synchronized(lock) {
+                // A real delete, stop or retirement may have arrived while the original resource was sealing.
+                if (!eligible()) false else {
+                    parked[taskId] = Parked(callerLaunch, task.companionDomain, session, taskId, run, clock())
+                    backgroundHolders.remove(task)
+                    true
+                }
+            }
+        } else false
+        if (!retained) settleResources(taskId) // Original owner only; may block in platform IPC.
         val retiredWorker = synchronized(lock) {
             task.resourcesReleased = true
             if (mainHolder === task) mainHolder = null
@@ -749,6 +976,110 @@ class PhoneTaskSessions(
         retiredWorker?.shutdown()
     }
 
+    /** Only passive metadata leaves the registry, including after an old run has retired. */
+    private fun Parked.status(): Map<String, Any?> = mapOf("taskId" to taskId, "sessionId" to session,
+        "launch" to launch, "source" to if (domain == null) "engine" else "companion",
+        "cleanupFailed" to cleanupFailed, "releasing" to releasing)
+
+    fun parkedDisplay(taskId: Long): Map<String, Any?>? = synchronized(lock) { parked[taskId]?.status() }
+
+    fun parkedDisplays(): List<Map<String, Any?>> = synchronized(lock) { parked.values.map { it.status() } }
+
+    /** Actual local host deletion. A stale host generation cannot close a later session. */
+    fun sessionRemoved(launch: Long, session: String): Boolean {
+        val (tasks, screens) = synchronized(lock) {
+            if (launch != callerLaunch) return false
+            val current = entries.values.filter { it.sessionId == session && it.companionDomain == null }
+            if (current.isNotEmpty()) removedHostSessions += session
+            current.forEach { it.sessionClosed = true }
+            current to parked.values.filter { it.launch == launch && it.domain == null && it.session == session }
+        }
+        tasks.forEach { task -> task.tasks.closeAdmissions()?.let { stop(task, it, PhoneTasks.STOPPED_MESSAGE) } }
+        screens.forEach(::releaseParked)
+        return true
+    }
+
+    internal fun closeCompanionDisplays(domain: CompanionDomain) {
+        val screens = synchronized(lock) {
+            domain.closed = true
+            entries.values.filter { it.companionDomain === domain }.forEach { it.sessionClosed = true }
+            parked.values.filter { it.domain === domain }
+        }
+        screens.forEach(::releaseParked)
+    }
+
+    private fun Parked.canRenew(sessionId: String, source: CompanionDomain?, now: Long) =
+        launch == callerLaunch && domain === source && session == sessionId &&
+            !releasing && !cleanupFailed && now - idleSince < PARK_IDLE_MS
+
+    /** One receipt for the start of a local host turn, including a text-only turn. */
+    fun localTurnStarted(launch: Long, session: String): Boolean = synchronized(lock) {
+        if (launch != callerLaunch) return false
+        val now = clock()
+        var renewed = false
+        for (screen in parked.values) if (screen.canRenew(session, null, now)) {
+            screen.idleSince = now
+            renewed = true
+        }
+        renewed
+    }
+
+    fun expireParkedDisplays(dispatch: (() -> Unit) -> Unit = { it() }) {
+        val due = synchronized(lock) {
+            val now = clock()
+            parked.values.filter { !it.releasing && now - it.idleSince >= PARK_IDLE_MS }
+        }
+        due.forEach { releaseParked(it, idleOnly = true, dispatch = dispatch) }
+    }
+
+    internal fun stopParked(taskId: Long): Boolean = stopParked(taskId, peerGone = false)
+
+    private fun stopParked(taskId: Long, peerGone: Boolean): Boolean {
+        val screen = synchronized(lock) {
+            // The closing owner can have sealed its driver without publishing its parked record yet.
+            if (peerGone) backgroundHolders.firstOrNull { it.resourceTaskId == taskId }?.parkEpoch = null
+            parked[taskId]
+        } ?: return false
+        releaseParked(screen)
+        return true
+    }
+
+    private fun releaseParked(screen: Parked, idleOnly: Boolean = false, dispatch: (() -> Unit) -> Unit = dispatchCleanup): Boolean {
+        synchronized(lock) {
+            if (parked[screen.taskId] !== screen ||
+                idleOnly && clock() - screen.idleSince < PARK_IDLE_MS) return false
+            if (screen.releasing) {
+                if (!idleOnly) screen.closeRequested = true
+                return false
+            }
+            screen.releasing = true
+        }
+        dispatch {
+            var idleAttempt = idleOnly
+            do {
+                val confirmed = try { settleResources(screen.taskId); true } catch (_: Exception) { false }
+                val retry = synchronized(lock) {
+                    val requested = idleAttempt && !confirmed && screen.closeRequested
+                    screen.closeRequested = false
+                    if (!requested && parked[screen.taskId] === screen) {
+                        if (confirmed) parked.remove(screen.taskId) else {
+                            screen.cleanupFailed = true
+                            // An occupied display may empty later. Retry on the idle interval, not every tick.
+                            screen.idleSince = clock()
+                        }
+                        screen.releasing = false
+                        lock.notifyAll()
+                    }
+                    requested
+                }
+                idleAttempt = false
+            } while (retry)
+            parkedCleanupChanged()
+            changed()
+        }
+        return synchronized(lock) { parked[screen.taskId] !== screen }
+    }
+
     fun snapshot(): List<Map<String, Any?>> = synchronized(lock) { (entries.values + retiring).distinct() }.map { task ->
         val state = task.retired ?: task.tasks.snapshot()
         val at = clock()
@@ -759,16 +1090,17 @@ class PhoneTaskSessions(
                     ?.let { mapOf("kind" to "known", "packageName" to it.packageName) }
             mapOf("sessionId" to task.sessionId, "runId" to task.runId,
             "identity" to if (task.sessionId == null) "legacy" else "session",
-            "backgroundSlot" to (task in backgroundHolders),
+            "backgroundSlot" to (task in backgroundHolders || parked.containsKey(state.id)),
+            "parkedDisplay" to parked[state.id]?.status(),
             "waitingForScreen" to task.waitingScreens.firstOrNull { screen ->
                 when (screen) {
                     PhoneScreen.MAIN -> mainHolder != null && mainHolder !== task
                     PhoneScreen.BACKGROUND -> needsBackgroundSlot(task, task.waitingScreens) &&
-                        backgroundHolders.size >= backgroundCapacity()
+                        heldSlotCount() >= backgroundCapacity()
                 }
             }?.name?.lowercase(), "waitingForApp" to waitingApp,
             "waitingForMs" to task.waitingSince?.let { (at - it).coerceAtLeast(0L) }, "pendingCalls" to task.pending,
-            "retiring" to (task.retired != null), "settling" to task.closing, "cleanupFailed" to task.cleanupFailed,
+            "retiring" to (task.retired != null), "settling" to task.closing, "cleanupFailed" to (task.cleanupFailed || parked[state.id]?.cleanupFailed == true),
             "finishing" to (task.closing || task.cleanupFailed || task.retired != null || task.endRequested && !task.endSettled), "draining" to (task.running && task.pending == 0),
             "stopped" to (task.retired != null || task.stopped || state.stopped || task.sessionId in stoppedSessions), "generation" to state.lifecycle,
             "completion" to task.completion, "endedRunId" to task.finished?.let { task.runId }, "endedGeneration" to task.finished?.lifecycle) }
@@ -785,14 +1117,16 @@ class PhoneTaskSessions(
     fun stop(task: Task, reason: String): Boolean = stop(task, task.tasks.snapshot(), reason)
 
     private fun stopCommitted(task: Task, commit: () -> PhoneTasks.Change?): Boolean {
-        val change = synchronized(lock) {
+        val (change, oldScreens) = synchronized(lock) {
             if (!registered(task) || task.cancelling) return false
             val committed = commit() ?: return false
+            task.parkEpoch = null
             claimCancellation(task, committed.snapshot)
-            committed
+            committed to parked.values.filter { it.launch == callerLaunch && it.domain === task.companionDomain && it.session == task.sessionId }
         }
         try {
             cancelScope(task, change.snapshot)
+            oldScreens.forEach(::releaseParked)
         } finally {
             try { task.tasks.publish(change) } finally { cancellationFinished(task) }
         }
@@ -884,12 +1218,17 @@ class PhoneTaskSessions(
     }
 
     /** Actual host turn/end, not an inferred idle edge. Keep intent until native calls drain. */
-    fun admitEnd(sessionId: String, runId: String, completion: String = "unknown"): Task? = synchronized(lock) {
+    fun admitEnd(sessionId: String, runId: String, completion: String = "unknown"): Task? = admitEndFrom(sessionId, runId, completion, null)
+
+    internal fun admitEndFrom(sessionId: String, runId: String, completion: String = "unknown",
+                              companionDomain: CompanionDomain?): Task? = synchronized(lock) {
         val key = Key(sessionId, runId)
+        if (entries[key]?.let { it.companionDomain !== companionDomain } == true) return null
         if (!reserve(key)) throw CapacityExceeded()
         if (endedRuns.putIfAbsent(key, completion) != null) return null // First accepted classification is immutable.
         // Only this run's end can release its stop. A late or repeated end cannot resume a successor.
         val task = entries[key] ?: return null
+        task.parkEpoch = epoch.takeUnless { task.stopped || task.tasks.snapshot().stopped || task.sessionClosed }
         task.stopped = false
         if (entries.values.none { it.sessionId == sessionId && it.stopped }) {
             stoppedSessions -= sessionId
@@ -912,12 +1251,19 @@ class PhoneTaskSessions(
         task.tasks.cancelPending()
         val original = synchronized(lock) { task.activeWorker }
         original?.interruptCurrent(task.tasks)
-        synchronized(lock) { task.ending = false }
-        completeEnd(task)
+        val retryTaskId = synchronized(lock) {
+            task.ending = false
+            if (!task.resourcesReleased && (task.cleanupFailed || task.closing)) {
+                (task.retired ?: task.tasks.snapshot()).id
+            } else null
+        }
+        completeEnd(task, retryTaskId)
         changed()
     }
 
-    private fun completeEnd(task: Task) = settleInactive(task)
+    private fun completeEnd(task: Task, retryTaskId: Long? = null) {
+        settle(task, explicitFinish = false, retryTaskId = retryTaskId)
+    }
 
     fun completed(taskId: Long, runId: String, generation: Long): PhoneTasks.Owner? {
         val task = task(taskId) ?: return null
@@ -936,7 +1282,9 @@ class PhoneTaskSessions(
 
     fun stopAll(reason: String, source: PhoneTasks.StopSource = PhoneTasks.StopSource.ENVIRONMENT) {
         data class PendingStop(val task: Task, val change: PhoneTasks.Change, val ownsCancellation: Boolean)
+        val oldScreens: List<Parked>
         val pending = synchronized(lock) {
+            oldScreens = parked.values.toList()
             epoch++
             selfCheck?.sealed = true
             entries.values.map { task ->
@@ -968,11 +1316,14 @@ class PhoneTaskSessions(
                 if (failure == null) failure = error
             }
         }
+        oldScreens.forEach(::releaseParked)
         failure?.let { throw it }
     }
     fun retire() {
         val workers: List<SerialWorker>
+        val oldScreens: List<Parked>
         val old = synchronized(lock) {
+            oldScreens = parked.values.toList()
             resetting = true
             selfCheck?.sealed = true
             epoch++
@@ -986,6 +1337,7 @@ class PhoneTaskSessions(
                 entries.clear()
                 endedRuns.clear()
                 retainedRuns.clear()
+                removedHostSessions.clear()
                 stoppedSessions.clear()
                 recoverableStoppedSessions.clear()
                 lastAdmitted.clear()
@@ -1003,6 +1355,7 @@ class PhoneTaskSessions(
         }
         // Holders still point to old records. Their callbacks only remove their own leases.
         old.forEach(::settleInactive)
+        oldScreens.forEach(::releaseParked)
         changed()
     }
     /** The union of active records and ended-before-call fences shares one budget. Lock held. */
@@ -1018,6 +1371,8 @@ class PhoneTaskSessions(
     companion object {
         // l10n:keep agent resource admission
         private const val BACKGROUND_UNAVAILABLE = "后台屏当前无法接纳新任务，本次没有操作。请检查后台通道状态后重试。"
+        private const val PARKED_MESSAGE = "旧后台屏尚未确认释放，本次没有操作。下次后台请求会自动重试清理，不会重放旧动作。" // l10n:keep agent resource result
+        internal const val PARK_IDLE_MS = 10 * 60 * 1000L
         private const val MAX_APPS_PER_SCOPE = 16
         // An implementation memory bound, not a measured throughput limit. Never evict a fence.
         const val MAX_RUNS_PER_LAUNCH = 256

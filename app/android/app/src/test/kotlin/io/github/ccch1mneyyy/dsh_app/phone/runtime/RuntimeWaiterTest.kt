@@ -192,6 +192,27 @@ class RuntimeWaiterTest {
         assertEquals(3, clock.reads)
     }
 
+    @Test fun slowEmptyReadsCannotRestartTheWholeUnfinishedAllowance() {
+        for (readyAt in listOf(4_300L, 4_599L, 4_600L, 4_700L, null)) {
+            val events = listOfNotNull(Event(1_800, ""), readyAt?.let { Event(it, "ready") })
+            val clock = Clock(events, "")
+            val result = RuntimeWaiter(clock).await(since = 0, firstMs = 1_500, quietMs = 300,
+                timeoutMs = 3_000, unfinishedMs = 1_600, cancelled = { false },
+                read = {
+                    if (clock.reads == 0) {
+                        // An event arrives during capture; its cursor requests the second read.
+                        clock.awaitChange(0, 1_900) { false }
+                        clock.now = 1_900
+                    } else if (clock.reads == 1) clock.now += 1_900
+                    clock.read()
+                }, ready = { it.isNotEmpty() }, same = { a, b -> a == b }, changed = { false })
+            val inTime = readyAt != null && readyAt < 4_600
+            assertEquals("event at $readyAt", if (inTime) WaitedFor.STABLE else WaitedFor.TIMEOUT, result.waitedFor)
+            assertEquals("event at $readyAt", minOf(readyAt ?: Long.MAX_VALUE, 4_600L), result.waitMs)
+            assertEquals("event at $readyAt", 3, clock.reads)
+        }
+    }
+
     @Test fun anUnusableReadWithoutRetryAllowanceDoesNotSpinAtTheFirstDeadline() {
         val clock = Clock(emptyList(), "")
         val result = RuntimeWaiter(clock).await(since = 0, firstMs = 1_500, quietMs = 300, timeoutMs = 3_000,
@@ -200,6 +221,50 @@ class RuntimeWaiterTest {
         assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
         assertEquals(1_505L, result.waitMs)
         assertEquals(2, clock.reads)
+    }
+
+    @Test fun aPartialResultGetsOneFreshReadInsideTheOriginalWindow() {
+        for (refresh in listOf(false, true)) {
+            val clock = Clock(emptyList(), "partial")
+            val result = RuntimeWaiter(clock).await(since = 0, firstMs = 250, quietMs = 150, timeoutMs = 3_000,
+                cancelled = { false }, read = { clock.read(); if (clock.reads == 3) "complete" else "partial" },
+                ready = { it == "complete" }, same = { a, b -> a == b }, changed = { true },
+                refreshIncomplete = refresh)
+            assertEquals(if (refresh) "complete" else "partial", result.value)
+            assertEquals(if (refresh) 3 else 2, clock.reads)
+            assertEquals(250L, result.waitMs)
+            assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
+        }
+    }
+
+    @Test fun aPartialRefreshDoesNotStartAnotherWaitOrCrossAnExpiredWindow() {
+        for (timeout in listOf(250L, 3_000L)) {
+            val clock = Clock(emptyList(), "partial")
+            val result = RuntimeWaiter(clock).await(since = 0, firstMs = 250, quietMs = 150, timeoutMs = timeout,
+                cancelled = { false }, read = clock::read, ready = { false },
+                same = { a, b -> a == b }, changed = { true }, refreshIncomplete = true)
+            assertEquals("partial", result.value)
+            assertEquals(if (timeout == 250L) 2 else 3, clock.reads)
+            assertEquals(250L, result.waitMs)
+            assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
+        }
+    }
+
+    @Test fun aPartialRefreshUsesOnlyTheRemainingCaptureBudget() {
+        val clock = Clock(emptyList(), "partial")
+        val budgets = mutableListOf<Long>()
+        val result = RuntimeWaiter(clock).await(since = 0, firstMs = 250, quietMs = 150, timeoutMs = 300,
+            cancelled = { false }, read = {
+                val budget = (300 - clock.now).coerceAtMost(2_000)
+                budgets += budget
+                clock.read()
+                if (clock.reads == 3) clock.now += budget
+                "partial"
+            }, ready = { false }, same = { a, b -> a == b }, changed = { true }, refreshIncomplete = true)
+        assertEquals(listOf(300L, 50L, 50L), budgets)
+        assertEquals(3, clock.reads)
+        assertEquals(300L, result.waitMs)
+        assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
     }
 
     @Test fun collectionKeepsItsLoadingAllowanceEvenWhenItemsChange() {
@@ -277,6 +342,52 @@ class RuntimeWaiterTest {
             }, ready = { true }, same = { a, b -> a == b }, changed = { true }, expect = { it == "done" })
         assertEquals(20L, result.waitMs)
         assertEquals(2, clock.reads)
+    }
+
+    @Test fun aMatchingConditionMustFinishWithinTheWaitAndRespectCancellation() {
+        val clock = Clock(emptyList(), "done")
+        fun checkAt(end: Long, cancel: Boolean): RuntimeWaitResult<String> {
+            clock.now = 0
+            var cancelled = false
+            return RuntimeWaiter(clock).await(since = 0, firstMs = 300, quietMs = 100, timeoutMs = 100,
+                cancelled = { cancelled }, read = clock::read, ready = { true }, same = { a, b -> a == b },
+                changed = { true }, expect = { clock.now = end; cancelled = cancel; true })
+        }
+        assertEquals(WaitedFor.EXPECT, checkAt(100, false).waitedFor)
+        assertEquals(WaitedFor.TIMEOUT, checkAt(101, false).waitedFor)
+        try {
+            checkAt(25, true)
+            throw AssertionError("expected cancellation")
+        } catch (_: InterruptedException) {
+            assertEquals(3, clock.reads)
+        }
+    }
+
+    @Test fun cancellationWhileCheckingAStableTreeStopsTheWait() {
+        val clock = Clock(emptyList(), "ready")
+        var cancelled = false
+        var secondReadChecks = 0
+        try {
+            RuntimeWaiter(clock).await(since = 0, firstMs = 300, quietMs = 100, timeoutMs = 500,
+                cancelled = { cancelled }, read = clock::read, ready = {
+                    if (clock.reads == 2 && ++secondReadChecks == 2) cancelled = true
+                    true
+                }, same = { a, b -> a == b }, changed = { true })
+            throw AssertionError("expected cancellation")
+        } catch (_: InterruptedException) {
+            assertEquals(2, clock.reads)
+        }
+    }
+
+    @Test fun repeatedEventsDuringMatchingReadsDoNotExtendTheConditionWait() {
+        val clock = Clock((1..40).map { Event(it * 5L, "ready") }, "ready")
+        val result = RuntimeWaiter(clock).await(since = 0, firstMs = 60, quietMs = 30, timeoutMs = 200,
+            cancelled = { false }, read = {
+                clock.read().also { clock.awaitChange(clock.stamp().count, clock.now + 5) { false } }
+            }, ready = { true }, same = { a, b -> a == b }, changed = { true }, expect = { it == "ready" })
+        assertEquals(WaitedFor.EXPECT, result.waitedFor)
+        assertEquals(1, clock.reads)
+        assertEquals(5L, result.waitMs)
     }
 
     @Test fun cancellationStopsBeforeAnotherRead() {

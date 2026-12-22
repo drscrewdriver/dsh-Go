@@ -35,6 +35,9 @@ final companionInitiativeProvider = Provider<CompanionInitiative>((ref) {
 
 /// Whether she may invite at all. Null until read: an unread switch permits nothing.
 class CompanionInitiativeEnabled extends Notifier<bool?> {
+  Future<void> _writes = Future<void>.value();
+  bool _readFailed = false;
+
   @override
   bool? build() {
     unawaited(_load());
@@ -46,14 +49,33 @@ class CompanionInitiativeEnabled extends Notifier<bool?> {
       final prefs = await SharedPreferences.getInstance();
       if (ref.mounted && state == null) state = prefs.getBool(_enabledKey) ?? true;
     } on Object {
+      _readFailed = true;
       // Stays null: no invitations from a setting nobody could read.
     }
   }
 
-  Future<void> set(bool on) async {
+  void retryMenuRead() {
+    ref.read(companionInitiativePaceProvider.notifier)._retryRead();
+    if (!_readFailed || state != null) return;
+    _readFailed = false;
+    unawaited(_load());
+  }
+
+  Future<void> set(bool on, {CompanionInitiativePace? pace}) {
+    if (pace != null) ref.read(companionInitiativePaceProvider.notifier)._select(pace);
     state = on;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_enabledKey, on);
+    return _persist(enabled: on, pace: pace);
+  }
+
+  Future<void> _persist({bool? enabled, CompanionInitiativePace? pace}) {
+    final write = _writes.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      // When leaving quiet mode, save the new pace before opening the switch.
+      if (pace != null && !await prefs.setString(_paceKey, pace.name)) return;
+      if (enabled != null) await prefs.setBool(_enabledKey, enabled);
+    });
+    _writes = write.catchError((Object _) {});
+    return write;
   }
 }
 
@@ -64,6 +86,9 @@ final companionInitiativeEnabledProvider = NotifierProvider<CompanionInitiativeE
 /// How often she speaks up when she may (「她多主动」). Unread or unknown is
 /// the original pace: two a day, six hours apart.
 class CompanionInitiativePaceSetting extends Notifier<CompanionInitiativePace> {
+  bool _readFailed = false;
+  bool _chosenHere = false;
+
   @override
   CompanionInitiativePace build() {
     unawaited(_load());
@@ -74,16 +99,28 @@ class CompanionInitiativePaceSetting extends Notifier<CompanionInitiativePace> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = CompanionInitiativePace.byName(prefs.getString(_paceKey));
-      if (ref.mounted && saved != null) state = saved;
+      if (ref.mounted && !_chosenHere && saved != null) state = saved;
     } on Object {
-      // The original pace, then.
+      _readFailed = true;
+      // Keep the original pace until the next explicit settings visit.
     }
   }
 
-  Future<void> set(CompanionInitiativePace pace) async {
+  void _retryRead() {
+    if (!_readFailed || _chosenHere) return;
+    _readFailed = false;
+    unawaited(_load());
+  }
+
+  // A pace chosen here, by either entry, is never replaced by a late read.
+  void _select(CompanionInitiativePace pace) {
+    _chosenHere = true;
     state = pace;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_paceKey, pace.name);
+  }
+
+  Future<void> set(CompanionInitiativePace pace) {
+    _select(pace);
+    return ref.read(companionInitiativeEnabledProvider.notifier)._persist(pace: pace);
   }
 }
 
@@ -214,7 +251,7 @@ class CompanionInitiative {
       final saved = _store!.initiativeRecord();
       CompanionInitiativeRestore restored;
       if (saved != null) {
-        restored = CompanionInitiativeRestore.loaded(saved);
+        restored = CompanionInitiativeRestore.projected(saved);
       } else {
         final raw = (await SharedPreferences.getInstance()).get(companionInitiativeKey);
         if (raw == null) {
@@ -530,6 +567,7 @@ class CompanionInitiative {
           gapMs: controller.pace.gapMs,
           followupId: request?.followupId,
           memoryCandidate: request?.memoryCandidate,
+          offsetMinutes: now.offsetMinutes,
           noticeEventId: request?.noticeEventId,
           noticePersonId: request?.noticePersonId,
         );

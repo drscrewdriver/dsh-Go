@@ -1,5 +1,4 @@
-// DS Bot on the active host (docs/design/dsbot.md): whether the plugin is
-// there and speaks our API, the team and what its Bots are doing, the live
+// DS Bot on the active host: whether the plugin is there and speaks our API, the team and what its Bots are doing, the live
 // feed, each chat and group chat, unread counts, and Bot notifications.
 
 import 'dart:async';
@@ -10,8 +9,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../diagnostics/secret_mask.dart';
 import '../l10n/l10n.dart';
-import '../ui/chat/secret_mask.dart';
 import 'app_info.dart';
 import 'connection_state.dart';
 import 'hosts_state.dart';
@@ -157,6 +156,22 @@ class DsBotController extends Notifier<DsBotStatus> {
   bool _noticeSyncing = false;
   int _noticeSync = 0;
   final _noticed = _NoticeSequences();
+  static const _maxPhotoCacheEntries = 24;
+  final _photoCache = <({String botId, String ref}), Uint8List>{};
+
+  Uint8List? _takeCachedPhoto(({String botId, String ref}) key) {
+    final bytes = _photoCache.remove(key);
+    if (bytes != null) _photoCache[key] = bytes;
+    return bytes;
+  }
+
+  void _storeCachedPhoto(({String botId, String ref}) key, Uint8List bytes) {
+    _photoCache.remove(key);
+    _photoCache[key] = bytes;
+    while (_photoCache.length > _maxPhotoCacheEntries) {
+      _photoCache.remove(_photoCache.keys.first);
+    }
+  }
 
   final _events = StreamController<DsBotFeedEvent>.broadcast();
   final _notices = StreamController<({DsBotNotice notice, bool caughtUp})>.broadcast();
@@ -181,6 +196,13 @@ class DsBotController extends Notifier<DsBotStatus> {
     final host = ref.watch(activeHostProvider);
     ref.onDispose(_teardown);
     final conn = connAsync.value;
+    if (ref.read(_dsBotKnownSessionsProvider).sessionIds.isNotEmpty) {
+      scheduleMicrotask(() {
+        if (ref.mounted && state.team == null) {
+          ref.read(_dsBotKnownSessionsProvider.notifier).update(host, const <String>{});
+        }
+      });
+    }
     if (conn == null) {
       return DsBotStatus(
         availability: connAsync.isLoading ? DsBotAvailability.connecting : DsBotAvailability.offline,
@@ -212,6 +234,7 @@ class DsBotController extends Notifier<DsBotStatus> {
     _noticeSyncing = false;
     _noticeSync++;
     _noticed.clear();
+    _photoCache.clear();
     final sub = _feedSub;
     final feed = _feed;
     final api = _api;
@@ -277,6 +300,7 @@ class DsBotController extends Notifier<DsBotStatus> {
         live: answer.live,
         error: () => null,
       );
+      ref.read(_dsBotKnownSessionsProvider.notifier).update(state.host, state.team?.sessionIds ?? const <String>{});
     } catch (error) {
       if (!_current(generation)) return;
       // A team already on screen stays; the next feed event tries again.
@@ -335,6 +359,7 @@ class DsBotController extends Notifier<DsBotStatus> {
           unawaited(_feed?.close());
           _feed = null;
           _teardown();
+          ref.read(_dsBotKnownSessionsProvider.notifier).clear();
           state = state.copyWith(availability: DsBotAvailability.outdated, feedConnected: false);
         } else {
           state = state.copyWith(feedConnected: false);
@@ -399,6 +424,8 @@ class DsBotController extends Notifier<DsBotStatus> {
       DsBotNoticeKind.message,
       DsBotNoticeKind.group,
       DsBotNoticeKind.done,
+      'failed',
+      'error',
       DsBotNoticeKind.question,
       DsBotNoticeKind.view,
       DsBotNoticeKind.approval,
@@ -469,24 +496,72 @@ final dsBotOwnedSessionsProvider = Provider<Set<String>>(
   (ref) => ref.watch(dsBotProvider.select((s) => s.team?.sessionIds ?? const <String>{})),
 );
 
-/// Whether a generic chat alert belongs to DS Bot, which sends its own
-/// (`notify_state.dart` skips these).
+typedef _DsBotKnownSessions = ({HostRef host, Set<String> sessionIds});
+
+/// Passive mirror of the active DS Bot team's session IDs, updated by
+/// [DsBotController] only once DS Bot is actually mounted. Keeps
+/// [dsBotSessionFilterProvider] reactive without eagerly activating
+/// [DsBotController] (`POST /api/bot`) when only [petSignalsProvider] runs.
+class _DsBotKnownSessionsController extends Notifier<_DsBotKnownSessions> {
+  @override
+  _DsBotKnownSessions build() => (host: HostRef.local, sessionIds: const <String>{});
+
+  void update(HostRef host, Set<String> sessionIds) {
+    if (state.host == host &&
+        state.sessionIds.length == sessionIds.length &&
+        state.sessionIds.containsAll(sessionIds)) {
+      return;
+    }
+    state = (host: host, sessionIds: Set.unmodifiable(sessionIds));
+  }
+
+  void clear() {
+    if (state.sessionIds.isEmpty) return;
+    state = (host: state.host, sessionIds: const <String>{});
+  }
+}
+
+final _dsBotKnownSessionsProvider = NotifierProvider<_DsBotKnownSessionsController, _DsBotKnownSessions>(
+  _DsBotKnownSessionsController.new,
+);
+
+/// Whether a generic chat alert or pet/live-activity signal belongs to DS Bot,
+/// which owns its own inbox and notifications (`notify_state.dart` and
+/// `pet_signals.dart` skip these). Stays passive when [dsBotProvider] has not
+/// been mounted so watching it never triggers `POST /api/bot`.
 final dsBotSessionFilterProvider = Provider<bool Function(HostRef host, String sessionId)>((ref) {
-  final status = ref.watch(dsBotProvider);
-  final owned = status.team?.sessionIds ?? const <String>{};
-  return (host, sessionId) => host == status.host && owned.contains(sessionId);
+  final known = ref.watch(_dsBotKnownSessionsProvider);
+  if (ref.exists(dsBotProvider)) {
+    final status = ref.watch(dsBotProvider);
+    final owned = status.team?.sessionIds ?? const <String>{};
+    if (owned.isEmpty) return (_, _) => false;
+    final host = status.host;
+    return (h, sessionId) => h == host && owned.contains(sessionId);
+  }
+  final owned = known.sessionIds;
+  if (owned.isEmpty) return (_, _) => false;
+  final host = known.host;
+  return (h, sessionId) => h == host && owned.contains(sessionId);
 });
 
 // ── Photos ───────────────────────────────────────────────────────────────────
 
 /// A Bot's photo, decoded once per reference and connection generation.
-final dsBotPhotoProvider = FutureProvider.family<Uint8List?, ({String botId, String ref})>((ref, key) async {
+/// Auto-disposes when off-screen while reusing a small bounded LRU on
+/// [DsBotController] so scrolling stays smooth without pinning avatars forever.
+final dsBotPhotoProvider = FutureProvider.autoDispose.family<Uint8List?, ({String botId, String ref})>((
+  ref,
+  key,
+) async {
   final hub = ref.watch(dsBotProvider.notifier);
   final identity = ref.watch(dsBotProvider.select((s) => (s.host, s.hello?.boot, s.ready, hub.api)));
   final api = identity.$4;
   if (api == null || !identity.$3) return null;
+  if (hub._takeCachedPhoto(key) case final cached?) return cached;
   final photo = await api.avatar(key.botId);
-  return decodeDataUrl(photo.image);
+  final decoded = decodeDataUrl(photo.image);
+  if (decoded != null && identical(hub.api, api)) hub._storeCachedPhoto(key, decoded);
+  return decoded;
 });
 
 /// The bytes of a `data:image/...;base64,` URL.
@@ -587,6 +662,7 @@ final dsBotInboxProvider = NotifierProvider<DsBotInboxController, DsBotInbox>(Ds
 AlertKind _alertKind(String kind) => switch (kind) {
   DsBotNoticeKind.question || DsBotNoticeKind.view => AlertKind.question,
   DsBotNoticeKind.approval => AlertKind.approval,
+  'failed' || 'error' => AlertKind.failed,
   _ => AlertKind.done,
 };
 
@@ -601,23 +677,30 @@ String dsBotNotifyGroup(HostRef host, String conversationId) => notifyGroup(host
 NotifyPost dsBotPost(HostRef host, DsBotNotice notice) {
   final room = notice.roomId != null;
   final name = notice.name.isEmpty ? 'Bot' : notice.name;
+  final failed = notice.kind == 'failed' || notice.kind == 'error';
   final text = switch (notice.kind) {
     DsBotNoticeKind.done => appL10n.stateBotFinished(name),
+    'failed' || 'error' => notice.text.trim().isNotEmpty
+        ? appL10n.stateActionReason(name, notice.text)
+        : appL10n.stateAlertTurnFailed,
     DsBotNoticeKind.question || DsBotNoticeKind.view => appL10n.stateBotQuestion(name, notice.text),
     DsBotNoticeKind.approval => appL10n.stateBotApproval(name, notice.text),
     _ when room => appL10n.stateActionReason(name, notice.text),
     _ => notice.text,
   };
+  final maskedText = maskSecrets(text, mark: '•');
   return NotifyPost(
     group: dsBotNotifyGroup(host, notice.conversationId),
     key: 'dsbot',
     attention: DsBotNoticeKind.attention(notice.kind),
     title: maskSecrets(room ? (notice.title ?? appL10n.stateGroupChat) : name, mark: '•'),
-    text: maskSecrets(text, mark: '•'),
-    publicText: appL10n.stateBotNewMessage,
+    text: maskedText,
+    fullText: maskedText,
+    publicText: failed ? AlertKind.failed.publicText : appL10n.stateBotNewMessage,
     sessionId: notice.conversationId,
     host: host,
     kind: room ? dsBotTapRoom : dsBotTapBot,
+    reAlert: true,
   );
 }
 
