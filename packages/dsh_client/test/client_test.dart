@@ -413,7 +413,7 @@ void main() {
       await _until(() => events.whereType<HostRequestCancelledEvent>().isNotEmpty);
     });
 
-    test('a skipped assistant-stream revision forces a resync', () async {
+    test('a skipped assistant-stream revision drops the draft frame without resync', () async {
       final sessionId = (snapshot['header'] as Map)['id'] as String;
       var opens = 0;
       host.onOpen = (socket, streamId, endpoint, payload) {
@@ -435,6 +435,17 @@ void main() {
               'chunk': {'type': 'text-delta', 'index': 0, 'text': 'x'},
             },
           });
+          socket.item(streamId, {
+            'type': 'assistant-stream',
+            'frame': {
+              'type': 'chunk',
+              'attemptId': 'a1',
+              'revision': 4,
+              'index': 2,
+              'time': 2,
+              'chunk': {'type': 'text-delta', 'index': 1, 'text': 'y'},
+            },
+          });
         }
       };
       final client = await connect();
@@ -442,11 +453,17 @@ void main() {
       final events = <DshEvent>[];
       final sub = client.watch(sessionId).listen(events.add);
       addTearDown(sub.cancel);
-      await _until(() => events.whereType<SessionSnapshotEvent>().length == 2);
-      expect(events.whereType<AssistantChunkEvent>(), isEmpty);
-      expect(events.whereType<SessionSnapshotEvent>().last.isResync, isTrue);
+      await _until(() => events.whereType<AssistantChunkEvent>().isNotEmpty);
+      final chunks = events.whereType<AssistantChunkEvent>().toList();
+      expect(chunks.map((c) => c.revision), [4]);
+      expect(chunks.single.chunk, isA<TextDeltaChunk>());
+      expect((chunks.single.chunk as TextDeltaChunk).text, 'y');
+      final snapshots = events.whereType<SessionSnapshotEvent>().toList();
+      expect(snapshots, hasLength(1));
+      expect(snapshots.single.isResync, isFalse);
       final cancels = host.sockets.single.received.where((f) => f['type'] == 'cancel');
-      expect(cancels, hasLength(1));
+      expect(cancels, isEmpty);
+      expect(opens, 1);
     });
   });
 }

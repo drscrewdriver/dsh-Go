@@ -1313,8 +1313,17 @@ class _SessionWatch {
         _emit(event);
       case AssistantStreamEvent():
         final expected = (_assistantRevision ?? 0) + 1;
+        if (event.revision < expected) return;
         if (event.revision != expected) {
-          throw _Resync('assistant stream skipped revision $expected');
+          // Assistant-stream frames are unsequenced drafts. A skipped
+          // revision drops only that draft frame; it never resyncs the
+          // durable log. The next contiguous frame still flows, and the
+          // terminal durable assistant/message replaces any partial draft.
+          _assistantRevision = event.revision;
+          if (event is AssistantStreamStarted || event is AssistantStreamEnded) {
+            _emit(event);
+          }
+          return;
         }
         _assistantRevision = event.revision;
         _emit(event);
