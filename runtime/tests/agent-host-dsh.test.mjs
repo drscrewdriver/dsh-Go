@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createDsh, findDsh } from '../agent-host/lib/dsh.js';
+import { AgentHub } from '../agent-host/lib/agents/hub.js';
 import { startAgentHost } from '../agent-host/lib/server.js';
 
 const TIMEOUT = { timeout: 30_000 };
@@ -106,6 +107,78 @@ test('dsh boot: probes GET /?token=... directly (bypassing env proxy) and reject
   const again = await dsh.start();
   assert.equal(again.port, started.port, 'running DSH is reused');
   assert.deepEqual(await dsh.endpoint(), { port: started.port, token: started.token });
+});
+
+test('status and endpoint share one login per launch and only renew after unauthorized', TIMEOUT, async t => {
+  const undo = cleanup(t);
+  const { home, dataRoot } = makeWorkspace(undo);
+  let logins = 0, checks = 0, valid = true, busy = false;
+  const server = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url.startsWith('/?token=')) {
+      logins++;
+      valid = true;
+      res.writeHead(303, { 'set-cookie': 'dsh-auth-test=ok; Path=/; HttpOnly' });
+    } else if (req.method === 'HEAD' && req.url === '/' && req.headers.cookie === 'dsh-auth-test=ok') {
+      checks++;
+      res.statusCode = busy ? 503 : valid ? 200 : 401;
+    } else res.statusCode = 400;
+    res.end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  undo(() => new Promise(resolve => server.close(resolve)));
+  const dir = join(dataRoot, 'dsh');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'web.pid'), String(process.pid));
+  const launch = id => writeFileSync(join(dir, 'web.log'), 'http://127.0.0.1:' + server.address().port + '/?token=' + id);
+  launch('first');
+  const dsh = createDsh({ dataRoot, home, env: { PATH: '' } });
+  const [status, ep] = await Promise.all([dsh.status(), dsh.endpoint()]);
+  assert.equal(status.running, true);
+  assert.equal(ep.port, server.address().port);
+  assert.equal((await dsh.start()).port, ep.port);
+  assert.equal((await dsh.status()).running, true);
+  assert.ok(checks >= 2);
+  assert.equal(logins, 1);
+  busy = true;
+  assert.equal(await dsh.endpoint(), undefined);
+  assert.equal(logins, 1);
+  busy = false;
+  valid = false;
+  assert.equal((await dsh.endpoint()).port, ep.port);
+  assert.equal(logins, 2);
+  launch('next');
+  assert.equal((await dsh.status()).running, true);
+  assert.equal(logins, 3);
+});
+
+test('a busy managed process keeps its pid file instead of spawning a second web', TIMEOUT, async t => {
+  const undo = cleanup(t);
+  const { root, home, dataRoot } = makeWorkspace(undo);
+  const { bin } = writeFakeDsh(root, STRICT_DSH_SCRIPT.replace('res.statusCode = 401', 'res.statusCode = 503'));
+  const dsh = createDsh({ dataRoot, home, env: { PATH: bin } });
+  undo(() => dsh.stop());
+  const first = await dsh.start();
+  await assert.rejects(dsh.start(), { code: 'start-failed' });
+  assert.equal(readFileSync(join(dataRoot, 'dsh', 'web.pid'), 'utf8'), String(first.pid));
+});
+
+test('Windows managed web and both ACP scans skip the Desktop private shim even with npm off PATH', { skip: !WINDOWS }, async t => {
+  const undo = cleanup(t);
+  const { root, home, dataRoot } = makeWorkspace(undo);
+  const desktop = writeFakeDsh(join(root, 'Desktop', 'resources', 'runtime', 'cli'), 'process.exit(1)');
+  const npm = join(home, 'AppData', 'Roaming', 'npm');
+  mkdirSync(npm, { recursive: true });
+  const shim = join(npm, 'dsh.cmd');
+  writeFileSync(shim, '@echo 0.3.0\r\n');
+  const env = { PATH: desktop.bin, APPDATA: join(home, 'AppData', 'Roaming'), USERPROFILE: home };
+  assert.equal(findDsh({ home, env }).file, shim);
+  const cliEnv = { resolve: async () => ({ env }), cachedDelta: () => env, cachedEnv: () => env, invalidate() {} };
+  const hub = new AgentHub({ dataRoot, peers: [], cliEnv });
+  undo(() => hub.dispose());
+  for (const mode of ['fast', 'full']) {
+    const { backends } = await hub.listSnapshot({ mode, only: ['acp:dsh'], refresh: true, wsl: false });
+    assert.equal(backends.find(row => row.id === 'acp:dsh').executablePath, shim);
+  }
 });
 
 test('dsh boot: rejects an unrelated 200-answering server on a stale port and starts a fresh DSH', TIMEOUT, async t => {

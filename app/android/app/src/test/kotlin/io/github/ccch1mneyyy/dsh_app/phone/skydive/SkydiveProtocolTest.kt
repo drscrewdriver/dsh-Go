@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.phone.skydive
 
+import io.github.ccch1mneyyy.dsh_app.BuildConfig
 import io.github.ccch1mneyyy.dsh_app.phone.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -188,8 +189,8 @@ class SkydiveProtocolTest {
             val h = capturedHeaders.get()
             assertEquals("Bearer tok-xyz", h["authorization"])
             assertEquals("acct-999", h["chatgpt-account-id"])
-            assertEquals("Skydive/1.0 (macOS) SkydiveEvents/1", h["user-agent"])
-            assertEquals("26.1212.21740", h["oai-client-version"])
+            assertEquals("DSH-Go/${BuildConfig.VERSION_NAME} (Android) SkydiveEvents/1", h["user-agent"])
+            assertFalse(h.containsKey("oai-client-version"))
             assertEquals("1", h["x-skydive-preview"])
             assertEquals("application/json", h["content-type"])
 
@@ -213,6 +214,7 @@ class SkydiveProtocolTest {
             val err403 = assertThrows(SkydiveHandshakeException.Forbidden::class.java) {
                 SkydiveHandshakeClient.createSession(creds, "v=0\r\n", SkydiveSessionConfig(), sdUrl = url)
             }
+            assertEquals("forbidden", err403.code)
             assertEquals(300, err403.detail.length)
 
             // HTTP 500 -> HttpError truncated to 500 chars.

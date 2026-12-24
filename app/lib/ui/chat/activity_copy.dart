@@ -2,6 +2,7 @@
 // rotation (adjacent windows never repeat), easter eggs keyed on time and on
 // the last tool, and the model's `⏵` narration.
 
+import '../../desktop/platform.dart' show commandKeysInText;
 import '../../l10n/l10n.dart';
 import 'run_info.dart';
 
@@ -279,8 +280,8 @@ List<String> get desktopTipPhrases => [
   appL10n.activityTipExport,
   appL10n.desktopActivityTipFork,
   appL10n.desktopActivityTipEditResend,
-  appL10n.desktopActivityTipSearch,
-  appL10n.desktopActivityTipShortcuts,
+  appL10n.desktopActivityTipSearch(commandKeysInText('K')),
+  appL10n.desktopActivityTipShortcuts(commandKeysInText('/')),
   appL10n.activityTipShareReplay,
   appL10n.activityTipArchiveRestore,
   appL10n.activityTipRemoteHosts,

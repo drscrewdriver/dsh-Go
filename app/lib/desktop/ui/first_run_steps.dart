@@ -65,6 +65,7 @@ class DesktopSetupPrefsStep extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final habits = desktopHabits(l10n);
     final theme = Theme.of(context);
     final hairline = DshSurfaces.of(context).card.hairline;
     final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
@@ -128,7 +129,7 @@ class DesktopSetupPrefsStep extends ConsumerWidget {
                     key: const ValueKey('wizard-auto-start'),
                     icon: AppIcons.autostart,
                     title: l10n.desktopAutoStart,
-                    subtitle: l10n.desktopAutoStartHint,
+                    subtitle: habits.autoStartHint,
                     value: autoStart,
                     onChanged: (v) => unawaited(DesktopWindow.instance.setAutoStart(v)),
                   ),
@@ -139,8 +140,8 @@ class DesktopSetupPrefsStep extends ConsumerWidget {
                   builder: (context, closeToTray, _) => _HabitToggleRow(
                     key: const ValueKey('wizard-close-to-tray'),
                     icon: AppIcons.computer,
-                    title: l10n.desktopCloseToTray,
-                    subtitle: l10n.desktopCloseToTrayHint,
+                    title: habits.closing,
+                    subtitle: habits.closingHint,
                     value: closeToTray,
                     onChanged: (v) => unawaited(DesktopWindow.instance.setCloseToTray(v)),
                   ),

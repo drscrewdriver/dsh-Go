@@ -10,7 +10,35 @@ Claude、Codex、DSH 和其他 Agent 地位相同，在同一台主机上、在�
 | 群 | 几个 Agent 怎样一起做一件事 | `lib/hive/room.js`、`lib/agents/rooms.js`、`room-sync.js`、`room-view.js`，App 侧 `hive/room.dart` |
 | 界面 | 让人看懂、能插手 | `app/lib/ui/hive/`、`app/lib/ui/chat/widgets/peer_message.dart` |
 
-`lib/` 在 `runtime/agent-host` 和 `runtime/bridge/dsh-go-bridge` 各有一份，内容必须相同；桥多一个 `dsh-peer.js`，让 DSH 会话也成为其中一员。电脑上没有桥，DSH 用自己的 ACP 模式（`dsh --profile acp`）加入，在列表里是 `acp:dsh`；已经有桥的主机不再列它。
+`runtime/agent-host` 和 `runtime/bridge/dsh-go-bridge` 共享的蜂巢代码必须逐字节相同。两端共用 `lib/agents/dsh-peer.js`，给 DSH 会话注册工具、监听回合事件、转交审批和提问。手机桥在进程内调用它。电脑上的群、任务和其他 Agent 由独立 agent-host 管理，WebDSH 或官方 DSH Desktop 宿主内的 Cordis 插件 `web-hive-plugin.js` 操作原会话。
+
+### WebDSH 加入蜂巢
+
+- DSH Go 托管启动时通过 `--patch` 临时加载插件。用户自行启动时，先运行一次 agent-host 生成配置，再执行 `dsh web --patch ~/.dsh-go/agents/dsh/hive.yml`。PowerShell 下用 `dsh web --patch "$HOME/.dsh-go/agents/dsh/hive.yml"`。自定义数据目录时换成该目录下的 `dsh/hive.yml`。已启动而未加载插件的 Web 需要由用户重新启动。
+- `web-hive.js` 只监听 IPv4 回环地址。每次启动写入新的 `dsh/hive.json`，双方验证对方后才交换 Web 入口和已加入会话。一个主机可同时连接一个 WebDSH 和一个官方 Desktop，分别按 `dsh/<id>` 和 `dsh-desktop/<id>` 路由。两边即使会话 ID 相同，工具、审批和消息也各归自己的进程。插件在主机重启后重连，断线时终止在途调用，不自动重发任务。主机关闭时保留用户自己启动的 Web。
+- 新建群或给群添加成员时，选择群所在主机的 DSH，在成员配置打开“使用当前 DSH 对话”。当前主机需已选中原生 DSH 对话。主机用 `session: dsh/<id>` 绑定该对话，沿用上下文和设置。其他对话和子 Agent 不参加。插件仅向蜂巢列出已加入的会话，`peers_read` 从加入后的消息开始。模型仍能根据原上下文回答，加入前需确认其中的内容适合协作。
+- Web 插件在线时蜂巢列出 `dsh`。Web 离线时仍可用 `dsh --profile acp` 和 MCP 蜂巢工具创建 `acp:dsh` 成员。已有 ACP 句柄继续由 ACP 恢复，两种会话不互相转换。
+
+SSH 选择「加入蜂巢」并使用默认托管命令时，启动脚本会加载远端已生成的 `~/.dsh-go/agents/dsh/hive.yml`。如果第一次连接时配置尚未生成，下一次启动 WebDSH 才会加载。仅连接模式和自定义命令由用户管理。
+
+### 官方 DSH Desktop 加入蜂巢
+
+官方 DeepSeek Harness Desktop 通过 Electron 启动自己的 DSH 宿主。它与 DSH Go 桌面版是两个应用。安装蜂巢插件后，官方 Desktop 以独立成员 **DSH Desktop** 出现，可以和 WebDSH、Codex 同时进群。宿主负责自己的登录和对话，蜂巢不会从 Desktop 获取 Web 登录入口。查看原对话需回到官方 Desktop。
+
+先打开一次官方 Desktop 初始化配置，然后退出。用同一用户安装并启动新版 agent-host，再运行以下命令。源码环境可把 `dsh-go-agents` 换成 `node runtime/agent-host/bin/dsh-go-agents.js`。
+
+```sh
+dsh-go-agents desktop-hive on
+dsh-go-agents desktop-hive status
+```
+
+- 重新打开官方 Desktop，拉群时选 **DSH Desktop** 即可创建成员。要让一段已有对话使用蜂巢工具，执行 `dsh-go-agents desktop-hive join <会话ID>`。此操作允许蜂巢成员读取加入后的消息，加入前的上下文仍可能影响模型回答。未邀请的私人会话不注册这些工具。
+- 执行 `dsh-go-agents desktop-hive off` 并重启官方 Desktop 即可停用。开关只增删 `$DSH_HOME/profiles/desktop/cordis.patch.yml` 中属于 DSH Go 的条目。默认 `DSH_HOME` 为 `~/.dsh`。自定义主机目录时，命令带上启动主机时相同的 `--data <目录>`。
+- `on` 把插件和依赖复制到主机数据目录的 `dsh/desktop-plugin/`，主机切换版本后仍可加载。更新插件时再次执行 `on` 并重启 Desktop。`status` 显示配置是否启用，实际在线状态见蜂巢成员列表。
+
+### 已有插件与上下文
+
+加入已有会话时，蜂巢在原 Agent 的工具表中追加五个工具。新建会话时，由目标宿主按其配置创建 Agent，再注册蜂巢工具。两种情况都保留对应环境已启用且适用于该会话的插件。WebDSH 的 `web`、官方 Desktop 的 `desktop` 和 ACP 的 `acp` 各自有独立的 profile。仅在一个 profile 启用的插件不会自动复制到另一个，工作区、预设、授权和插件自身的加载条件仍然生效。
 
 ## 流
 
@@ -145,7 +173,7 @@ App 在 Agent 通道上发 `{op:"link", node}`，主机回 `{node}`，之后同�
 
 群索引带 `sync: 1` 时，主机先读 `log` 到已知末尾，再从同一位置接 `live`。只推进连续收到的检查点。原作者掉线时从可达副本补齐，重连时从对端补齐，重复记录按 ID 去重。遇到旧索引或没有新流的主机，仍订阅 `t/<群>`，此时断线补齐受普通聊天窗口限制。
 
-会话在等人决定的事放在它的 `asks` 里（没有就没有这个字段；`waiting` 照旧）：`{id, kind: 'permission' | 'question', title, text?, options: [{id, label, kind}], free}`。权限的 `kind` 是 Agent 自己给的（`allow-once`、`allow-always`、`reject`），问题的选项是 `choice`；`free` 表示问题也收人自己的话。多个部分的问题一次只给一个，`id` 是 `<请求>#<第几个>`，答完下一个才出现。在这里答了、在 Agent 自己的对话里答了、伴侣答了、这一轮结束或会话没了，`asks` 里的就没了；后一个答案不算错，什么也不做。登录用的密钥和链接不在其中。主机来源：外部 Agent（Claude、Codex、ACP 的 `acp:dsh`）由 `hub.js` 从 `permission.request`、`question.request` 记下；手机上 DSH 自己的会话由 `dsh-peer.js` 站在 `approval/request`、`user-questions/request` 链的最前面记下，再原样传下去，两边谁先答谁算。
+会话在等人决定的事放在它的 `asks` 里（没有就没有这个字段；`waiting` 照旧）：`{id, kind: 'permission' | 'question', title, text?, options: [{id, label, kind}], free}`。权限的 `kind` 是 Agent 自己给的（`allow-once`、`allow-always`、`reject`），问题的选项是 `choice`；`free` 表示问题也收人自己的话。多个部分的问题一次只给一个，`id` 是 `<请求>#<第几个>`，答完下一个才出现。在这里答了、在 Agent 自己的对话里答了、伴侣答了、这一轮结束或会话没了，`asks` 里的就没了；后一个答案不算错，什么也不做。登录用的密钥和链接不在其中。主机来源：外部 Agent（Claude、Codex、ACP 的 `acp:dsh`）由 `hub.js` 从 `permission.request`、`question.request` 记下；手机、WebDSH 和官方 Desktop 的原生会话由 `dsh-peer.js` 站在 `approval/request`、`user-questions/request` 链的最前面记下，再原样传下去，两边谁先答谁算。
 
 记录写在 `<数据目录>/hive/`：`id`、`talk.jsonl`、`rooms.jsonl`、`state.json`（每座位已读游标，重启不重吐旧未读）。30 天没有动静的群在启动时清掉。整份重写和附件都是先写旁边的 `.new` 再改名，文件要么是旧的要么是新的；主机被打断时写了半截的最后一行，下次启动时去掉，丢的只有那一条。主机重启后群和成员的会话都在，但没人说话或别的主机未推新动静就不会自己动起来。
 
@@ -157,7 +185,7 @@ App 在 Agent 通道上发 `{op:"link", node}`，主机回 `{node}`，之后同�
 
 - 记录里 `say` 多一个 `files: [{id, name, mediaType, size, width?, height?, host}]`，只描述不带字节；`host` 是存着字节的主机（`here.id`）。别的主机拿到的记录里 `host` 不是自己，那个文件就是「知道有、取不到」：`room-file` 回 `not-found`，那边的成员只会被告知「不在这台设备上」。
 - 字节写在 `<数据目录>/rooms/<群>/files/<id>-<名字>`，不碰人的仓库；群过期被清掉时（或重启时发现没有对应的群）一起删。
-- 成员得到的话里列出每个文件的名字、类型、大小和路径；图片另外在成员的后端接受图片时作为图像输入送去（限额同单人对话的图片：`image-input.js`），否则只有路径。外部 Agent 和电脑上的 `acp:dsh` 走 `hub.js`；手机上的 DSH 走 `dsh-peer.js`，图片作为 `image` 内容送去，模型不收就只用文字。
+- 成员得到的话里列出每个文件的名字、类型、大小和路径；图片另外在成员的后端接受图片时作为图像输入送去（限额同单人对话的图片：`image-input.js`），否则只有路径。外部 Agent 和电脑上的 `acp:dsh` 走 `hub.js`；手机、WebDSH 和官方 Desktop 的原生会话走 `dsh-peer.js`，图片作为 `image` 内容送去，模型不收就只用文字。
 - 限额：一条话最多 6 个，每个 2 MiB，合计 2.5 MiB（一帧上限 4 MiB，base64 会大三分之一）；名字只取最后一段，去掉控制字符和 `<>:"|?*`、开头的点、超过 100 字的部分（保留扩展名）；`png`、`jpeg`、`gif`、`webp` 的类型必须和字节相符，其他类型都当普通文件。有一个不合格整条不收。
 - 能力：`节点/hive` 的 `here.files = {maxFiles, maxFileBytes, maxMessageBytes}`。没有这个字段的主机不读 `files`，App 不要给它附件。
 

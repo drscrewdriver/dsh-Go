@@ -5,7 +5,6 @@
 //   [▣]                 ( ⌕ 搜索对话        Ctrl K )                  —   ▢   ✕
 // ```
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/theme/app_icons.dart';
 import '../../ui/theme/theme.dart';
+import '../platform.dart' show desktopUsesMeta;
 import 'desktop_bits.dart';
 import 'window_controls.dart';
 
@@ -31,6 +31,9 @@ class DesktopTitleBar extends ConsumerWidget {
   /// Where the sidebar's key stands: on the line the sidebar's icons stand on.
   static const foldKeyCentre = 34.0;
 
+  /// What macOS' three buttons take in the corner (macos/Runner/MainFlutterWindow.swift).
+  static const systemKeysWidth = 66.0;
+
   final bool folded;
 
   /// Only the window's keys (the first run has nothing to fold or search).
@@ -44,8 +47,6 @@ class DesktopTitleBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n, window = ref.watch(windowControlsProvider);
-    // macOS draws its own three lights in the corner.
-    final lead = window.drawsKeys ? 0.0 : 72.0;
     return SizedBox(
       height: height,
       child: Stack(
@@ -59,13 +60,17 @@ class DesktopTitleBar extends ConsumerWidget {
             ),
           ),
           if (!bare) ...[
-            Positioned(
-              left: lead + foldKeyCentre - DesktopKey.defaultSize / 2,
-              top: (height - DesktopKey.defaultSize) / 2,
+            ValueListenableBuilder<bool>(
+              valueListenable: window.fullScreen,
               child: DesktopKey(
                 icon: AppIcons.sidebar,
                 tooltip: folded ? l10n.desktopUnfoldSidebar : l10n.desktopFoldSidebar,
                 onPressed: onFold,
+              ),
+              builder: (context, fullScreen, child) => Positioned(
+                left: (window.drawsKeys || fullScreen ? 0 : systemKeysWidth) + foldKeyCentre - DesktopKey.defaultSize / 2,
+                top: (height - DesktopKey.defaultSize) / 2,
+                child: child!,
               ),
             ),
             Align(
@@ -307,9 +312,6 @@ class _GlyphPainter extends CustomPainter {
   @override
   bool shouldRepaint(_GlyphPainter old) => old.glyph != glyph || old.color != color;
 }
-
-/// Ctrl on Windows and Linux, ⌘ on a Mac.
-bool get desktopUsesMeta => defaultTargetPlatform == TargetPlatform.macOS;
 
 /// How [key] with the system's command modifier reads: 「Ctrl K」, 「⌘K」.
 String commandKeys(String key) => desktopUsesMeta ? '⌘$key' : 'Ctrl $key';

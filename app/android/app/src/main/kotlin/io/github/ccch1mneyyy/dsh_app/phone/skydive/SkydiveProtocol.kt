@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.phone.skydive
 
+import io.github.ccch1mneyyy.dsh_app.BuildConfig
 import io.github.ccch1mneyyy.dsh_app.phone.Json
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -59,8 +60,7 @@ sealed class SkydiveHandshakeException(val code: String, message: String) : Exce
 }
 
 object SkydiveHandshakeClient {
-    private const val USER_AGENT = "Skydive/1.0 (macOS) SkydiveEvents/1"
-    private const val OAI_CLIENT_VERSION = "26.1212.21740"
+    private val USER_AGENT = "DSH-Go/${BuildConfig.VERSION_NAME} (Android) SkydiveEvents/1"
     private const val X_SKYDIVE_PREVIEW = "1"
     private const val MODEL_FAST = "sd-fast"
     private const val MODEL_ULTRAFAST = "sd-ultrafast"
@@ -157,7 +157,6 @@ object SkydiveHandshakeClient {
                 setRequestProperty("Authorization", "Bearer ${creds.accessToken}")
                 setRequestProperty("ChatGPT-Account-ID", creds.accountId)
                 setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("OAI-Client-Version", OAI_CLIENT_VERSION)
                 setRequestProperty("X-Skydive-Preview", X_SKYDIVE_PREVIEW)
                 setRequestProperty("Content-Type", "application/json")
                 setFixedLengthStreamingMode(bodyBytes.size)

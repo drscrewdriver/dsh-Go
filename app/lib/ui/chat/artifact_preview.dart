@@ -48,6 +48,7 @@ import 'widgets/change_card.dart' show copyPath;
 import 'widgets/image_actions.dart' show GallerySaveButton;
 import 'widgets/image_gallery.dart' show ImagePager, ViewerImage, ZoomableImage;
 import '../common/brief_notice.dart';
+import '../web/web_view_background.dart';
 import '../web/web_view_guard.dart';
 import '../web/web_view_page.dart' show RendererGone;
 import 'media/media_video_viewer.dart' show MediaVideoViewerPage;

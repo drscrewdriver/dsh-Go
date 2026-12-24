@@ -7,6 +7,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SkydiveSafetyGuardTest {
+    @Test
+    fun liveGrantsMatchLaunchAndForegroundChecksAndRemainIndependent() {
+        val own = "io.github.ccch1mneyyy.dsh_app.test"
+        val custom = "com.example.private"
+        fun guard(vararg grants: String) = SkydiveSafetyGuard(
+            policiesProvider = { PhonePolicies(denyPackages = SafetyRules.DEFAULT_DENY + custom) },
+            installedPackage = own,
+            liveGrants = grants.toSet(),
+        )
+        val cases = mapOf(
+            "ownApp" to listOf(own, SafetyRules.OWN_PACKAGE),
+            "systemUi" to listOf("com.android.permissioncontroller", "com.android.systemui", "com.miui.securitycenter"),
+            "protectedApps" to listOf("com.eg.android.AlipayGphone", "com.icbc"),
+        )
+        for (grant in cases.keys + "secretFields") {
+            val active = guard(grant)
+            assertEquals(grant == "secretFields", active.allowSecretFields)
+            val blocked = active.blockedLaunchPackages()
+            for ((category, packages) in cases) {
+                for (pkg in packages) {
+                    assertEquals(pkg, grant == category, active.checkPackage(pkg) is SkydiveSafetyGuard.Verdict.Allow)
+                    assertEquals(pkg, grant != category, pkg in blocked)
+                }
+            }
+            assertTrue(SkydiveSafetyGuard.SETTINGS_PACKAGE in blocked)
+        }
+        val all = guard("ownApp", "systemUi", "protectedApps", "secretFields")
+        assertTrue(all.checkPackage(custom, true) is SkydiveSafetyGuard.Verdict.Block)
+        assertTrue(custom in all.blockedLaunchPackages(true))
+        assertTrue(all.checkEnvironment(true, own, true) is SkydiveSafetyGuard.Verdict.Block)
+        assertTrue(all.checkKeyCode(SkydiveSafetyGuard.KEYCODE_POWER) is SkydiveSafetyGuard.Verdict.Block)
+        assertTrue(guard().checkPackage(own, true) is SkydiveSafetyGuard.Verdict.Block)
+    }
+
 
     @Test
     fun blocksLockedScreenImmediately() {

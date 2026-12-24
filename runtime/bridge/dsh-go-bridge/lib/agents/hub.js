@@ -32,7 +32,7 @@ import { mkdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { bundledClaude, claudeSdkInstalledVersion, useInstalledClaudeSdk } from './claude-sdk.js';
-import { CliEnvironmentManager, fallbackLocateExecutable, normalizeEnv, pathKeyOf, splitPathEnv } from './cli-env.js';
+import { CliEnvironmentManager, dshCliEnv, fallbackLocateExecutable, normalizeEnv, pathKeyOf, splitPathEnv } from './cli-env.js';
 import { CliPaths } from './cli-paths.js';
 import { WslScanner, indexWslMatches } from './wsl-scan.js';
 import { installationOf, installAgent } from './agent-install.js';
@@ -57,7 +57,8 @@ import { DEFAULT_MODE_OPTION, isAutoApprovablePermission, isBypassMode, SessionM
 import { SessionSettings } from './session-settings.js';
 import { FileUploads } from './file-upload.js';
 import { readInstructionFile, writeInstructionFile } from './instruction-files.js';
-import { normalizeCatalogRows } from './catalog-filter.js';
+import { dshStoreHome, normalizeCatalogRows } from './catalog-filter.js';
+import { dshPreview } from './dsh-history.js';
 import { newId } from '../hive/feed.js';
 import { Node } from '../hive/node.js';
 
@@ -127,6 +128,7 @@ const imageOf = ref => ({ id: ref.id, width: ref.width, height: ref.height, ...o
 const commandsOf = async capabilities => (capabilities.commands === undefined ? [] : (await capabilities.commands.list().catch(() => [])).map(commandOf));
 
 /** DSH as its own command offers it (`dsh --profile acp`), for a host DSH does not run in. */
+const nativeDshKey = key => key.startsWith('dsh/') || key.startsWith('dsh-desktop/');
 const DSH_AGENT = { key: 'dsh', label: 'DSH', command: 'dsh', args: ['--profile', 'acp'], versionArgs: ['--version'], hint: 'Install DSH: npm i -g @deepseek-ai/dsh' };
 
 /** Synchronous PATH/file existence check without spawning the CLI. */
@@ -176,6 +178,7 @@ export class AgentHub {
   #detectSeq = new Map();
   #querying = new Set();
   #catalogs = new Map();
+  #dshCache = new Map();
   #live = new Map();
   #closedLogs = new Map(); // recently evicted/closed session key -> last messages, so peer read survives maxLive eviction
   #opening = Promise.resolve();
@@ -224,6 +227,7 @@ export class AgentHub {
   #peerServer;
   #peerDefaults; // what sessions opened for each other start with
   #dshAgent = false; // DSH takes part as an agent process of its own
+  #webDsh;
   #neighbours;
   /** This host among the nodes it is linked to; each live session is its feed `s/<key>`. */
   node = (() => {
@@ -273,7 +277,9 @@ export class AgentHub {
     if (peers) {
       this.#peers = new Peers([this.#driver(), ...peers], { logger });
       this.#peerDefaults = new PeerDefaults(dataRoot);
-      this.#dshAgent = !peers.some(driver => driver.owns('dsh/'));
+      const nativeDsh = peers.find(driver => driver.owns('dsh/'));
+      this.#webDsh = nativeDsh?.available;
+      this.#dshAgent = !nativeDsh || !!this.#webDsh;
       this.#peerServer = new PeerServer(this.#peers, dataRoot);
       this.#peers.rooms = new Rooms({ node: this.node, peers: this.#peers, dataRoot, logger, phone: this.#phone });
       this.#peers.folder = path => this.#folder(path);
@@ -397,7 +403,7 @@ export class AgentHub {
       useInstalledClaudeSdk(module, this.#dataRoot);
       const customSpecs = await this.#custom.list();
       const dshSpec = this.#dshAgent
-        ? this.#applyCommandOverride(attachPresetAcpChannel(DSH_AGENT, { resolveEnv: () => this.#cliEnvDelta() }), 'acp:dsh', true)
+        ? this.#applyCommandOverride(attachPresetAcpChannel(DSH_AGENT, { resolveEnv: () => dshCliEnv(this.#cliEnvDelta()) }), 'acp:dsh', true)
         : undefined;
       if (dshSpec) this.#specs.set('acp:dsh', dshSpec);
       const specs = [
@@ -485,7 +491,7 @@ export class AgentHub {
     }
     if (!command) return undefined;
     try {
-      return locate(command, { env });
+      return locate(command, { env: backendId === 'acp:dsh' ? dshCliEnv(env) : env });
     } catch {
       return undefined;
     }
@@ -631,7 +637,9 @@ export class AgentHub {
       }))
       : Promise.resolve(undefined);
 
-    const rowsPromise = Promise.all([...backends.values()].map(async backend => {
+    // Keep ACP registered for existing handles and for the next Web disconnect.
+    const visible = [...backends.values()].filter(backend => backend.id !== 'acp:dsh' || !this.#webDsh?.() || only?.includes(backend.id));
+    const rowsPromise = Promise.all(visible.map(async backend => {
       const host = this.#host(backend.id, cwd, locale, undefined, { envSnapshot });
       const lang = host.locale();
       const cached = this.#detected.get(backend.id);
@@ -1154,8 +1162,10 @@ export class AgentHub {
     const backend = (await this.#backends()).backends.get(backendId);
     if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     if (backend === undefined) throw new AgentError('unknown-backend', `unknown backend ${backendId}`);
-    if (backend.catalog?.preview === undefined) throw new AgentError('unsupported', `${backendId} cannot preview a saved session`);
-    const preview = await backend.catalog.preview(sessionId, { cwd, limit });
+    let preview;
+    if (backend.catalog?.preview) preview = await backend.catalog.preview(sessionId, { cwd, limit });
+    else if (backendId === 'acp:dsh') preview = await dshPreview(dshStoreHome(this.#cliEnvDelta().DSH_HOME), sessionId, limit);
+    else throw new AgentError('unsupported', `${backendId} cannot preview a saved session`);
     // null survives JSON; a session the backend cannot read is not an empty one.
     if (preview === undefined) return null;
     return {
@@ -1184,7 +1194,10 @@ export class AgentHub {
           channels.syncGatewayForBackend(backendId, target => this.#ensureGateway(target)));
       }
       const query = backend.catalog.list(cwd ? { cwd } : { allProjects: true })
-        .then(raw => normalizeCatalogRows(raw, { backendId, cwd }));
+        .then(raw => normalizeCatalogRows(raw, {
+          backendId, cwd, dshCache: this.#dshCache,
+          dshHome: backendId === 'acp:dsh' ? this.#cliEnvDelta().DSH_HOME : undefined,
+        }));
       const querying = query.catch(() => {}).finally(() => this.#querying.delete(querying));
       this.#querying.add(querying);
       const rows = await query;
@@ -1362,6 +1375,11 @@ export class AgentHub {
     try {
       live.unsubscribe = session.subscribe(batch => (buffered ? buffered.push(batch) : this.#receive(live, batch)));
       history = await session.history();
+      if (backendId === 'acp:dsh' && target.kind === 'resume' &&
+          !history.some(event => event.type === 'user.message' || event.type === 'assistant.message')) {
+        const saved = await dshPreview(dshStoreHome(envSnapshot?.env.DSH_HOME), target.sessionId);
+        if (saved) history = [...saved.events, ...history];
+      }
       if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     } catch (error) {
       live.unsubscribe?.();
@@ -1718,7 +1736,7 @@ export class AgentHub {
   }
 
   async setModel(key, model) {
-    if (!this.#live.has(key) && key.startsWith('dsh/') && this.#peers?.describe(key)) {
+    if (!this.#live.has(key) && nativeDshKey(key) && this.#peers?.describe(key)) {
       const result = await this.#peers.setModel(key, model);
       if (result !== undefined) return result;
       throw new AgentError('unsupported', 'cannot switch models');
@@ -1737,7 +1755,7 @@ export class AgentHub {
   }
 
   async setMode(key, mode) {
-    if (!this.#live.has(key) && key.startsWith('dsh/') && this.#peers?.describe(key)) {
+    if (!this.#live.has(key) && nativeDshKey(key) && this.#peers?.describe(key)) {
       const result = await this.#peers.setMode(key, mode);
       if (result !== undefined) return result;
       throw new AgentError('unsupported', 'this session has no modes');
@@ -1806,7 +1824,7 @@ export class AgentHub {
   }
 
   async setEffort(key, effort) {
-    if (!this.#live.has(key) && key.startsWith('dsh/') && this.#peers?.describe(key)) {
+    if (!this.#live.has(key) && nativeDshKey(key) && this.#peers?.describe(key)) {
       const result = await this.#peers.setEffort(key, effort);
       if (result !== undefined) return result;
       throw new AgentError('unsupported', 'has no effort levels');
@@ -2311,7 +2329,7 @@ export class AgentHub {
       this.#notifySlot();
     };
     return {
-      owns: key => !key.startsWith('dsh/'),
+      owns: key => !nativeDshKey(key),
       agents,
       open: async (backendId, cwd, sessionId, { mode, model, effort, requesterKey } = {}) => {
         const key = await this.start({

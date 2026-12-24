@@ -8,11 +8,12 @@
 
 import 'dart:convert';
 
-import 'package:dsh_app/state/agent_backend_state.dart' show agentNewChatCwdProvider;
+import 'package:dsh_app/state/agent_backend_state.dart' show activeAgentBackendProvider, agentNewChatCwdProvider;
 import 'package:dsh_app/state/hive_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/models_state.dart';
 import 'package:dsh_app/state/risk_notice_store.dart';
+import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/hive/hive_page.dart' show HivePage, hiveClockProvider;
 import 'package:dsh_app/ui/hive/hive_menu.dart';
@@ -46,6 +47,11 @@ class _FixedHost extends ActiveHostController {
   final HostRef _host;
   @override
   HostRef build() => _host;
+}
+
+class _CurrentDsh extends CurrentSessionController {
+  @override
+  String? build() => 'active';
 }
 
 class _RecordingMultiWatch extends HiveWatch {
@@ -214,12 +220,14 @@ RoomLog _multiInstanceLog({bool emptySeats = false}) {
 ({HiveSource source, HiveModel model, HiveRoom room, _RecordingMultiWatch watch}) _buildMultiRoom({
   List<HiveSession> sessions = const [],
   bool emptySeats = false,
+  bool web = false,
 }) {
   final log = _multiInstanceLog(emptySeats: emptySeats);
   final view = HiveHostView(
     id: 'pc',
     name: '书房电脑',
-    agents: const [
+    agents: [
+      if (web) (id: 'dsh', label: 'DSH'),
       (id: 'claude', label: 'Claude'),
       (id: 'codex', label: 'Codex'),
       (id: 'acp:agy', label: 'Antigravity'),
@@ -396,6 +404,45 @@ void main() {
   });
 
   group('NewRoomSheet multi-instance creation & config', () {
+    testWidgets('explicitly invites the current DSH conversation without member overrides', (tester) async {
+      usePhoneView(tester);
+      SharedPreferences.setMockInitialValues({});
+      final s = _buildMultiRoom(web: true);
+      await tester.pumpWidget(
+        testApp(
+          overrides: [
+            activeHostProvider.overrideWith(() => _FixedHost(const HostRef.ssh('pc'))),
+            activeAgentBackendProvider.overrideWithValue(null),
+            currentSessionProvider.overrideWith(_CurrentDsh.new),
+            hiveSourcesProvider.overrideWithValue([s.source]),
+            settingsProvider.overrideWith(_FixedSettings.new),
+            hiveClockProvider.overrideWithValue(() => hiveNow),
+            agentNewChatCwdProvider.overrideWithValue('/work/app'),
+          ],
+          const HivePage(),
+        ),
+      );
+      await pumpFrames(tester);
+      await tester.tap(find.byTooltip('拉一个群'));
+      await pumpFrames(tester);
+      await tester.enterText(find.byType(TextField).first, '继续审查');
+      await pumpFrames(tester);
+      await _fromMenu(tester, 'DSH', '配置成员');
+      final toggle = find.byKey(const ValueKey('hive-use-current-dsh'));
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      await tester.tap(toggle);
+      await pumpFrames(tester);
+      expect(find.byKey(const ValueKey('member-config-cwd-input')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('member-config-submit')));
+      await pumpFrames(tester);
+      await tester.ensureVisible(find.text('开始'));
+      await tester.tap(find.text('开始'));
+      await pumpFrames(tester);
+      final member = s.watch.opened.single.members!.singleWhere((m) => m.agent == 'dsh');
+      expect(member.session, 'dsh/active');
+      expect([member.cwd, member.mode, member.model, member.effort], everyElement(isNull));
+    });
+
     testWidgets('adds multiple instances of the same backend, edits per-member config, and submits RoomMemberSpec list', (
       tester,
     ) async {

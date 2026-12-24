@@ -47,6 +47,10 @@ App 自带主机的全部文件（`runtime/agent-host` 就是一个 Flutter 资�
 
 电脑需要 Node.js 22 以上；能跑 DSH 的电脑都满足。
 
+### 原生 DSH 成员
+
+`lib/web-hive.js` 为 Web 和官方 Desktop 提供同一个本机蜂巢连接入口。Web 通过启动参数加载插件，官方 Desktop 由 `desktop-hive on|off|status` 管理独立 profile 内的条目。命令 `desktop-hive join <会话ID>` 使用主机持有者的 Bearer 凭据请求 `POST /dsh-go/v1/dsh`，请求体为 `{"action":"join-desktop","session":"<会话ID>"}`。只有已连接的 Desktop 可以接收邀请，浏览器登录 Cookie 不能调用该操作。详见[蜂巢接入与会话边界](agent-hive.md#官方-dsh-desktop-加入蜂巢)。
+
 **两台手机版本不同**：只升不降。旧 App 连到新主机时保留新的，靠协议的向后兼容工作。
 
 ## 活着

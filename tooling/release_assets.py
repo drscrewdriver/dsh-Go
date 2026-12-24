@@ -278,6 +278,35 @@ def remember_run_apk(cache: pathlib.Path, apk_path: pathlib.Path, *, keep: int =
         stale.unlink(missing_ok=True)
 
 
+def macos_images(channel, paths):
+    """The disk images by their key in update.json (`macos-arm64`, `macos-x64`), which their names say."""
+    images = {}
+    for path in paths:
+        if channel != "release":
+            raise ReleaseError("--desktop-macos is only supported for --channel release")
+        chip = re.match(r"dsh-go-macos-(arm64|x64)-.+\.dmg$", path.name)
+        if not chip or not path.is_file():
+            raise ReleaseError(f"--desktop-macos expects an existing dsh-go-macos-<arm64|x64>-*.dmg: {path}")
+        key = f"macos-{chip.group(1)}"
+        if key in images:
+            raise ReleaseError(f"--desktop-macos names {key} twice")
+        images[key] = path
+    return images
+
+
+def desktop_entry(source, asset, out, base_url, sums):
+    """Copies a desktop build to [out] as [asset], adds its line to [sums] and returns its entry of update.json."""
+    target = out / asset
+    if source.resolve() != target.resolve():
+        shutil.copyfile(source, target)
+    digest = sha256(target)
+    sums.append(f"{digest}  {asset}")
+    entry = {"name": asset, "size": target.stat().st_size, "sha256": digest}
+    if base_url:
+        entry["url"] = base_url.rstrip("/") + "/" + asset
+    return entry
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
@@ -314,6 +343,14 @@ def main() -> None:
         type=pathlib.Path,
         metavar="PATH",
         help="Windows x64 desktop installer (-setup.exe) or portable zip to include under assets['windows-x64']",
+    )
+    parser.add_argument(
+        "--desktop-macos",
+        action="append",
+        type=pathlib.Path,
+        default=[],
+        metavar="PATH",
+        help="dsh-go-macos-<arm64|x64>-*.dmg from build-desktop-macos.sh (once per chip), under assets['macos-<chip>']",
     )
     parser.add_argument(
         "apks",
@@ -388,15 +425,13 @@ def main() -> None:
             desk_asset = f"{prefix}-windows-x64-{name}.zip"
         else:
             sys.exit(f"--desktop-setup must be a .exe or .zip file: {desk_src}")
-        desk_target = args.out / desk_asset
-        if desk_src.resolve() != desk_target.resolve():
-            shutil.copyfile(desk_src, desk_target)
-        desk_digest = sha256(desk_target)
-        sums.append(f"{desk_digest}  {desk_asset}")
-        desk_entry = {"name": desk_asset, "size": desk_target.stat().st_size, "sha256": desk_digest}
-        if args.base_url:
-            desk_entry["url"] = args.base_url.rstrip("/") + "/" + desk_asset
-        assets["windows-x64"] = desk_entry
+        assets["windows-x64"] = desktop_entry(desk_src, desk_asset, args.out, args.base_url, sums)
+
+    try:
+        for mac_key, mac_src in macos_images(channel, args.desktop_macos).items():
+            assets[mac_key] = desktop_entry(mac_src, f"{prefix}-{mac_key}-{name}.dmg", args.out, args.base_url, sums)
+    except ReleaseError as e:
+        sys.exit(str(e))
 
     tag = f"v{name}"
     for stale in args.out.glob("*.dshdelta"):

@@ -166,7 +166,7 @@ List<AgentOption> agentKnownModes(String backend) {
   final l10n = appL10n;
   AgentOption mode(String id, String label) => AgentOption(id: id, label: label);
   return switch (backend) {
-    'dsh' || 'acp:dsh' => [
+    'dsh' || 'acp:dsh' || 'dsh-desktop' => [
       mode('default', l10n.commonDefault),
       mode('bypassPermissions', l10n.agentModeBypass),
     ],

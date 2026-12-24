@@ -20,6 +20,7 @@ import 'web_file_chooser.dart';
 import 'web_handle.dart';
 import 'web_navigation.dart';
 import 'web_target.dart';
+import 'web_view_background.dart';
 import 'web_view_guard.dart';
 
 /// Full-bleed WebView with floating glass controls (back · title · reload · open).
@@ -934,7 +935,7 @@ class _WebViewPageState extends State<WebViewPage> {
     if (_bgFor != brightness) {
       _bgFor = brightness;
       if (!_gone) {
-        unawaited(_controller.setBackgroundColor(_background(brightness)).catchError((_) {}));
+        unawaited(_controller.setBackdrop(_background(brightness)).catchError((_) {}));
       }
     }
     if (dark != _dark) {

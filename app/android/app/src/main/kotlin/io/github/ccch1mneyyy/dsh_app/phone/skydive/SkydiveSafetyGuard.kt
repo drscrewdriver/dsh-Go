@@ -13,7 +13,13 @@ import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
 class SkydiveSafetyGuard(
     private val policiesProvider: () -> PhonePolicies = { PhonePolicies() },
     private val installedPackage: String = BuildConfig.APPLICATION_ID,
+    liveGrants: Set<String> = emptySet(),
 ) {
+    private val allowOwnApp = "ownApp" in liveGrants
+    private val allowSystemUi = "systemUi" in liveGrants
+    private val allowProtectedApps = "protectedApps" in liveGrants
+    val allowSecretFields = "secretFields" in liveGrants
+
     sealed class Verdict {
         object Allow : Verdict()
         data class Block(
@@ -47,25 +53,30 @@ class SkydiveSafetyGuard(
 
     fun checkPackage(pkg: String?, allowSettings: Boolean = false): Verdict {
         if (pkg.isNullOrBlank()) return Verdict.Allow
-        val policies = policiesProvider()
-        if (isOwnPackage(pkg) && !policies.unlocks.ownApp) {
+        return checkPackage(pkg, allowSettings, policiesProvider())
+    }
+
+    private fun checkPackage(pkg: String, allowSettings: Boolean, policies: PhonePolicies): Verdict {
+        if (isOwnPackage(pkg) && !allowOwnApp && !policies.unlocks.ownApp) {
             return Verdict.Block(
                 rule = RULE_OWN_APP,
-                reason = "已拦截对 DSH 自身界面的操控。",
+                reason = "DSH Go 自身受保护。停止后可在「操控权限」中允许操作 DSH Go，再重新开始。",
                 packageName = pkg,
             )
         }
-        if (pkg in SafetyRules.DEFAULT_DENY || pkg in policies.denyPackages) {
+        // A grant for the built-in list must never override a custom app exclusion.
+        val denied = if (pkg in SafetyRules.DEFAULT_DENY) !allowProtectedApps else pkg in policies.denyPackages
+        if (denied) {
             return Verdict.Block(
                 rule = RULE_DENY_LIST,
                 reason = "当前应用位于金融/隐私保护名单，已熔断暂停。",
                 packageName = pkg,
             )
         }
-        if (pkg in HARD_SECURITY_SYSTEM_PACKAGES) {
+        if (pkg in HARD_SECURITY_SYSTEM_PACKAGES && !allowSystemUi) {
             return Verdict.Block(
                 rule = RULE_SECURITY_SYSTEM,
-                reason = "当前为系统安全/授权界面（$pkg），已硬拦截并暂停等待人工处理。",
+                reason = "当前为系统安全或授权界面，已暂停等待人工处理。",
                 packageName = pkg,
             )
         }
@@ -73,11 +84,11 @@ class SkydiveSafetyGuard(
             if (allowSettings || policies.unlocks.systemPages) return Verdict.Allow
             return Verdict.Block(
                 rule = RULE_SYSTEM_SETTINGS,
-                reason = "系统设置默认受保护；如需试验请在实验室显式开启「放行系统设置」。",
+                reason = "系统设置受保护。停止后可在「操控权限」中允许操作系统设置，再重新开始。",
                 packageName = pkg,
             )
         }
-        if (SafetyRules.isSystemPackage(pkg) && !policies.unlocks.systemPages) {
+        if (SafetyRules.isSystemPackage(pkg) && !allowSystemUi && !policies.unlocks.systemPages) {
             return Verdict.Block(
                 rule = RULE_SYSTEM_PACKAGE,
                 reason = "当前为受保护的系统界面（$pkg），已熔断暂停。",
@@ -124,19 +135,16 @@ class SkydiveSafetyGuard(
     /** Exact package set refused for `launch_app` in privileged process pre-checks. */
     fun blockedLaunchPackages(allowSettings: Boolean = false): Set<String> {
         val policies = policiesProvider()
-        val blocked = LinkedHashSet<String>()
-        blocked += SafetyRules.DEFAULT_DENY
-        blocked += policies.denyPackages
-        blocked += HARD_SECURITY_SYSTEM_PACKAGES
-        if (!policies.unlocks.ownApp) {
-            blocked += SafetyRules.OWN_PACKAGE
-            blocked += installedPackage
+        // Launch preflight and foreground monitoring must agree on the exact same session grants.
+        val candidates = buildSet {
+            addAll(SafetyRules.DEFAULT_DENY)
+            addAll(policies.denyPackages)
+            addAll(HARD_SECURITY_SYSTEM_PACKAGES)
+            addAll(SafetyRules.SYSTEM_PACKAGES)
+            add(SafetyRules.OWN_PACKAGE)
+            add(installedPackage)
         }
-        if (!policies.unlocks.systemPages) {
-            blocked += SafetyRules.SYSTEM_PACKAGES
-            if (allowSettings) blocked.remove(SETTINGS_PACKAGE)
-        }
-        return blocked
+        return candidates.filterTo(linkedSetOf()) { checkPackage(it, allowSettings, policies) is Verdict.Block }
     }
 
     private fun isOwnPackage(pkg: String): Boolean =

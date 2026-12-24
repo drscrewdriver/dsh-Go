@@ -82,7 +82,7 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
-  // Native `dsh/windows` channel (firewall, tray, render mode, clipboard, drop).
+  // Native `dsh/desktop` channel (firewall, tray, render mode, clipboard, drop).
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       windows_channel_;
   WindowsTray tray_;

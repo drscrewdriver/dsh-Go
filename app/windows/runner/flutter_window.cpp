@@ -18,7 +18,7 @@ namespace {
 
 constexpr UINT_PTR kShowFallbackTimer = 1;
 constexpr UINT kFirewallDoneMessage = WM_APP + 102;
-constexpr char kWindowsChannelName[] = "dsh/windows";
+constexpr char kDesktopChannelName[] = "dsh/desktop";
 
 const flutter::EncodableValue* FindValue(const flutter::EncodableMap* map,
                                          const char* key) {
@@ -177,7 +177,7 @@ void FlutterWindow::OnDestroy() {
 void FlutterWindow::RegisterWindowsChannel() {
   windows_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-          flutter_controller_->engine()->messenger(), kWindowsChannelName,
+          flutter_controller_->engine()->messenger(), kDesktopChannelName,
           &flutter::StandardMethodCodec::GetInstance());
   windows_channel_->SetMethodCallHandler(
       [this](const auto& call, auto result) {

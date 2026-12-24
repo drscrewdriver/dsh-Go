@@ -32,7 +32,7 @@ class SpeechChannelContract(unittest.TestCase):
             'dsh/picture_shortcut', 'dsh/secrets', 'dsh/streaming_asr', 'dsh/update', 'dsh/web-files',
             'dsh/companion_reminders', 'dsh/companion_maps', 'dsh/companion_embeddings',
             'dsh/companion/always_on', 'dsh/companion_screen/state', 'dsh/companion', 'dsh/phone/trace',
-            'dsh/phone/settings_observing', 'dsh/phone/skydive', 'dsh/phone/skydive/events', 'dsh/windows',
+            'dsh/phone/settings_observing', 'dsh/phone/skydive', 'dsh/phone/skydive/events', 'dsh/desktop',
             'dsh/root', 'dsh/root/events',
         }
         self.assertFalse(dart_channels - ios_channels - exceptions,

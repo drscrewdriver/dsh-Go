@@ -29,6 +29,7 @@ class RoomDraftMember {
     this.effort,
     this.cwd,
     this.mode,
+    this.session,
   });
 
   final int id;
@@ -39,6 +40,7 @@ class RoomDraftMember {
   final String? effort;
   final String? cwd;
   final String? mode;
+  final String? session;
 
   bool isOf(RoomPick pick) => device.host == pick.device.host && agent.id == pick.agent.id;
 
@@ -55,6 +57,8 @@ class RoomDraftMember {
     String? cwd,
     bool clearCwd = false,
     String? mode,
+    String? session,
+    bool clearSession = false,
   }) => RoomDraftMember(
     id: id ?? this.id,
     device: device ?? this.device,
@@ -64,6 +68,7 @@ class RoomDraftMember {
     effort: clearEffort ? null : (effort ?? this.effort),
     cwd: clearCwd ? null : (cwd ?? this.cwd),
     mode: mode ?? this.mode,
+    session: clearSession ? null : (session ?? this.session),
   );
 }
 
@@ -163,13 +168,17 @@ class _NewRoomWhoState extends State<NewRoomWho> {
                             about: widget.aboutOf(member),
                             on: true,
                             onTap: () => widget.onDrop(member),
-                            mode: HiveModeBadge(
-                              key: ValueKey(keyed.add(id) ? 'new-room-mode-$id' : 'new-room-mode-$id#${member.id}'),
-                              mode: widget.modeOf(member),
-                              memberName: widget.nameOf(member),
-                              quiet: true,
-                              onTap: () => widget.onMode(member),
-                            ),
+                            mode: member.session != null
+                                ? null
+                                : HiveModeBadge(
+                                    key: ValueKey(
+                                      keyed.add(id) ? 'new-room-mode-$id' : 'new-room-mode-$id#${member.id}',
+                                    ),
+                                    mode: widget.modeOf(member),
+                                    memberName: widget.nameOf(member),
+                                    quiet: true,
+                                    onTap: () => widget.onMode(member),
+                                  ),
                             menu: [
                               (
                                 key: ValueKey('new-room-member-${member.id}'),

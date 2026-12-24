@@ -63,6 +63,7 @@ class LocalHostPlace {
     required String executablePath,
     Map<String, String>? environment,
     bool? isWindows,
+    bool? isMacOS,
     bool Function(String path)? fileExists,
   }) {
     final env = environment ?? Platform.environment;
@@ -71,14 +72,17 @@ class LocalHostPlace {
     if (override != null && override.isNotEmpty && exists(override)) {
       return override;
     }
-    final exe = File(executablePath).parent.path;
-    final nodePath = '$exe/data/node/${(isWindows ?? Platform.isWindows) ? 'node.exe' : 'node'}';
+    final exe = File(executablePath).parent;
+    // A Mac app keeps it out of `MacOS/`, where the signature allows only code.
+    final nodePath = (isMacOS ?? Platform.isMacOS)
+        ? '${exe.parent.path}/Resources/node/bin/node'
+        : '${exe.path}/data/node/${(isWindows ?? Platform.isWindows) ? 'node.exe' : 'node'}';
     return exists(nodePath) ? nodePath : null;
   }
 
   static LocalHostPlace ofThisComputer() {
     final env = Platform.environment;
-    final home = Directory(env['USERPROFILE'] ?? env['HOME'] ?? '.');
+    final home = Directory((Platform.isWindows ? env['USERPROFILE'] : null) ?? env['HOME'] ?? '.');
     return LocalHostPlace(
       home: home,
       bundledNode: resolveBundledNode(executablePath: Platform.resolvedExecutable, environment: env),

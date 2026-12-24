@@ -27,6 +27,7 @@ import '../../common/empty_view.dart';
 import '../../common/list_page_row.dart';
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
+import '../../web/web_view_background.dart';
 import '../../web/web_view_guard.dart';
 import '../native/native_panel.dart';
 import '../native/native_taps.dart';
@@ -460,7 +461,7 @@ class _NativeCanvasViewState extends ConsumerState<NativeCanvasView> {
 
     await Future.wait([
       _quiet(() => controller.setJavaScriptMode(JavaScriptMode.unrestricted)),
-      _quiet(() => controller.setBackgroundColor(Colors.transparent)),
+      _quiet(() => controller.setBackdrop(Colors.transparent)),
       _quiet(() => controller.enableZoom(false)),
       _quiet(() => controller.setOverScrollMode(WebViewOverScrollMode.never)),
       _quiet(() => controller.addJavaScriptChannel(canvasJsChannel, onMessageReceived: (m) => _onJsMessage(gen, m))),

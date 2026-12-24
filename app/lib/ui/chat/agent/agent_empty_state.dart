@@ -112,7 +112,7 @@ class AgentEmptyState extends ConsumerWidget {
     l10n.agentTipHistory,
     l10n.viewTipSlash,
     l10n.viewTipContextRing,
-    if (isDesktop) l10n.desktopTipShortcuts else l10n.viewTipQuickPanel,
+    if (isDesktop) l10n.desktopTipShortcuts(commandKeysInText('/')) else l10n.viewTipQuickPanel,
     if (!backendId.startsWith('acp:')) ...[
       isDesktop ? l10n.desktopTipSteer : l10n.viewTipSteer,
       l10n.viewTipMidRun,

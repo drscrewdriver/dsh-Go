@@ -40,6 +40,15 @@ export function splitPathEnv(value, platform = process.platform) {
   return result;
 }
 
+// DSH Desktop's private shim shadows the standalone CLI, even when npm is off PATH.
+export function dshCliEnv(env) {
+  if (process.platform !== 'win32') return env;
+  const key = pathKeyOf(env);
+  const dirs = splitPathEnv(env[key]);
+  const kept = dirs.filter(dir => !/[\\/]resources[\\/]runtime[\\/]cli[\\/]bin[\\/]*$/i.test(dir));
+  return kept.length === dirs.length ? env : { ...env, [key]: kept.join(';') };
+}
+
 /** Canonical PATH key name present in `env` (`Path` on Windows when present, else `PATH`). */
 export function pathKeyOf(env = {}, platform = process.platform) {
   if (platform === 'win32') {

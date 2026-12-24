@@ -79,7 +79,8 @@ extension ComputerApi on DshConnection {
   /// Finds the DSH on the computer and starts it, or uses the one that runs.
   Future<DshOnComputer> startDshOnComputer() => _dshDo('start', const Duration(seconds: 75));
 
-  Future<DshOnComputer> installDshOnComputer() => _dshDo('install', const Duration(minutes: 5));
+  /// npm fetches DSH's native tools too: over a slow line that takes more than a few minutes.
+  Future<DshOnComputer> installDshOnComputer() => _dshDo('install', const Duration(minutes: 20));
 
   Future<DshOnComputer> _dshDo(String action, Duration timeout) async =>
       DshOnComputer.fromJson(_answer(await postJson(_dsh, {'action': action}, timeout: timeout)));

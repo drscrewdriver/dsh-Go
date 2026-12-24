@@ -16,8 +16,12 @@ bool credentialsUnreadable(Object? error) =>
 /// OH uses the app's HUKS channel. Other platforms and explicit test injections
 /// keep the original flutter_secure_storage implementation and options, except
 /// that on iOS an item stays on this device instead of following a backup to the
-/// next one.
+/// next one, and a Mac uses the login keychain ([macKeychain]).
 class AppSecureStorage {
+  /// The login keychain. The plugin's default, the data protection keychain, only takes items from an
+  /// app signed with a provisioning profile and refuses every write (-34018) from one that is not.
+  static const macKeychain = MacOsOptions(usesDataProtectionKeychain: false);
+
   const AppSecureStorage([this._injected]) : _platform = null;
 
   const AppSecureStorage.forPlatform(String operatingSystem, [this._injected]) : _platform = operatingSystem;
@@ -29,7 +33,10 @@ class AppSecureStorage {
   bool get _ohos => _injected == null && (_platform ?? Platform.operatingSystem) == 'ohos';
   FlutterSecureStorage get _fallback =>
       _injected ??
-      const FlutterSecureStorage(iOptions: IOSOptions(accessibility: KeychainAccessibility.unlocked_this_device));
+      const FlutterSecureStorage(
+        iOptions: IOSOptions(accessibility: KeychainAccessibility.unlocked_this_device),
+        mOptions: macKeychain,
+      );
 
   Future<String?> read({required String key}) async {
     if (!_ohos) return _fallback.read(key: key);

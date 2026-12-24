@@ -60,6 +60,7 @@ class SkydiveWebRtcSession(
     )
 
     interface Listener {
+        fun onVideoFrame(frame: PackedFrame) {}
         fun onConnectionState(state: String)
         fun onDataChannelOpen()
         fun onDataChannelMessage(text: String)
@@ -585,6 +586,7 @@ class SkydiveWebRtcSession(
             val encFactory = encoderFactory ?: return
             val tsNs = nextMonotonicTimestampNs()
             encFactory.enqueueAndTrigger(packed, tsNs, observer)
+            listener.onVideoFrame(packed)
             val now = System.nanoTime()
             lastEmitElapsedNs.set(now)
             lastEmitUptimeMs.set(SystemClock.uptimeMillis())

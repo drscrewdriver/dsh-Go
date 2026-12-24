@@ -14,7 +14,7 @@ const TARGETS = [
 const writeJson = (file, value) => writeFileSync(file, JSON.stringify(value));
 
 test('agent-host and dsh-go-bridge keep catalog-filter.js and hub.js byte-identical', () => {
-  for (const rel of ['lib/agents/catalog-filter.js', 'lib/agents/hub.js']) {
+  for (const rel of ['lib/agents/catalog-filter.js', 'lib/agents/dsh-history.js', 'lib/agents/hub.js']) {
     const hostBytes = readFileSync(new URL(`../agent-host/${rel}`, import.meta.url));
     const bridgeBytes = readFileSync(new URL(`../bridge/dsh-go-bridge/${rel}`, import.meta.url));
     assert.deepEqual(hostBytes, bridgeBytes, `${rel} diverged between agent-host and dsh-go-bridge`);

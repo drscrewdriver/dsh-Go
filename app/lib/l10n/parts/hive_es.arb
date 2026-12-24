@@ -1,4 +1,7 @@
 {
+  "hiveDesktopChat": "Abre el chat en DSH Desktop o envía un mensaje al grupo de la colmena.",
+  "hiveUseCurrentDsh": "Usar el chat actual de DSH",
+  "hiveUseCurrentDshAbout": "Conserva el contexto y los ajustes. Los demás miembros podrán leer los mensajes nuevos.",
   "hiveTitle": "Colmena",
   "hiveSubtitle": "Ve dónde están tus agentes, qué hacen y pon varios a trabajar juntos",
   "hiveYou": "Tú",

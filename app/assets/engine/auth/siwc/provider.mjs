@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -18,7 +19,7 @@ const [
     CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, LlmAdapter, LlmError,
     attributionHeaders, offloadedImageText, resolveRetryPolicy, textOnlyImageText,
   },
-  { convertResponsesMessages, convertResponsesTools, cumulativeOpenAIUsage, processResponsesStream },
+  { convertResponsesMessages, cumulativeOpenAIUsage, processResponsesStream },
   { AssistantMessageEventStream },
 ] = await Promise.all([
   import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-llm')).href),
@@ -48,13 +49,14 @@ function argumentsObject(raw) {
   throw new LlmError('A local function call has invalid JSON arguments.', 'INVALID_REQUEST')
 }
 
-async function piMessages(messages, model, scope, readImage) {
+async function piMessages({ messages, tools = [] }, model, scope, readImage) {
   const transcript = []
   for (const { role, content, source, toolCallId, isError } of messages) {
     const replay = source?.replayState
     const sameGrant = scope && source?.provider === PROVIDER && source.model === model.id &&
       replay?.response?.version === 1 && replay.response.scope === scope
     const blocks = []
+    const toolsAdded = []
     for (const [index, block] of content.entries()) {
       switch (block.type) {
         case 'text': {
@@ -78,7 +80,12 @@ async function piMessages(messages, model, scope, readImage) {
           if (signature) blocks.push({ type: 'thinking', thinking: '', thinkingSignature: JSON.stringify(signature) })
           break
         }
-        case 'tool-addition':
+        case 'tool-addition': {
+          const tool = tools.find(tool => tool.name === block.toolName)
+          if (!tool) throw new LlmError('Undeclared tool in SIWC history.', 'INVALID_REQUEST')
+          toolsAdded.push(tool)
+          break
+        }
         case 'tool-removal': break
         default: throw new LlmError('Unsupported SIWC message content.', 'INVALID_REQUEST')
       }
@@ -88,16 +95,27 @@ async function piMessages(messages, model, scope, readImage) {
     } else if (role === 'tool') {
       transcript.push({ role: 'toolResult', content: blocks, toolCallId, isError })
     } else {
-      transcript.push({ role: role === 'developer' ? 'system' : role, content: blocks })
+      transcript.push({
+        role: role === 'developer' ? 'system' : role, content: blocks,
+        ...(toolsAdded.length ? { toolsAdded } : {}),
+      })
     }
+  }
+  // Give pi-ai the first batch too, so later additions are rendered as incremental
+  // updates. Keep leading developer instructions ahead of all declarations.
+  const initial = tools.filter(tool => !tool.deferLoading)
+  if (initial.length) {
+    let index = 0
+    while (transcript[index]?.role === 'system' && !transcript[index].toolsAdded) index++
+    transcript.splice(index, 0, { role: 'system', content: '', toolsAdded: initial })
   }
   return transcript
 }
 
 async function responsesBody(model, options, scope, readImage) {
-  const messages = await piMessages(options.messages, model, scope, readImage)
+  const messages = await piMessages(options, model, scope, readImage)
   const input = convertResponsesMessages(model, { messages }, new Set([PROVIDER]), {
-    supportsMidConvoSystemMessages: true,
+    supportsMidConvoSystemMessages: true, supportsAdditionalTools: true,
   }).map((item) => {
     // Developer instructions only; no server-stored output item references.
     if (item.role === 'system') return { ...item, role: 'developer' }
@@ -110,14 +128,13 @@ async function responsesBody(model, options, scope, readImage) {
   if (options.system) {
     input.unshift({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: options.system }] })
   }
-  if (options.tools?.length) {
-    // Keep the initial developer messages cacheable without moving tools past conversation turns.
-    let toolIndex = 0
-    while (input[toolIndex]?.role === 'developer') toolIndex++
-    input.splice(toolIndex, 0, { type: 'additional_tools', role: 'developer', tools: convertResponsesTools(options.tools) })
-  }
+  // Stable across token refreshes. Neither local session names nor grant identifiers go on the wire.
+  const cacheKey = scope && options.sessionId
+    ? createHash('sha256').update(JSON.stringify([scope, options.sessionId])).digest('base64url')
+    : undefined
   return {
     model: model.id, input, store: false, stream: true,
+    ...(cacheKey ? { prompt_cache_key: cacheKey } : {}),
     ...(options.reasoningEffort === undefined ? {} : { reasoning: { effort: options.reasoningEffort } }),
   }
 }
@@ -358,8 +375,8 @@ async function* decodeResponse(response, request, model) {
   const { input, output: outputTokens, totalTokens, cacheRead, cacheWrite, reasoning } = output.usage
   yield { type: 'usage', usage: {
     inputTokens: input, outputTokens, totalTokens,
-    ...(cacheRead ? { cacheReadTokens: cacheRead } : {}),
-    ...(cacheWrite ? { cacheWriteTokens: cacheWrite } : {}),
+    ...(cacheRead || completedUsage?.cacheReadTokens === 0 ? { cacheReadTokens: cacheRead } : {}),
+    ...(cacheWrite || completedUsage?.cacheWriteTokens === 0 ? { cacheWriteTokens: cacheWrite } : {}),
     ...(reasoning ? { reasoningTokens: reasoning } : {}),
   } }
   request.signal.throwIfAborted()
@@ -395,13 +412,15 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
   async function request(path, signal, body) {
     let token = await readAccessToken(signal)
     const scope = oauth.replayScope(token)
-    const payload = body ? JSON.stringify(await body(scope)) : undefined
+    const params = body ? await body(scope) : undefined
+    const payload = JSON.stringify(params)
     for (let retried = false; ; retried = true) {
       signal.throwIfAborted()
       const response = await fetch(BASE_URL + path, {
         method: body ? 'POST' : 'GET', signal, redirect: 'error',
         headers: {
           ...attributionHeaders(),
+          ...(params?.prompt_cache_key ? { 'session-id': params.prompt_cache_key } : {}),
           Authorization: 'Bearer ' + token,
           Accept: body ? 'text/event-stream' : 'application/json',
           ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -526,7 +545,9 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
               !(error?.failure?.status >= 500)) throw error
         }
       }
-      return catalogModels?.get(id) ?? { provider, id, name: id, inputModalities: ['text'] }
+      const model = catalogModels?.get(id) ?? { provider, id, name: id, inputModalities: ['text'] }
+      // Responses can add tools in place. DSH must rebuild on removal or redefinition.
+      return { ...model, systemPromptUpdate: 'in-history', toolUpdate: 'addition-only' }
     }
 
     async prepareCall(provider, id, signal) {

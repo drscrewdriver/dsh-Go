@@ -661,15 +661,9 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     }
 
     private fun buildScreen(): OverlayScreen {
-        val strings = OverlayScreen.Strings(
-            pause = s(R.string.overlay_pause_description), resume = s(R.string.overlay_resume_description),
-            stop = s(R.string.overlay_stop_description), back = s(R.string.overlay_back_description),
-            view = s(R.string.overlay_screen_view), separator = s(R.string.overlay_meta_separator),
-            minimize = s(R.string.overlay_screen_minimize), restore = s(R.string.overlay_screen_restore),
-        )
-        return OverlayScreen(service, wm, islandColors(), strings, ::safeArea, object : OverlayScreen.Actions {
+        return OverlayScreen(service, wm, islandColors(), ::safeArea, object : OverlayScreen.Actions {
             override fun touched() = onPillTouched()
-            override fun pause() = togglePause()
+            override val pause = { togglePause() }
             override fun stop() = stopFromPill()
             override fun back() = backToApp()
             override fun minimized(min: Boolean) = syncPreview()

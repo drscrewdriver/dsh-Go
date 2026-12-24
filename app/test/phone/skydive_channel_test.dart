@@ -93,6 +93,7 @@ void main() {
       ) async {
         recorded.add(call);
         return switch (call.method) {
+          'launchableApps' => {'example.maps': '地图'},
           'status' => {
             'privilegedMode': 'shizuku',
             'privilegedReady': true,
@@ -148,6 +149,7 @@ void main() {
     });
 
     test('serializes all method channel calls with exact keys', () async {
+      expect(await channel.launchableApps(), {'example.maps': '地图'});
       final st = await channel.status();
       expect(st.ready, isTrue);
       expect(st.privilegedMode, 'shizuku');
@@ -187,6 +189,7 @@ void main() {
         maxDurationSec: 120,
         initialPackage: 'com.android.settings',
         allowSettings: true,
+        liveGrants: const {SkydiveGrant.ownApp, SkydiveGrant.systemUi},
         uiContext: false,
         voiceEnabled: true,
         voicePlayback: false,
@@ -207,6 +210,7 @@ void main() {
         'maxDurationSec': 120,
         'initialPackage': 'com.android.settings',
         'allowSettings': true,
+        'liveGrants': ['ownApp', 'systemUi'],
         'uiContext': false,
         'voiceEnabled': true,
         'voicePlayback': false,
@@ -264,6 +268,7 @@ void main() {
         'width': 480,
         'height': 1056,
         'framesSent': 120,
+        'previewTextureId': 0,
         'keyFramesSent': 6,
         'rttMs': 38.2,
         'topPackage': 'com.android.settings',
@@ -271,6 +276,12 @@ void main() {
       expect(telemetry, isA<SkydiveTelemetryEvent>());
       expect((telemetry as SkydiveTelemetryEvent).fps, 19.5);
       expect(telemetry.framesSent, 120);
+      expect(telemetry.previewTextureId, 0);
+      expect(telemetry.previewFloating, isFalse);
+      final floating = SkydiveEvent.fromMap({'type': 'telemetry', 'previewFloating': true}) as SkydiveTelemetryEvent;
+      expect(floating.previewFloating, isTrue);
+      expect(floating.previewTextureId, isNull);
+      expect(telemetry.previewFailed, isFalse);
       expect(telemetry.topPackage, 'com.android.settings');
 
       final action = SkydiveEvent.fromMap({
@@ -855,6 +866,30 @@ void main() {
       expect(fakeChannel.startCount, 1);
     });
 
+    test('default live voice does not enable the mic or allow blank prompts for a one-shot task', () async {
+      SharedPreferences.setMockInitialValues({});
+      final channel = _CountingStartSkydiveChannel();
+      final container = ProviderContainer(
+        overrides: [
+          skydiveChannelProvider.overrideWithValue(channel),
+          skydiveAuthServiceProvider.overrideWithValue(
+            _DelayedAuthService(
+              Future.value(const SkydiveCredentials(accessToken: 'test', accountId: 'test', expiresAt: 9999999999)),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final ctrl = container.read(skydiveStateProvider.notifier);
+      expect((await ctrl.ensureLoaded()).voiceEnabled, isTrue);
+      ctrl.setLiveGrants(SkydiveGrant.values.toSet());
+      expect(await ctrl.startSession(prompt: '  ', once: true), isFalse);
+      expect(channel.startCount, 0);
+      expect(await ctrl.startSession(prompt: '查看电量', once: true), isTrue);
+      expect(channel.lastVoiceEnabled, isFalse);
+      expect(channel.lastGrants, isEmpty);
+    });
+
     test('voice toggle enforces VoiceBridge permission flow and allows blank prompt in live voice mode', () async {
       SharedPreferences.setMockInitialValues({});
       final fakeVoice = _FakeVoiceBridge(VoicePermission.blocked);
@@ -897,7 +932,12 @@ void main() {
       expect(st.voiceEnabled, isTrue);
       expect(st.micPermissionBlocked, isFalse);
 
+      await ctrl.setLiveGrants({SkydiveGrant.ownApp});
       expect(await ctrl.startSession(prompt: ''), isTrue);
+      expect(fakeChannel.lastGrants, {SkydiveGrant.ownApp});
+      await ctrl.setLiveGrants(SkydiveGrant.values.toSet());
+      await ctrl.setAllowSettings(true);
+      expect(fakeChannel.lastGrants, {SkydiveGrant.ownApp});
       expect(fakeChannel.lastVoiceEnabled, isTrue);
       expect(fakeChannel.lastVoicePlayback, isTrue);
 
@@ -917,7 +957,22 @@ void main() {
       await ctrl.stopSession();
       final afterStop = container.read(skydiveStateProvider);
       expect(afterStop.activeVoiceEnabled, isFalse);
+      expect(afterStop.liveGrants, SkydiveGrant.values.toSet());
       expect(afterStop.voiceEnabled, isTrue);
+      container.invalidate(skydiveStateProvider);
+      final restored = container.read(skydiveStateProvider.notifier);
+      final loaded = await restored.ensureLoaded();
+      expect(loaded.liveGrants, SkydiveGrant.values.toSet());
+      expect(loaded.allowSettings, isTrue);
+      expect(await restored.startSession(prompt: '查看电量'), isTrue);
+      expect(fakeChannel.lastGrants, SkydiveGrant.values.toSet());
+      await restored.stopSession();
+      await restored.setLiveGrants({});
+      await restored.setAllowSettings(false);
+      container.invalidate(skydiveStateProvider);
+      final cleared = await container.read(skydiveStateProvider.notifier).ensureLoaded();
+      expect(cleared.liveGrants, isEmpty);
+      expect(cleared.allowSettings, isFalse);
     });
 
     test('live pointer changes only persist after native acceptance, independently of drawing and HUD', () async {
@@ -1202,6 +1257,7 @@ class _CountingStartSkydiveChannel extends SkydiveChannel {
   Future<bool> stopSession() async => stopSucceeds;
 
   bool? lastVoiceEnabled;
+  Set<SkydiveGrant>? lastGrants;
   bool? lastVoicePlayback;
   bool? lastDrawingEnabled;
   bool? lastPointerEnabled;
@@ -1228,6 +1284,7 @@ class _CountingStartSkydiveChannel extends SkydiveChannel {
     int? maxDurationSec,
     String? initialPackage,
     bool allowSettings = false,
+    Set<SkydiveGrant> liveGrants = const {},
     bool uiContext = true,
     bool voiceEnabled = false,
     bool voicePlayback = true,
@@ -1238,6 +1295,7 @@ class _CountingStartSkydiveChannel extends SkydiveChannel {
   }) async {
     startCount++;
     lastVoiceEnabled = voiceEnabled;
+    lastGrants = liveGrants;
     lastVoicePlayback = voicePlayback;
     lastDrawingEnabled = drawingEnabled;
     lastPointerEnabled = pointerEnabled;

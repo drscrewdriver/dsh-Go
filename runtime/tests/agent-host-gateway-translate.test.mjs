@@ -287,6 +287,54 @@ test('Gemini thoughtSignature LRU preserves opaque signature across tool-call tu
   assert.equal(turn2Gemini.contents[2].parts[0].functionResponse.name, 'get_weather');
 });
 
+test('OpenAI Chat cached input survives JSON and late SSE usage without double counting (#4198)', () => {
+  for (const counts of [{ prompt_tokens_details: { cached_tokens: 3000 } }, { prompt_cache_hit_tokens: 3000 }]) {
+    const usage = { prompt_tokens: 4000, completion_tokens: 200, ...counts };
+    const chat = { choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }], usage };
+    const wire = 'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n' +
+      `data: ${JSON.stringify({ choices: [], usage })}\n\ndata: [DONE]\n\n`;
+    const expected = { promptTokenCount: 4000, candidatesTokenCount: 200, totalTokenCount: 4200, cachedContentTokenCount: 3000 };
+    assert.deepEqual(translateResponse('openai', 'gemini', chat).usageMetadata, expected);
+    const final = to => JSON.parse(runFragmentedStream('openai', to, wire).at(-1).data);
+    assert.deepEqual(final('gemini').usageMetadata, expected);
+    assert.equal(translateResponse('openai', 'responses', chat).usage.input_tokens_details.cached_tokens, 3000);
+    assert.equal(final('responses').response.usage.input_tokens_details.cached_tokens, 3000);
+  }
+});
+
+test('a sparse Chat usage tail keeps earlier cache reads unless a later count explicitly replaces them', () => {
+  for (const cached of [undefined, 0, 10]) {
+    const wire = [
+      { id: 'a', choices: [], usage: { prompt_tokens: 100, prompt_cache_hit_tokens: 70 } },
+      { choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] },
+      { id: 'a', choices: [], usage: { completion_tokens: 3, prompt_tokens_details: { cached_tokens: cached } } },
+    ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n';
+    const final = JSON.parse(runFragmentedStream('openai', 'responses', wire).at(-1).data);
+    assert.equal(final.response.usage.input_tokens_details.cached_tokens, cached ?? 70);
+    assert.equal(final.response.usage.total_tokens, 103);
+  }
+});
+
+test('cache counts never carry over to a new Chat or Gemini response', () => {
+  const frames = (...chunks) => chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('');
+  const first = { id: 'a', choices: [], usage: { prompt_tokens: 100,
+    prompt_tokens_details: { cached_tokens: 70, cache_write_tokens: 5 } } };
+  for (const id of ['b', undefined]) {
+    const tail = { id, choices: [], usage: { prompt_tokens: 15, completion_tokens: 4 } };
+    const wire = frames(first, tail) + 'data: [DONE]\n\n';
+    const usage = JSON.parse(runFragmentedStream('openai', 'responses', wire).at(-1).data).response.usage;
+    assert.equal(usage.total_tokens, 19);
+    assert.deepEqual(usage.input_tokens_details, {});
+  }
+  const gemini = frames(
+    { responseId: 'a', usageMetadata: { promptTokenCount: 100, cachedContentTokenCount: 70 } },
+    { responseId: 'b', usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 4 } },
+  );
+  const usage = JSON.parse(runFragmentedStream('gemini', 'responses', gemini).at(-1).data).response.usage;
+  assert.equal(usage.total_tokens, 19);
+  assert.deepEqual(usage.input_tokens_details, {});
+});
+
 test('OpenAI Chat SSE -> Responses SSE emits exact Codex event sequence, monotonic sequence_number, and delayed usage', () => {
   const chatSse = [
     `data: ${JSON.stringify({ id: 'chatcmpl-1', model: 'deepseek-r1', choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: 'Plan ' }, finish_reason: null }] })}\r\n\r\n`,
@@ -420,7 +468,8 @@ test('Anthropic SSE -> Gemini SSE & OpenAI Chat SSE preserve thinking, text, too
   const fcChunk = gemChunks.find(c => c.candidates?.[0]?.content?.parts?.[0]?.functionCall);
   assert.deepEqual(fcChunk.candidates[0].content.parts[0].functionCall, { id: 'toolu_9', name: 'finish', args: { ok: true } });
   const lastGem = gemChunks[gemChunks.length - 1];
-  assert.equal(lastGem.usageMetadata.promptTokenCount, 30);
+  assert.equal(lastGem.usageMetadata.promptTokenCount, 35);
+  assert.equal(lastGem.usageMetadata.cachedContentTokenCount, 5);
   assert.equal(lastGem.usageMetadata.candidatesTokenCount, 12);
 
   // To OpenAI Chat SSE
@@ -430,7 +479,52 @@ test('Anthropic SSE -> Gemini SSE & OpenAI Chat SSE preserve thinking, text, too
   assert.equal(chatChunks.some(c => c.choices?.[0]?.delta?.reasoning_content === 'pondering'), true);
   assert.equal(chatChunks.some(c => c.choices?.[0]?.delta?.content === 'Done!'), true);
   assert.equal(chatChunks.some(c => c.choices?.[0]?.finish_reason === 'tool_calls'), true);
-  assert.equal(chatChunks[chatChunks.length - 1].usage.prompt_tokens, 30);
+  assert.equal(chatChunks.at(-1).usage.prompt_tokens, 35);
+  assert.equal(chatChunks.at(-1).usage.prompt_tokens_details.cached_tokens, 5);
+});
+
+test('Chat and Anthropic preserve absent, zero and positive cache counts in JSON and SSE', () => {
+  for (const n of [undefined, 0, 10]) {
+    const details = n == null ? {} : { cached_tokens: n, cache_write_tokens: n };
+    const usage = { prompt_tokens: 100, completion_tokens: 5, prompt_tokens_details: details };
+    const claude = { input_tokens: 100 - 2 * (n ?? 0), output_tokens: 5,
+      ...(n == null ? {} : { cache_read_input_tokens: n, cache_creation_input_tokens: n }) };
+    const chat = { choices: [{ message: { content: 'ok' } }], usage };
+    assert.deepEqual(translateResponse('openai', 'anthropic', chat).usage, claude);
+    assert.deepEqual(translateResponse('anthropic', 'openai', { usage: claude }).usage.prompt_tokens_details, details);
+    const frames = (...events) => events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('');
+    const toClaude = runFragmentedStream('openai', 'anthropic',
+      frames({ choices: [{ delta: { content: 'ok' } }] }, { choices: [], usage }) + 'data: [DONE]\n\n');
+    assert.deepEqual(JSON.parse(toClaude.find(e => e.event === 'message_delta').data).usage, claude);
+    const toChat = runFragmentedStream('anthropic', 'openai', frames(
+      { type: 'message_start', message: { usage: claude } },
+      { type: 'message_delta', usage: { output_tokens: 5, cache_creation_input_tokens: null } },
+      { type: 'message_stop' },
+    ));
+    const final = JSON.parse(toChat.at(-2).data).usage;
+    assert.equal(final.prompt_tokens, 100);
+    assert.deepEqual(final.prompt_tokens_details, details);
+  }
+});
+
+test('Responses and Anthropic count cache reads and writes once in both JSON and SSE', () => {
+  const anthropic = { input_tokens: 10, cache_read_input_tokens: 80, cache_creation_input_tokens: 10, output_tokens: 5 };
+  const responses = { input_tokens: 100, output_tokens: 5, total_tokens: 105,
+    input_tokens_details: { cached_tokens: 80, cache_write_tokens: 10 }, output_tokens_details: { reasoning_tokens: 0 } };
+  assert.deepEqual(translateResponse('anthropic', 'responses', { usage: anthropic }).usage, responses);
+  assert.deepEqual(translateResponse('responses', 'anthropic', { usage: responses }).usage, anthropic);
+  const frames = (...events) => events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('');
+  const toCodex = runFragmentedStream('anthropic', 'responses', frames(
+    { type: 'message_start', message: { usage: { ...anthropic, output_tokens: 0 } } },
+    { type: 'message_delta', usage: { input_tokens: 10, output_tokens: 5 } },
+    { type: 'message_stop' },
+  ));
+  assert.deepEqual(JSON.parse(toCodex.at(-1).data).response.usage, responses);
+  const toClaude = runFragmentedStream('responses', 'anthropic', frames(
+    { type: 'response.created', response: { id: 'r' } },
+    { type: 'response.completed', response: { id: 'r', usage: responses } },
+  ));
+  assert.deepEqual(JSON.parse(toClaude.find(e => e.event === 'message_delta').data).usage, anthropic);
 });
 
 test('Gemini SSE -> Responses SSE stores thoughtSignature and generates missing call_id', () => {

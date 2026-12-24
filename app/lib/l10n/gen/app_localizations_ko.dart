@@ -11495,10 +11495,14 @@ class L10nKo extends L10n {
   String get desktopTipCopyPath => '변경 카드에서 파일을 우클릭하면 경로를 복사할 수 있어요';
 
   @override
-  String get desktopTipShortcuts => 'Enter로 전송, Shift+Enter로 줄바꿈, Ctrl+/로 전체 단축키를 볼 수 있어요';
+  String desktopTipShortcuts(String keys) {
+    return 'Enter로 전송, Shift+Enter로 줄바꿈, $keys로 전체 단축키를 볼 수 있어요';
+  }
 
   @override
-  String get desktopTipSearch => 'Ctrl+K로 채팅을 검색하고 방향키와 Enter로 바로 열 수 있어요';
+  String desktopTipSearch(String keys) {
+    return '$keys로 채팅을 검색하고 방향키와 Enter로 바로 열 수 있어요';
+  }
 
   @override
   String get desktopAgentRunningHintBusy => '생성 중 · 보내기 우클릭으로 중단';
@@ -11516,10 +11520,14 @@ class L10nKo extends L10n {
   String get desktopActivityTipEditResend => '보낸 메시지 우클릭으로 수정 후 재전송';
 
   @override
-  String get desktopActivityTipSearch => 'Ctrl+K로 이전 채팅 빠르게 검색';
+  String desktopActivityTipSearch(String keys) {
+    return '$keys로 이전 채팅 빠르게 검색';
+  }
 
   @override
-  String get desktopActivityTipShortcuts => 'Ctrl+/로 전체 단축키 보기';
+  String desktopActivityTipShortcuts(String keys) {
+    return '$keys로 전체 단축키 보기';
+  }
 
   @override
   String get desktopFirewallMissingTitle => '로컬 네트워크 액세스 허용';
@@ -11842,6 +11850,84 @@ class L10nKo extends L10n {
 
   @override
   String get desktopPairScopeLanWithRemote => 'LAN QR · DSH Remote로 원격 연결 활성화됨';
+
+  @override
+  String get macAutoStartHint => '로그인할 때 윈도우를 열지 않고 시작해 이 호스트를 항상 준비된 상태로 유지해요';
+
+  @override
+  String get macCloseToMenuBar => '윈도우를 닫아도 계속 실행';
+
+  @override
+  String get macCloseToMenuBarHint => '호스트는 백그라운드에서 계속 실행되고 Dock이나 메뉴 막대에서 다시 열 수 있어요. 끄면 윈도우를 닫을 때 종료돼요';
+
+  @override
+  String get macMenuAbout => 'DSH Go에 관하여';
+
+  @override
+  String get macMenuBringAllToFront => '모두 앞으로 가져오기';
+
+  @override
+  String get macMenuCloseWindow => '윈도우 닫기';
+
+  @override
+  String get macMenuCopy => '복사하기';
+
+  @override
+  String get macMenuCut => '오려두기';
+
+  @override
+  String get macMenuEdit => '편집';
+
+  @override
+  String get macMenuFile => '파일';
+
+  @override
+  String get macMenuFullScreen => '전체 화면 시작';
+
+  @override
+  String get macMenuHelp => '도움말';
+
+  @override
+  String get macMenuHide => 'DSH Go 가리기';
+
+  @override
+  String get macMenuHideOthers => '기타 가리기';
+
+  @override
+  String get macMenuMinimize => '최소화';
+
+  @override
+  String get macMenuPaste => '붙여넣기';
+
+  @override
+  String get macMenuQuit => 'DSH Go 종료';
+
+  @override
+  String get macMenuRedo => '실행 복귀';
+
+  @override
+  String get macMenuSelectAll => '전체 선택';
+
+  @override
+  String get macMenuServices => '서비스';
+
+  @override
+  String get macMenuSettings => '설정…';
+
+  @override
+  String get macMenuShowAll => '모두 보기';
+
+  @override
+  String get macMenuUndo => '실행 취소';
+
+  @override
+  String get macMenuView => '보기';
+
+  @override
+  String get macMenuWindow => '윈도우';
+
+  @override
+  String get macMenuZoom => '확대/축소';
 
   @override
   String get desktopWindowTrayHardwareRender => '하드웨어 렌더링으로 복원 후 다시 시작';
@@ -15022,6 +15108,15 @@ class L10nKo extends L10n {
 
   @override
   String get harmonyPluginVoiceUnavailable => '이 기기에서는 음성 입력을 들을 수 없어요';
+
+  @override
+  String get hiveDesktopChat => 'DSH Desktop에서 대화를 열거나 하이브 그룹에 메시지를 보내세요.';
+
+  @override
+  String get hiveUseCurrentDsh => '현재 DSH 대화 사용';
+
+  @override
+  String get hiveUseCurrentDshAbout => '맥락과 설정을 유지합니다. 참여 후의 메시지는 다른 멤버도 읽을 수 있습니다.';
 
   @override
   String get hiveTitle => '하이브';
@@ -28946,7 +29041,31 @@ class L10nKo extends L10n {
   String get skydiveSettings => '시스템 설정 조작 허용';
 
   @override
-  String get skydiveSettingsHint => '시스템 설정만 허용해요. 금융·보안 화면은 계속 보호돼요';
+  String get skydivePermissions => '제어 권한';
+
+  @override
+  String get skydivePermissionsHint => 'DSH Go, 시스템 설정, 권한 요청 등';
+
+  @override
+  String get skydiveLiveGrants => '자동으로 저장되며 다음 실시간 세션부터 적용됩니다';
+
+  @override
+  String get skydiveOwnAppHint => '대화를 읽고 설정을 변경하며 중지 및 확인 버튼을 누를 수 있습니다.';
+
+  @override
+  String get skydiveSystemUi => '시스템 권한 및 보안 화면';
+
+  @override
+  String get skydiveProtectedHint => '기본 보호 목록의 앱을 제어할 수 있어 금전적 손실이 발생할 수 있습니다. 직접 차단한 앱은 제외됩니다.';
+
+  @override
+  String get skydiveSecretsHint => '기본 화면 접근성 모드에서만 민감한 입력란에 문자를 입력할 수 있습니다.';
+
+  @override
+  String get skydiveAccessDisconnected => '접근성이 켜져 있지만 서비스가 아직 연결되지 않았습니다';
+
+  @override
+  String get skydiveSettingsHint => '설정 앱을 조작할 수 있습니다. 시스템 권한 요청은 별도로 허용해야 합니다.';
 
   @override
   String get skydiveContext => '스마트 화면 보조';
@@ -28958,7 +29077,34 @@ class L10nKo extends L10n {
   String get skydiveInitialApp => '백그라운드 화면에서 먼저 열 앱';
 
   @override
-  String get skydiveInitialAppHint => '예: com.android.settings';
+  String get skydiveInitialAppHint => '앱 검색 또는 패키지 이름 입력';
+
+  @override
+  String get skydivePickApp => '앱 선택';
+
+  @override
+  String get skydiveAppMissing => '앱을 찾을 수 없습니다. 다른 앱을 선택하세요.';
+
+  @override
+  String get skydiveAppLaunchFailed => '백그라운드 화면에서 앱을 열 수 없습니다. 다른 앱을 선택하거나 기본 화면을 사용하세요.';
+
+  @override
+  String get skydiveFloatingPreview => '플로팅 미리보기';
+
+  @override
+  String get skydivePreview => '백그라운드 화면 미리보기';
+
+  @override
+  String get skydivePreviewWaiting => '화면 대기 중…';
+
+  @override
+  String get skydivePreviewFailed => '미리보기를 표시할 수 없습니다. 백그라운드 세션은 계속 실행 중입니다.';
+
+  @override
+  String get skydiveAppNoResults => '앱을 찾을 수 없습니다. 전체 패키지 이름을 입력하고 Enter 키를 누르세요.';
+
+  @override
+  String get skydiveAppListFailed => '앱 목록을 불러올 수 없습니다. 전체 패키지 이름을 입력하고 Enter 키를 누르세요.';
 
   @override
   String get skydiveTest => '연결 테스트';
@@ -28989,7 +29135,7 @@ class L10nKo extends L10n {
   String get skydiveUnknownError => '알 수 없는 오류';
 
   @override
-  String get skydiveHintPlan => '요금제와 지역이 Skydive를 지원하는지 확인하세요.';
+  String get skydiveHintForbidden => '서버가 연결을 거부했습니다(403). 앱 버전, 계정 권한 또는 지역과 관련된 문제일 수 있습니다.';
 
   @override
   String get skydiveHintAuth => '로그인이 만료됐어요. 브라우저로 다시 로그인하세요.';

@@ -2,20 +2,17 @@ part of 'skydive_lab_page.dart';
 
 /// 高级选项: what is set once and forgotten, and what is only looked at when something is off.
 class _MoreSheet extends ConsumerWidget {
-  const _MoreSheet({required this.firstApp});
-
-  final TextEditingController firstApp;
+  const _MoreSheet();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(
       skydiveStateProvider.select(
-        (s) => (active: s.sessionActive, settings: s.allowSettings, context: s.uiContext, mode: s.captureMode),
+        (s) => (active: s.sessionActive, context: s.uiContext),
       ),
     );
     final ctrl = ref.read(skydiveStateProvider.notifier);
     final l10n = context.l10n;
-    final text = Theme.of(context).textTheme;
     return SafeArea(
       top: false,
       child: ConstrainedBox(
@@ -34,41 +31,12 @@ class _MoreSheet extends ConsumerWidget {
                     SheetGroup(
                       children: [
                         _SwitchRow(
-                          switchKey: const ValueKey('skydive-allow-settings-switch'),
-                          title: l10n.skydiveSettings,
-                          subtitle: l10n.skydiveSettingsHint,
-                          value: s.settings,
-                          onChanged: ctrl.setAllowSettings,
-                        ),
-                        _SwitchRow(
                           switchKey: const ValueKey('skydive-ui-context-switch'),
                           title: l10n.skydiveContext,
                           subtitle: s.active ? l10n.skydiveLocked : l10n.skydiveContextHint,
                           value: s.context,
                           onChanged: s.active ? null : ctrl.setUiContext,
                         ),
-                        if (s.mode == SkydiveCaptureMode.backgroundVirtual)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Text(
-                                  l10n.skydiveInitialApp,
-                                  style: text.bodyLarge?.copyWith(fontSize: 15, height: 1.4),
-                                ),
-                                TextField(
-                                  controller: firstApp,
-                                  style: text.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurface),
-                                  decoration: _bareInput(
-                                    context,
-                                    l10n.skydiveInitialAppHint,
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
                       ],
                     ),
                     const SheetGroup(children: [_ProbeRow()]),
@@ -142,7 +110,7 @@ class _ProbeRow extends ConsumerWidget {
     final said = '${r.errorCode ?? ''} ${r.errorMessage ?? ''}'.toLowerCase();
     bool about(List<String> words) => words.any(said.contains);
     final hint = about(['403', 'forbidden'])
-        ? l10n.skydiveHintPlan
+        ? l10n.skydiveHintForbidden
         : about(['401', 'unauthorized'])
         ? l10n.skydiveHintAuth
         : about(['ice', 'timeout', 'udp', 'webrtc'])

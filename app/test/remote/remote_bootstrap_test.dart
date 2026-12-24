@@ -149,6 +149,42 @@ DSHAPP url dsh web: http://127.0.0.1:51234/?token=launch-tok
       expect(script, contains(r'$HOME/.dsh-app-remote'));
     });
 
+    test('managed SSH uses the installed hive patch only on opted-in default launches', () async {
+      final shell = LocalProcessShell();
+      final script = RemoteDshBootstrap(shell, joinHive: true).startScript();
+      final home = Directory.systemTemp.createTempSync('hive with spaces ');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final file = File('${home.path}/start.sh');
+      file.writeAsStringSync(
+        r'''
+HOME="$PWD"
+nohup() { "$@"; }
+dsh() {
+  printf '%s\n' "$@" > "$HOME/args"
+  echo "dsh web: http://127.0.0.1:41234/?token=fixture"
+}
+''' +
+            script,
+      );
+      Future<List<String>> launch() async {
+        final result = await Process.run('sh', ['start.sh'], workingDirectory: home.path);
+        expect(result.exitCode, 0);
+        return File('${home.path}/args').readAsLinesSync();
+      }
+
+      final without = await launch();
+      expect(without, isNot(contains('--patch')));
+      File('${home.path}/.dsh-go/agents/dsh/hive.yml').createSync(recursive: true);
+      final withPatch = await launch();
+      expect(withPatch.take(without.length), without);
+      expect(withPatch.skip(without.length), ['--patch', endsWith('/.dsh-go/agents/dsh/hive.yml')]);
+      expect(RemoteDshBootstrap(shell).startScript(), isNot(contains('hive.yml')));
+      expect(
+        RemoteDshBootstrap(shell, joinHive: true, launchCommand: 'custom').startScript(),
+        isNot(contains('hive.yml')),
+      );
+    });
+
     test('only Win32-OpenSSH counts as a Windows host', () {
       expect(isWindowsSshServer('SSH-2.0-OpenSSH_for_Windows_9.5'), isTrue);
       expect(isWindowsSshServer('SSH-2.0-OpenSSH_for_Windows_8.1'), isTrue);

@@ -12,6 +12,8 @@ class _SessionCard extends ConsumerWidget {
     required this.onSignIn,
     required this.onPasteCallback,
     required this.onPickMode,
+    required this.firstApp,
+    required this.onPickFirstApp,
     required this.onVoice,
     required this.onStart,
     required this.onStop,
@@ -25,6 +27,8 @@ class _SessionCard extends ConsumerWidget {
   final VoidCallback onSignIn;
   final VoidCallback onPasteCallback;
   final VoidCallback onPickMode;
+  final String? firstApp;
+  final VoidCallback onPickFirstApp;
   final ValueChanged<bool> onVoice;
   final VoidCallback onStart;
   final VoidCallback onStop;
@@ -46,9 +50,9 @@ class _SessionCard extends ConsumerWidget {
         ),
       ),
     );
-    final background = ref.watch(phoneProvider.select((s) => s.status.background));
+    final phone = ref.watch(phoneProvider.select((s) => s.status));
     final l10n = context.l10n;
-    final ready = _modeReady(s.mode, s.native, background);
+    final ready = _modeReady(s.mode, s.native, phone);
     final idle = !s.active;
 
     final setup = Row(
@@ -79,6 +83,7 @@ class _SessionCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ExpandReveal(open: s.active, child: const _SessionHeader()),
+                  if (s.active && s.mode == SkydiveCaptureMode.backgroundVirtual) const _BackgroundPreview(),
                   const _SessionMessages(),
                   const _Attention(),
                   _Reveal(
@@ -93,11 +98,18 @@ class _SessionCard extends ConsumerWidget {
                     open: idle,
                     child: _Composer(controller: task, focus: taskFocus, voice: s.voice),
                   ),
+                  if (idle && s.mode == SkydiveCaptureMode.backgroundVirtual)
+                    ListPageRow(
+                      key: const ValueKey('skydive-first-app'),
+                      title: l10n.skydiveInitialApp,
+                      subtitle: firstApp ?? l10n.skydivePickApp,
+                      onTap: onPickFirstApp,
+                    ),
                   _Reveal(
                     value: idle && !ready ? s.mode : null,
                     builder: (context, mode) => mode == SkydiveCaptureMode.mainA11y
                         ? _FixLine(
-                            text: l10n.skydiveNeedsAccess,
+                            text: phone.a11y.enabled ? l10n.skydiveAccessDisconnected : l10n.skydiveNeedsAccess,
                             action: l10n.skydiveEnable,
                             onTap: () => unawaited(ref.read(phoneProvider.notifier).openAccessibilitySettings()),
                           )

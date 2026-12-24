@@ -6,13 +6,19 @@
 //   .minimize() / .toggleMaximize() / .close()    the system buttons; close hides to the tray
 //   .isMaximized                                  the maximise button's icon
 //   .onPairRequested                              the tray's 配对手机 (see [consumePairRequest])
+//   .onMenuCommand                                what was picked in a Mac's menu bar
+//
+// A Mac keeps its own three buttons over the bar, has a menu bar beside the tray icon, and quits
+// from places that never close the window (⌘Q, the Dock).
 //
 // Nothing here runs off the desktop: [init] does nothing there.
 
 import 'dart:async';
 import 'dart:io' show File, PathNotFoundException, Platform, Process, exit;
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter/widgets.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,11 +27,12 @@ import 'package:window_manager/window_manager.dart';
 
 import '../l10n/l10n.dart';
 import '../state/locale_state.dart' show AppLanguageController;
+import 'macos_menu.dart';
 import 'platform.dart';
 import 'window_controls.dart';
-import 'windows_channel.dart';
+import 'runner_channel.dart';
 
-class DesktopWindow with WindowListener, TrayListener implements WindowControls {
+class DesktopWindow with WindowListener, TrayListener, WidgetsBindingObserver implements WindowControls {
   DesktopWindow._();
 
   static final instance = DesktopWindow._();
@@ -42,7 +49,10 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   static const _closeToTrayKey = 'desktop.close_to_tray';
   static const _boundsKey = 'desktop.window_bounds';
   static const _maximizedKey = 'desktop.window_maximized';
-  static const _windowsChannel = windowsChannel;
+  static const _runner = runnerChannel;
+
+  /// The menu bar icon on a Mac: a template image, which macOS colours itself.
+  static const menuBarIcon = 'assets/brand/menu_bar.png';
 
   /// Asset path under `data/flutter_assets/` passed to `tray_manager`.
   @visibleForTesting
@@ -122,19 +132,28 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   @override
   ValueListenable<bool> get maximized => isMaximized;
 
+  /// The window has the whole screen to itself: a Mac then puts its buttons away.
+  final isFullScreen = ValueNotifier(false);
+
   @override
-  bool get drawsKeys => true;
+  ValueListenable<bool> get fullScreen => isFullScreen;
+
+  @override
+  bool get drawsKeys => !_isMacOS;
 
   /// Closing the window hides it to the tray (设置). Off, closing quits.
   final closeToTray = ValueNotifier(true);
 
-  /// Launch minimized to the system tray on sign-in (Windows HKCU Run / Linux XDG autostart).
+  /// Launch minimized to the system tray on sign-in (Windows HKCU Run / Linux XDG autostart / a Mac's
+  /// login items).
   final autoStart = ValueNotifier(false);
 
   final _pairRequests = StreamController<void>.broadcast();
   final _updateCheckRequests = StreamController<void>.broadcast();
+  final _menuCommands = StreamController<DesktopCommand>.broadcast();
   bool _pairPending = false;
   bool _updateCheckPending = false;
+  DesktopCommand? _pendingCommand;
   bool _trayReady = false;
   bool _nativeWindowsTray = false;
   bool _softwareRender = false;
@@ -142,6 +161,10 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   Locale? _trayLocale;
   Brightness? _syncedBrightness;
   bool _quitting = false;
+
+  /// [quit] is done with everything else: the system may end the app.
+  bool _mayExit = false;
+  Completer<void>? _leftFullScreen;
   Timer? _saveBounds;
   SharedPreferences? _prefs;
 
@@ -173,6 +196,9 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   bool? debugIsLinux;
 
   @visibleForTesting
+  bool? debugIsMacOS;
+
+  @visibleForTesting
   Map<String, String>? debugEnvironment;
 
   @visibleForTesting
@@ -202,9 +228,24 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     return pending;
   }
 
+  /// A command from a Mac's menu bar. The window is already in front.
+  Stream<DesktopCommand> get onMenuCommand => _menuCommands.stream;
+
+  /// The last one asked for before anyone listened, once.
+  DesktopCommand? consumeMenuCommand() {
+    final pending = _pendingCommand;
+    _pendingCommand = null;
+    return pending;
+  }
+
   /// Sets the window up and shows it where it was. Call once, before `runApp`.
   Future<void> init({bool startMinimized = false}) async {
     if (!isDesktop) return;
+    if (_isMacOS) {
+      WidgetsBinding.instance.addObserver(this);
+      // A login item gets no arguments: macOS says how it opened the app.
+      startMinimized = startMinimized || await _openedAtLogin();
+    }
     final prefs = _prefs = await SharedPreferences.getInstance();
     closeToTray.value = prefs.getBool(_closeToTrayKey) ?? true;
     await _syncAutoStart();
@@ -226,7 +267,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
         minimumSize: minimumSize,
         center: bounds == null,
         titleBarStyle: TitleBarStyle.hidden,
-        windowButtonVisibility: false,
+        windowButtonVisibility: _isMacOS,
       ),
       () async {
         if (bounds != null) await windowManager.setBounds(bounds);
@@ -238,6 +279,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
       },
     );
     isMaximized.value = !startMinimized && maximized;
+    if (_isMacOS) await _showMenuBar(appL10n);
     await _initTray();
     if (startMinimized && !_trayReady) {
       await bringForward();
@@ -252,24 +294,64 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   bool get _isWindows => debugIsWindows ?? Platform.isWindows;
   bool get _isLinux => debugIsLinux ?? Platform.isLinux;
 
+  bool get _isMacOS => debugIsMacOS ?? Platform.isMacOS;
+
   /// Whether this window is running on Linux (overridable in tests via [debugIsLinux]).
   bool get isLinux => _isLinux;
 
-  /// Matches native GTK3 chrome (AppIndicator tray menu, file chooser dialogs) to the app theme on Linux.
+  /// As [isLinux], for a Mac.
+  bool get isMacOS => _isMacOS;
+
+  /// Matches what the system draws to the app's theme: GTK3's tray menu and file chooser on Linux, the
+  /// window's buttons, menus and alerts on a Mac.
   Future<void> syncBrightness(Brightness brightness) async {
-    if (!_isLinux || _syncedBrightness == brightness) return;
+    if (!(_isLinux || _isMacOS) || _syncedBrightness == brightness) return;
     _syncedBrightness = brightness;
     try {
-      await windowManager.setBrightness(brightness);
+      if (_isMacOS) {
+        await _runner.invokeMethod<void>('setAppearance', {'dark': brightness == Brightness.dark});
+      } else {
+        await windowManager.setBrightness(brightness);
+      }
     } on Object {
       // Tests and older runners without setBrightness keep running silently.
     }
   }
 
+  Future<bool> _openedAtLogin() async {
+    try {
+      return await _runner.invokeMethod<bool>('openedAtLogin') ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<void> _showMenuBar(L10n l10n) async {
+    try {
+      addRunnerCallHandler('onMenu', _onMenuCall);
+      await _runner.invokeMethod<void>('setMenu', macMenuBar(l10n));
+    } on Object catch (e) {
+      // The menus of MainMenu.xib stay.
+      debugPrint('Menu bar unavailable: $e');
+    }
+  }
+
+  Future<Object?> _onMenuCall(Object? id) async {
+    final command = DesktopCommand.values.where((c) => c.name == id).firstOrNull;
+    if (command == DesktopCommand.checkUpdate) {
+      _handleTrayAction('check_update');
+    } else if (command != null) {
+      _pendingCommand = _menuCommands.hasListener ? null : command;
+      await bringForward();
+      _menuCommands.add(command);
+    }
+    return null;
+  }
+
   Future<bool> setAutoStart(bool value) async {
-    if (_isWindows) {
+    if (_isWindows || _isMacOS) {
       try {
-        final ok = await _windowsChannel.invokeMethod<bool>('setAutoStart', {'enabled': value});
+        final ok = await _runner.invokeMethod<bool>('setAutoStart', {'enabled': value});
         if (ok == true) {
           autoStart.value = value;
           return true;
@@ -285,17 +367,17 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     return false;
   }
 
+  String _linuxAutoStartEntry() => linuxAutoStartEntry(
+    linuxAutoStartExecutable(resolvedExecutable: debugResolvedExecutable, environment: debugEnvironment),
+  );
+
   Future<bool> _setLinuxAutoStart(bool value) async {
     final path = linuxAutoStartPath(environment: debugEnvironment);
     if (path == null) return false;
     final file = File(path);
     try {
       if (value) {
-        final executable = linuxAutoStartExecutable(
-          resolvedExecutable: debugResolvedExecutable,
-          environment: debugEnvironment,
-        );
-        final content = linuxAutoStartEntry(executable);
+        final content = _linuxAutoStartEntry();
         await file.parent.create(recursive: true);
         await file.writeAsString(content);
       } else {
@@ -314,9 +396,9 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   }
 
   Future<void> _syncAutoStart() async {
-    if (_isWindows) {
+    if (_isWindows || _isMacOS) {
       try {
-        final enabled = await _windowsChannel.invokeMethod<bool>('getAutoStart');
+        final enabled = await _runner.invokeMethod<bool>('getAutoStart');
         if (enabled != null) {
           autoStart.value = enabled;
         }
@@ -329,7 +411,21 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
       final path = linuxAutoStartPath(environment: debugEnvironment);
       if (path == null) return;
       try {
-        autoStart.value = await File(path).exists();
+        final file = File(path);
+        if (!await file.exists()) {
+          autoStart.value = false;
+          return;
+        }
+        final entry = await file.readAsString();
+        // Desktop settings switch an entry off by a line in it rather than deleting it.
+        autoStart.value = !RegExp(r'^(Hidden=true|X-GNOME-Autostart-enabled=false)\s*$', multiLine: true).hasMatch(entry);
+        // An AppImage carries its version in its name: after an update the entry would still start the
+        // old file, or nothing once that is gone.
+        final starts = RegExp(r'^Exec=.*$', multiLine: true);
+        final now = starts.stringMatch(_linuxAutoStartEntry())!;
+        if (entry.contains(starts) && starts.stringMatch(entry) != now) {
+          await file.writeAsString(entry.replaceFirst(starts, now));
+        }
       } on Object {
         // Unreadable autostart directory leaves the default false.
       }
@@ -352,6 +448,14 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   void toggleMaximize() => unawaited(_toggleMaximize());
 
   Future<void> _toggleMaximize() async {
+    if (_isMacOS) {
+      // What a double-click on a title bar does is the person's choice in System Settings.
+      try {
+        return await _runner.invokeMethod<void>('titleDoubleClicked');
+      } on MissingPluginException {
+        return;
+      }
+    }
     // Query live native state so Aero Snap / Win+Up never leaves isMaximized stale.
     final maximized = await windowManager.isMaximized();
     if (maximized) {
@@ -365,7 +469,26 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
 
   /// The close button: to the tray if that is on and there is one, else quit.
   @override
-  void close() => unawaited(closeToTray.value && _trayReady ? windowManager.hide() : quit());
+  void close() => unawaited(closeToTray.value && _trayReady ? _hide() : quit());
+
+  Future<void> _hide() async {
+    if (_isMacOS && isFullScreen.value) {
+      // Hidden in full screen, a Mac window leaves its black space behind.
+      final left = _leftFullScreen = Completer<void>();
+      await windowManager.setFullScreen(false);
+      await left.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+    }
+    await windowManager.hide();
+  }
+
+  /// ⌘Q, the Dock and the menu bar ask the app to end without closing its window: that takes [quit]
+  /// too, and ends once [quit] itself asks.
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    if (_mayExit) return AppExitResponse.exit;
+    unawaited(quit());
+    return AppExitResponse.cancel;
+  }
 
   /// Shows the window and brings it to the front, from the tray or a second start.
   Future<void> bringForward() async {
@@ -384,7 +507,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     }
     try {
       // Hide immediately so the window never lingers frozen or shows "Not Responding" during teardown.
-      await windowManager.hide();
+      if (!isFullScreen.value) await windowManager.hide();
     } on Object {
       // Ignore if the window channel is already gone.
     }
@@ -399,6 +522,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
       }
     }
     windowManager.removeListener(this);
+    _mayExit = true;
     try {
       await windowManager.setPreventClose(false);
       await windowManager.destroy();
@@ -449,7 +573,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
 
   Future<void> _syncRenderMode() async {
     try {
-      final raw = await _windowsChannel.invokeMethod<Object?>('getRenderMode');
+      final raw = await _runner.invokeMethod<Object?>('getRenderMode');
       if (raw is Map) {
         _softwareRender = raw['effective'] == 'software';
       }
@@ -463,7 +587,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     _switchingRenderMode = true;
     final nextMode = _softwareRender ? 'auto' : 'software';
     try {
-      final ok = await _windowsChannel.invokeMethod<bool>('setRenderMode', {'mode': nextMode, 'restart': true});
+      final ok = await _runner.invokeMethod<bool>('setRenderMode', {'mode': nextMode, 'restart': true});
       if (ok == true) {
         _softwareRender = nextMode == 'software';
         await quit();
@@ -512,8 +636,8 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     if (_useNativeWindowsTray) {
       try {
         await _syncRenderMode();
-        addWindowsCallHandler('onTrayAction', _onTrayActionCall);
-        final ok = await _windowsChannel.invokeMethod<bool>('trayInit', {
+        addRunnerCallHandler('onTrayAction', _onTrayActionCall);
+        final ok = await _runner.invokeMethod<bool>('trayInit', {
           'iconPath': _windowsTrayIconPath(),
           'toolTip': appL10n.desktopWindowTrayTip,
           'items': _nativeMenuItems(appL10n),
@@ -523,7 +647,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
           _trayReady = true;
           return;
         }
-        removeWindowsCallHandler('onTrayAction');
+        removeRunnerCallHandler('onTrayAction');
       } on Object catch (e, s) {
         // Explorer can accept a later NIM_ADD even when trayInit failed.
         debugPrint('Tray unavailable: $e\n$s');
@@ -537,7 +661,9 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     }
 
     try {
-      await trayManager.setIcon(trayIconAsset(isLinux: _isLinux));
+      await (_isMacOS
+          ? trayManager.setIcon(menuBarIcon, isTemplate: true)
+          : trayManager.setIcon(trayIconAsset(isLinux: _isLinux)));
       // tray_manager 0.5.x on Linux (AppIndicator) does not implement setToolTip and throws MissingPluginException.
       if (!_isLinux) {
         await trayManager.setToolTip(appL10n.desktopWindowTrayTip);
@@ -558,8 +684,8 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     try {
       if (_nativeWindowsTray) {
         _nativeWindowsTray = false;
-        removeWindowsCallHandler('onTrayAction');
-        await _windowsChannel.invokeMethod<void>('trayDestroy');
+        removeRunnerCallHandler('onTrayAction');
+        await _runner.invokeMethod<void>('trayDestroy');
       } else {
         trayManager.removeListener(this);
         await trayManager.destroy();
@@ -584,11 +710,12 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
 
   Future<void> refreshTrayMenu({Locale? locale}) async {
     _trayLocale = locale;
-    if (!_trayReady) return;
     final l10n = locale == null ? appL10n : AppLocale.lookup(locale);
+    if (_isMacOS) await _showMenuBar(l10n);
+    if (!_trayReady) return;
     try {
       if (_nativeWindowsTray) {
-        await _windowsChannel.invokeMethod<void>('trayUpdate', {
+        await _runner.invokeMethod<void>('trayUpdate', {
           'toolTip': l10n.desktopWindowTrayTip,
           'items': _nativeMenuItems(l10n),
         });
@@ -648,6 +775,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     _prefs = null;
     _pairPending = false;
     _updateCheckPending = false;
+    _pendingCommand = null;
     _trayReady = false;
     _nativeWindowsTray = false;
     _softwareRender = false;
@@ -655,6 +783,9 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     _trayLocale = null;
     _syncedBrightness = null;
     _quitting = false;
+    _mayExit = false;
+    _leftFullScreen = null;
+    isFullScreen.value = false;
     closeToTray.value = true;
     autoStart.value = false;
     isMaximized.value = false;
@@ -662,24 +793,28 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     debugUseNativeWindowsTray = null;
     debugIsWindows = null;
     debugIsLinux = null;
+    debugIsMacOS = null;
     debugEnvironment = null;
     debugResolvedExecutable = null;
     debugLinuxTrayHostAvailable = null;
     debugExit = exit;
     debugQuitGrace = const Duration(seconds: 2);
     debugBeforeQuitTimeout = const Duration(milliseconds: 2500);
-    removeWindowsCallHandler('onTrayAction');
+    removeRunnerCallHandler('onTrayAction');
+    removeRunnerCallHandler('onMenu');
   }
 
   Future<void> _saveNow() async {
     _saveBounds?.cancel();
     final prefs = _prefs;
-    if (prefs == null) return;
+    // Full screen is a place to be in for a while, not a size to come back to.
+    if (prefs == null || isFullScreen.value) return;
     final maximized = await windowManager.isMaximized();
     await prefs.setBool(_maximizedKey, maximized);
     // The maximised rectangle would come back as the restored size.
     if (maximized || await windowManager.isMinimized()) return;
     final r = await windowManager.getBounds();
+    if (isFullScreen.value) return;
     await prefs.setStringList(_boundsKey, [r.left, r.top, r.width, r.height].map((e) => e.toString()).toList());
   }
 
@@ -704,13 +839,24 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   }
 
   @override
+  void onWindowEnterFullScreen() => isFullScreen.value = true;
+
+  @override
+  void onWindowLeaveFullScreen() {
+    isFullScreen.value = false;
+    _leftFullScreen?.complete();
+    _leftFullScreen = null;
+  }
+
+  @override
   void onWindowResized() => _saveSoon();
 
   @override
   void onWindowMoved() => _saveSoon();
 
+  /// A Mac's menu bar icons open their menu on a click.
   @override
-  void onTrayIconMouseDown() => unawaited(bringForward());
+  void onTrayIconMouseDown() => unawaited(_isMacOS ? trayManager.popUpContextMenu() : bringForward());
 
   @override
   void onTrayIconRightMouseDown() => unawaited(trayManager.popUpContextMenu());
@@ -721,3 +867,13 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     if (key != null) _handleTrayAction(key);
   }
 }
+
+/// What the two habits of the window read: a Mac's app waits in the Dock and the menu bar, elsewhere
+/// it is the tray.
+({String closing, String closingHint, String autoStartHint}) desktopHabits(L10n l10n) => DesktopWindow.instance.isMacOS
+    ? (closing: l10n.macCloseToMenuBar, closingHint: l10n.macCloseToMenuBarHint, autoStartHint: l10n.macAutoStartHint)
+    : (
+        closing: l10n.desktopCloseToTray,
+        closingHint: l10n.desktopCloseToTrayHint,
+        autoStartHint: l10n.desktopAutoStartHint,
+      );

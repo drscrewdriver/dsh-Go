@@ -36,6 +36,9 @@ enum SkydiveCaptureMode {
   };
 }
 
+/// Wire names for the user's Skydive live session preferences.
+enum SkydiveGrant { ownApp, systemUi, protectedApps, secretFields }
+
 enum SkydiveSpeed {
   standard('default', 'sd-fast'),
   ultrafast('ultrafast', 'sd-ultrafast');
@@ -245,6 +248,9 @@ sealed class SkydiveEvent {
         width: _int(raw['width']) ?? _int(raw['streamWidth']) ?? 0,
         height: _int(raw['height']) ?? _int(raw['streamHeight']) ?? 0,
         framesSent: _int(raw['framesSent']) ?? _int(raw['framesSubmitted']) ?? _int(raw['frames']) ?? 0,
+        previewTextureId: _int(raw['previewTextureId']),
+        previewFloating: _flag(raw['previewFloating']),
+        previewFailed: raw['previewFailed'] == true,
         keyFramesSent: _int(raw['keyFramesSent']) ?? _int(raw['keyFramesSubmitted']) ?? _int(raw['keyFrames']) ?? 0,
         rttMs: _double(raw['rttMs']),
         topPackage: _text(raw['topPackage']) ?? _text(raw['packageName']),
@@ -330,6 +336,9 @@ final class SkydiveTelemetryEvent extends SkydiveEvent {
     required this.height,
     required this.framesSent,
     required this.keyFramesSent,
+    this.previewTextureId,
+    this.previewFloating = false,
+    this.previewFailed = false,
     this.rttMs,
     this.topPackage,
   });
@@ -339,6 +348,9 @@ final class SkydiveTelemetryEvent extends SkydiveEvent {
   final int height;
   final int framesSent;
   final int keyFramesSent;
+  final int? previewTextureId;
+  final bool previewFloating;
+  final bool previewFailed;
   final double? rttMs;
   final String? topPackage;
 }
@@ -490,6 +502,9 @@ class SkydiveChannel {
       .receiveBroadcastStream()
       .map((raw) => SkydiveEvent.fromMap(_map(raw)));
 
+  Future<Map<String, String>> launchableApps() async =>
+      await _methods.invokeMapMethod<String, String>('launchableApps') ?? const {};
+
   Future<SkydiveNativeStatus> status() async {
     try {
       final raw = await _methods.invokeMapMethod<Object?, Object?>('status');
@@ -539,6 +554,7 @@ class SkydiveChannel {
     int? maxDurationSec,
     String? initialPackage,
     bool allowSettings = false,
+    Set<SkydiveGrant> liveGrants = const {},
     bool uiContext = true,
     bool voiceEnabled = false,
     bool voicePlayback = true,
@@ -568,6 +584,7 @@ class SkydiveChannel {
         pointerGlides: pointerGlides,
         overlayEnabled: overlayEnabled,
       );
+      if (liveGrants.isNotEmpty) args['liveGrants'] = liveGrants.map((g) => g.name).toList();
       final raw = await _methods.invokeMethod<Object?>('startSession', args);
       if (raw is bool) return SkydiveStartResult(ok: raw);
       if (raw is Map) {

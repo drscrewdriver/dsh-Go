@@ -7,7 +7,7 @@ class _ModeSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(skydiveStateProvider.select((s) => (mode: s.captureMode, native: s.nativeStatus)));
-    final background = ref.watch(phoneProvider.select((s) => s.status.background));
+    final phone = ref.watch(phoneProvider.select((s) => s.status));
     final l10n = context.l10n;
     return SafeArea(
       top: false,
@@ -23,8 +23,9 @@ class _ModeSheet extends ConsumerWidget {
                   key: ValueKey('skydive-mode-${mode.wire}'),
                   title: _modeName(l10n, mode),
                   subtitle: switch (mode) {
-                    SkydiveCaptureMode.mainA11y when !_modeReady(mode, s.native, background) => l10n.skydiveNeedsAccess,
-                    _ when !_modeReady(mode, s.native, background) => l10n.skydiveNeedsChannel,
+                    SkydiveCaptureMode.mainA11y when !_modeReady(mode, s.native, phone) =>
+                      phone.a11y.enabled ? l10n.skydiveAccessDisconnected : l10n.skydiveNeedsAccess,
+                    _ when !_modeReady(mode, s.native, phone) => l10n.skydiveNeedsChannel,
                     SkydiveCaptureMode.backgroundVirtual => l10n.skydiveBackgroundHint,
                     SkydiveCaptureMode.mainPrivileged => l10n.skydiveMainHint,
                     SkydiveCaptureMode.mainA11y => l10n.skydiveAccessHint,

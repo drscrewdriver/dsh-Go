@@ -658,7 +658,7 @@ test('runtime/agent-host and runtime/bridge/dsh-go-bridge stay in byte-level par
   const hostRoot = new URL('../agent-host/lib/', import.meta.url);
   const bridgeRoot = new URL('../bridge/dsh-go-bridge/lib/', import.meta.url);
   const hostOnly = new Set(['dsh-ask-mcp.js']);
-  const bridgeOnly = new Set(['dsh-peer.js', 'link.js', 'remote.js', 'phone-mcp.js', 'phone-mcp-shim.js']);
+  const bridgeOnly = new Set(['link.js', 'remote.js', 'phone-mcp.js', 'phone-mcp-shim.js']);
   const allowedDiff = new Set(['dsh-ask.js', 'routes.js']);
 
   for (const subdir of ['agents', 'hive']) {

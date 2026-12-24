@@ -12490,10 +12490,14 @@ class L10nRu extends L10n {
   String get desktopTipCopyPath => 'Нажмите ПКМ по файлу в карточке изменений, чтобы скопировать путь';
 
   @override
-  String get desktopTipShortcuts => 'Enter — отправка, Shift+Enter — перенос строки; Ctrl+/ — все горячие клавиши';
+  String desktopTipShortcuts(String keys) {
+    return 'Enter — отправка, Shift+Enter — перенос строки; $keys — все горячие клавиши';
+  }
 
   @override
-  String get desktopTipSearch => 'Нажмите Ctrl+K для поиска чатов, выберите стрелками и откройте по Enter';
+  String desktopTipSearch(String keys) {
+    return 'Нажмите $keys для поиска чатов, выберите стрелками и откройте по Enter';
+  }
 
   @override
   String get desktopAgentRunningHintBusy => 'Работает · ПКМ по отправке, чтобы прервать';
@@ -12511,10 +12515,14 @@ class L10nRu extends L10n {
   String get desktopActivityTipEditResend => 'ПКМ по сообщению — изменить';
 
   @override
-  String get desktopActivityTipSearch => 'Ctrl+K — быстрый поиск чатов';
+  String desktopActivityTipSearch(String keys) {
+    return '$keys — быстрый поиск чатов';
+  }
 
   @override
-  String get desktopActivityTipShortcuts => 'Ctrl+/ — все горячие клавиши';
+  String desktopActivityTipShortcuts(String keys) {
+    return '$keys — все горячие клавиши';
+  }
 
   @override
   String get desktopFirewallMissingTitle => 'Разрешить доступ по локальной сети';
@@ -12857,6 +12865,85 @@ class L10nRu extends L10n {
 
   @override
   String get desktopPairScopeLanWithRemote => 'QR для LAN · Удалённый доступ работает через DSH Remote';
+
+  @override
+  String get macAutoStartHint => 'Запускать при входе в систему без открытия окна, чтобы хост всегда был готов';
+
+  @override
+  String get macCloseToMenuBar => 'Продолжать работу после закрытия окна';
+
+  @override
+  String get macCloseToMenuBarHint =>
+      'Хост продолжает работать в фоне; окно можно открыть из Dock или строки меню. Если выключить, закрытие окна завершит приложение';
+
+  @override
+  String get macMenuAbout => 'О приложении DSH Go';
+
+  @override
+  String get macMenuBringAllToFront => 'Все окна — на передний план';
+
+  @override
+  String get macMenuCloseWindow => 'Закрыть окно';
+
+  @override
+  String get macMenuCopy => 'Скопировать';
+
+  @override
+  String get macMenuCut => 'Вырезать';
+
+  @override
+  String get macMenuEdit => 'Правка';
+
+  @override
+  String get macMenuFile => 'Файл';
+
+  @override
+  String get macMenuFullScreen => 'Перейти в полноэкранный режим';
+
+  @override
+  String get macMenuHelp => 'Справка';
+
+  @override
+  String get macMenuHide => 'Скрыть DSH Go';
+
+  @override
+  String get macMenuHideOthers => 'Скрыть остальные';
+
+  @override
+  String get macMenuMinimize => 'Свернуть';
+
+  @override
+  String get macMenuPaste => 'Вставить';
+
+  @override
+  String get macMenuQuit => 'Завершить DSH Go';
+
+  @override
+  String get macMenuRedo => 'Повторить';
+
+  @override
+  String get macMenuSelectAll => 'Выбрать все';
+
+  @override
+  String get macMenuServices => 'Службы';
+
+  @override
+  String get macMenuSettings => 'Настройки…';
+
+  @override
+  String get macMenuShowAll => 'Показать все';
+
+  @override
+  String get macMenuUndo => 'Отменить';
+
+  @override
+  String get macMenuView => 'Вид';
+
+  @override
+  String get macMenuWindow => 'Окно';
+
+  @override
+  String get macMenuZoom => 'Изменить масштаб';
 
   @override
   String get desktopWindowTrayHardwareRender => 'Вернуть аппаратный рендеринг и перезапустить';
@@ -16359,6 +16446,16 @@ class L10nRu extends L10n {
 
   @override
   String get harmonyPluginVoiceUnavailable => 'Это устройство не может вас слушать';
+
+  @override
+  String get hiveDesktopChat => 'Откройте чат в DSH Desktop или отправьте сообщение в группу улья.';
+
+  @override
+  String get hiveUseCurrentDsh => 'Использовать текущий чат DSH';
+
+  @override
+  String get hiveUseCurrentDshAbout =>
+      'Контекст и настройки сохранятся. Другие участники смогут читать новые сообщения после присоединения.';
 
   @override
   String get hiveTitle => 'Улей';
@@ -31487,8 +31584,33 @@ class L10nRu extends L10n {
   String get skydiveSettings => 'Разрешить действия в настройках';
 
   @override
+  String get skydivePermissions => 'Разрешения на управление';
+
+  @override
+  String get skydivePermissionsHint => 'DSH Go, системные настройки, запросы разрешений и другое';
+
+  @override
+  String get skydiveLiveGrants => 'Изменения сохраняются автоматически и действуют со следующего сеанса';
+
+  @override
+  String get skydiveOwnAppHint => 'Можно читать чаты, менять настройки и нажимать «Стоп» и «Подтвердить».';
+
+  @override
+  String get skydiveSystemUi => 'Системные разрешения и безопасность';
+
+  @override
+  String get skydiveProtectedHint =>
+      'Доступ к приложениям из встроенного списка защиты. Возможна потеря денег. Ваши запреты сохраняются.';
+
+  @override
+  String get skydiveSecretsHint => 'Ввод в конфиденциальные поля только на основном экране в режиме спецвозможностей.';
+
+  @override
+  String get skydiveAccessDisconnected => 'Специальные возможности включены, но служба ещё не подключена';
+
+  @override
   String get skydiveSettingsHint =>
-      'Только системные настройки. Финансовые экраны и экраны безопасности остаются под защитой';
+      'Разрешить управление настройками. Доступ к запросам разрешений включается отдельно.';
 
   @override
   String get skydiveContext => 'Умная помощь по интерфейсу';
@@ -31501,7 +31623,35 @@ class L10nRu extends L10n {
   String get skydiveInitialApp => 'Что открыть первым на фоновом экране';
 
   @override
-  String get skydiveInitialAppHint => 'Например, com.android.settings';
+  String get skydiveInitialAppHint => 'Поиск по названию или имени пакета';
+
+  @override
+  String get skydivePickApp => 'Выбрать приложение';
+
+  @override
+  String get skydiveAppMissing => 'Приложение не найдено. Выберите другое.';
+
+  @override
+  String get skydiveAppLaunchFailed =>
+      'Не удалось открыть приложение на фоновом экране. Выберите другое или используйте основной экран.';
+
+  @override
+  String get skydiveFloatingPreview => 'Плавающее окно';
+
+  @override
+  String get skydivePreview => 'Просмотр фонового экрана';
+
+  @override
+  String get skydivePreviewWaiting => 'Ожидание изображения…';
+
+  @override
+  String get skydivePreviewFailed => 'Просмотр недоступен. Фоновый сеанс продолжается.';
+
+  @override
+  String get skydiveAppNoResults => 'Приложения не найдены. Введите полное имя пакета и нажмите Enter.';
+
+  @override
+  String get skydiveAppListFailed => 'Не удалось загрузить список. Введите полное имя пакета и нажмите Enter.';
 
   @override
   String get skydiveTest => 'Проверка связи';
@@ -31532,7 +31682,8 @@ class L10nRu extends L10n {
   String get skydiveUnknownError => 'Неизвестная ошибка';
 
   @override
-  String get skydiveHintPlan => 'Проверьте, доступен ли Skydive в вашем тарифе и регионе.';
+  String get skydiveHintForbidden =>
+      'Сервер отклонил подключение (403). Возможные причины — версия приложения, права доступа к аккаунту или регион.';
 
   @override
   String get skydiveHintAuth => 'Срок входа истёк. Войдите заново через браузер.';

@@ -418,6 +418,10 @@ export class Rooms {
       await this.#loaded;
       if (this.#disposed) throw new AgentError('disposed', 'rooms are closed');
       const { target, tx, result } = prepare();
+      // Only a validated seat selection may opt a private Web conversation into the hive.
+      for (const step of tx.steps) {
+        if (step.kind === 'bind' && !this.#peers.describe(step.key)) await this.#peers.join?.(step.key);
+      }
       if (tx.rows.length > 0) {
         await appendBatch(join(this.#dir, 'rooms.jsonl'), tx.rows);
       }
@@ -1001,8 +1005,8 @@ export class Rooms {
         ...(seat.effort ? { effort: seat.effort } : {}),
         room: room.id, seat: seat.id,
       }));
-    // A phone knows itself as localhost, which tells the others nothing.
-    const host = hostname().trim();
+    // A phone knows itself as localhost, which tells the others nothing. A Mac adds its `.local`.
+    const host = hostname().trim().replace(/\.local$/i, '');
     const here = { id: this.#self, features: { receipts: 1, seatSession: 1, bodies: 1, roomSync: 1 }, name: !host || /^localhost\b/i.test(host) ? `device ${this.#self}` : host, ...(this.#phone ? { phone: true } : {}), files: FILE_LIMITS, agents, sessions: [...sessions.map(session => ({ ...session, ...seatOf(session.key) })), ...asleep] }, text = JSON.stringify(here);
     // Who falls silent says nothing that would make anybody look.
     clearTimeout(this.#again);

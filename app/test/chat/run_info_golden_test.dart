@@ -48,6 +48,38 @@ void main() {
   tearDown(() => runClock = DateTime.now);
 
   group('behaviour', () {
+    for (final read in [null, 0, 80]) {
+      testWidgets('SIWC step distinguishes missing and reported cache reads ($read)', (tester) async {
+        usePhoneView(tester);
+        tester.view.physicalSize = const Size(780, 2000);
+        final span = TraceSpan(
+          kind: TraceKind.model,
+          step: 1,
+          seq: 2,
+          start: runInfoT0,
+          end: runInfoT0.add(const Duration(seconds: 1)),
+          provider: Subscription.chatgptOfficial.wire,
+          usage: TokenUsage(inputTokens: 100 - (read ?? 0), cacheReadTokens: read, outputTokens: 5),
+        );
+        final trace = TurnTrace(turn: 1, startSeq: 1, start: runInfoT0, end: span.end, spans: [span]);
+        final harness = ChatHarness(
+          states: {
+            's1': ChatState(loading: false, turns: [trace]),
+          },
+        );
+        await tester.pumpWidget(
+          testApp(
+            const StepDetailPage(sessionId: 's1', turn: 1, kind: TraceKind.model, step: 1),
+            overrides: harness.overrides,
+          ),
+        );
+        await pumpFrames(tester, 4);
+        expect(find.textContaining('命中缓存'), read == null ? findsNothing : findsOneWidget);
+        expect(find.textContaining('未命中'), read == null ? findsNothing : findsOneWidget);
+        expect(find.text('100', findRichText: true), read == 0 ? findsNWidgets(2) : findsOneWidget);
+      });
+    }
+
     testWidgets('opening a folded turn opens downward from its header', (tester) async {
       final harness = ChatHarness(session: 's1', states: {'s1': runInfoState(finished: true)});
       await _pumpChat(tester, harness, Brightness.light);

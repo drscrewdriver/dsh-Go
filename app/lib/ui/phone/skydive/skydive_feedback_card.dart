@@ -24,8 +24,12 @@ class _FeedbackCard extends ConsumerWidget {
     final ctrl = ref.read(skydiveStateProvider.notifier);
     final l10n = context.l10n;
     final onScreen = s.mode != SkydiveCaptureMode.backgroundVirtual;
+    final a11y = ref.watch(phoneProvider.select((s) => s.status.a11y.serviceConnected));
     final needsAccess =
-        (s.marks || s.capsule || (onScreen && (s.pointer || glow))) && s.native.ready && !s.native.overlayAvailable;
+        (s.marks || s.capsule || (onScreen && (s.pointer || glow))) &&
+        s.native.ready &&
+        !a11y &&
+        !s.native.overlayAvailable;
 
     final tiles = [
       _FeedbackTile(
@@ -39,7 +43,7 @@ class _FeedbackCard extends ConsumerWidget {
       _FeedbackTile(
         key: const ValueKey('skydive-overlay-switch'),
         icon: AppIcons.systemIsland,
-        label: l10n.skydiveOverlay,
+        label: onScreen ? l10n.skydiveOverlay : l10n.skydiveFloatingPreview,
         on: s.capsule,
         locked: s.active,
         onChanged: ctrl.setOverlayEnabled,

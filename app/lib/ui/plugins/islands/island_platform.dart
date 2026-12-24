@@ -59,7 +59,7 @@ final class IslandTrimMemory extends IslandPlatformEvent {
 }
 
 /// The platform side of the islands (Android `islands/IslandsPlugin.kt`,
-/// HarmonyOS `plugins/IslandsPlugin.ets`, iOS `Runner/IslandsChannel.swift`):
+/// HarmonyOS `plugins/IslandsPlugin.ets`, iOS and macOS `Runner/IslandsChannel.swift`):
 /// what webview_flutter doesn't do.
 /// Every call is best effort and never throws.
 abstract class IslandPlatform {
@@ -105,7 +105,10 @@ class MethodChannelIslandPlatform extends IslandPlatform {
 
   bool get _hasPlatformSide =>
       !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS || _ohos);
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          _ohos);
 
   final _events = StreamController<IslandPlatformEvent>.broadcast();
   bool _listening = false;

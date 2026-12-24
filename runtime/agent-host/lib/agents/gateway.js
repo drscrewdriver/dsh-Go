@@ -278,6 +278,16 @@ function buildAuthHeaders(protocol, token, authHeader = 'auto') {
   return out;
 }
 
+// Chat-compatible relays may reject extra JSON fields. Keep translated affinity
+// channel-local and never copy arbitrary loopback headers to the upstream.
+function gatewayCacheKey(from, to, channelId, body, headers) {
+  if ((from !== 'responses' && from !== 'openai') || (to !== 'responses' && to !== 'openai')) return;
+  const key = body.prompt_cache_key ?? headers['session-id'] ?? headers['x-session-id'];
+  if (typeof key !== 'string' || !key) return;
+  if (from === to && key === body.prompt_cache_key && /^[\w.:-]{1,64}$/.test(key)) return key;
+  return createHash('sha256').update(JSON.stringify([channelId, key])).digest('base64url');
+}
+
 function buildUpstreamHeaders(protocol, token, channel, inboundHeaders, translated, isPost) {
   const headers = {};
   if (isPost) headers['content-type'] = 'application/json';
@@ -779,6 +789,7 @@ export function createChannelGateway({
 
       const url = upstreamInferenceUrl(upstreamProtocol, baseUrl, targetModel, isStream);
       if (!url) continue;
+      const affinity = gatewayCacheKey(inboundProtocol, upstreamProtocol, cand.channel.id, parsedJson, req.headers);
 
       let omitStreamOptions = false;
       let legacyMaxTokens = false;
@@ -808,6 +819,7 @@ export function createChannelGateway({
               passReasoningEffort: Boolean(cand.channel?.passReasoningEffort),
             });
             ir = resObj.ir;
+            if (affinity && url.startsWith('https://api.openai.com/')) resObj.body.prompt_cache_key = affinity;
             outgoingBody = JSON.stringify(resObj.body);
           } catch (err) {
             if (err instanceof TranslateError) {
@@ -819,6 +831,10 @@ export function createChannelGateway({
         }
 
         const headers = buildUpstreamHeaders(upstreamProtocol, cand.token, cand.channel, req.headers, translated, true);
+        if (affinity && headers['session-id'] === undefined && headers['x-session-id'] === undefined) {
+          headers['session-id'] = affinity;
+          headers['x-session-id'] = affinity;
+        }
         const t0 = performance.now();
         const { promise, clearTtfb, didTimeout } = fetchWithTtfb(url, { method: 'POST', headers, body: outgoingBody }, downstreamSignal);
 

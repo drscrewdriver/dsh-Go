@@ -4,13 +4,13 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../desktop/window.dart';
-import '../desktop/windows_channel.dart';
+import '../desktop/runner_channel.dart';
 import '../state/app_info.dart';
 import 'installer.dart';
 import 'release.dart';
 import 'version.dart';
 
-/// Windows desktop updater backed by the native `dsh/windows` runner channel.
+/// Windows desktop updater backed by the native `dsh/desktop` runner channel.
 ///
 /// Installed copies (Inno Setup `.installed` / `unins000.exe`) launch the
 /// verified `-setup.exe` silently in place and quit gracefully so the installer
@@ -22,7 +22,7 @@ class WindowsUpdateInstaller implements UpdateInstaller {
     MethodChannel? channel,
     String? currentVersion,
     Future<void> Function()? onQuit,
-  }) : _channel = channel ?? windowsChannel,
+  }) : _channel = channel ?? runnerChannel,
        _currentVersion = currentVersion ?? AppInfo.version,
        _onQuit = onQuit ?? DesktopWindow.instance.quit;
 

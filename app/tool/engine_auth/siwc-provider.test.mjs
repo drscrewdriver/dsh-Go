@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { join } from 'node:path'
+import { loadLlmPackage } from '../../../runtime/tools/llm-protocol-fixture.mjs'
 import { createSiwcOAuth } from '../../assets/engine/auth/siwc/oauth.mjs'
 import { registerSiwcProvider } from '../../assets/engine/auth/siwc/provider.mjs'
 
@@ -34,6 +35,7 @@ const visionInfo = {
   reasoning: { efforts: [{ id: 'medium', name: 'medium', description: 'Balanced' }], defaultEffort: 'medium' },
 }
 const textRow = { slug: 'aaa', display_name: 'Another', visibility: 'list', input_modalities: ['text', 'audio'] }
+const historyModes = { systemPromptUpdate: 'in-history', toolUpdate: 'addition-only' }
 const base = 'https://api.openai.com/v1'
 const fakeToken = 'mock-oauth-token'
 const message = (role, text) => ({ role, content: [{ type: 'text', text }] })
@@ -184,9 +186,9 @@ test('visible models use catalog order and display names without invented capabi
     { provider, id: 'mock-audio', name: 'mock-audio', inputModalities: [] },
   ])
   assert.deepEqual(await adapter.resolveModel(provider, model), {
-    provider, id: model, name: 'Mock Text', inputModalities: ['text'], context: { contextWindow: 500_000 },
+    provider, id: model, name: 'Mock Text', inputModalities: ['text'], context: { contextWindow: 500_000 }, ...historyModes,
   })
-  assert.deepEqual(await adapter.resolveModel(provider, visionModel), visionInfo)
+  assert.deepEqual(await adapter.resolveModel(provider, visionModel), { ...visionInfo, ...historyModes })
   oauth.status = () => ({ signedIn: false })
   lifecycle.invalidate()
   assert.equal((await adapter.resolveModel(provider, model)).name, model)
@@ -228,7 +230,9 @@ test('a broken model list does not stop an unconfigured saved chat', async (t) =
       const { adapter, requests } = harness((url) => url.endsWith('/models')
         ? catalogResponse()
         : sse(started, delta, ended, complete))
-      assert.deepEqual(await adapter.resolveModel(provider, model), { provider, id: model, name: model, inputModalities: ['text'] })
+      assert.deepEqual(await adapter.resolveModel(provider, model), {
+        provider, id: model, name: model, inputModalities: ['text'], ...historyModes,
+      })
       const chunks = await collect(adapter.stream(options))
       assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'stop' } })
       assert.equal(JSON.parse(requests[1].body).reasoning, undefined)
@@ -330,7 +334,7 @@ test('a catalog fetched before permission loss cannot restore old models', async
   assert.deepEqual(await old, [])
   assert.deepEqual(await adapter.listModels(), [])
   assert.deepEqual(await adapter.resolveModel(provider, visionModel), {
-    provider, id: visionModel, name: visionModel, inputModalities: ['text'],
+    provider, id: visionModel, name: visionModel, inputModalities: ['text'], ...historyModes,
   })
 })
 
@@ -342,7 +346,7 @@ test('an old prepared vision call cannot read attachments after permission loss'
     getAttachments: () => ({ readImageRequest() { ++reads } }),
   })
   const call = await adapter.prepareCall(provider, visionModel)
-  assert.deepEqual(call.model, visionInfo)
+  assert.deepEqual(call.model, { ...visionInfo, ...historyModes })
   oauth.status = () => ({ signedIn: true, planEnabled: false })
   lifecycle.invalidate()
 
@@ -399,6 +403,84 @@ test('stateless text history and DSH stream blocks, usage and stop', async () =>
     { type: 'usage', usage: { inputTokens: 5, outputTokens: 3, totalTokens: 12, cacheReadTokens: 4 } },
     { type: 'finish', reason: { kind: 'stop' } },
   ])
+})
+
+test('a session keeps one opaque cache key across turns, isolated by session and grant', async () => {
+  const { adapter, requests, oauth } = harness(url => url.endsWith('/models')
+    ? Response.json({ models: [textRow] })
+    : sse(started, delta, ended, complete))
+  await adapter.listModels()
+  const sessionId = 'private/session-甲'
+  const send = async (extra) => {
+    await collect(adapter.stream({ ...options, ...extra }))
+    const { headers, body } = requests.at(-1)
+    const key = JSON.parse(body).prompt_cache_key
+    assert.equal(headers['session-id'], key)
+    return key
+  }
+  const key = await send({ sessionId })
+  assert.match(key, /^[a-zA-Z0-9_-]{1,64}$/)
+  assert.equal(await send({ sessionId, messages: [...options.messages, message('user', 'next')] }), key)
+  assert.notEqual(await send({ sessionId: 'another' }), key)
+  oauth.replayScope = () => 'another-registration'
+  assert.notEqual(await send({ sessionId }), key)
+  assert.equal(await send({}), undefined)
+  oauth.replayScope = () => undefined
+  assert.equal(await send({ sessionId }), undefined)
+  assert.equal(requests[0].headers['session-id'], undefined)
+})
+
+test('locked DSH appends newly activated tools without rewriting the previous SIWC input', async t => {
+  const { Context } = await loadLlmPackage('@deepseek-ai/cordis')
+  const { LlmRuntime } = await loadLlmPackage('@deepseek-ai/dsh-llm')
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  await ctx.plugin(LlmRuntime).await()
+  const { adapter, requests } = harness(url => url.endsWith('/models')
+    ? Response.json({ models: [{ slug: model, visibility: 'list' }] })
+    : sse(started, delta, ended, complete))
+  ctx.llm.registerAdapter([provider], adapter)
+  const echo = { name: 'echo', description: 'Echo', parameters: { type: 'object' } }
+  const read = { ...echo, name: 'read' }
+  const send = async (messages, tools, updates) => {
+    const call = await ctx.llm.prepareCall({ provider, model })
+    const chunks = await collect(call.stream({
+      ...call.config, sessionId: 'chat', messages, tools, toolHistory: { tools: [echo], updates },
+    }))
+    assert.equal(chunks.at(-1).reason.kind, 'stop')
+    return JSON.parse(requests.at(-1).body).input
+  }
+  const initial = [message('system', 'Keep this stable'), ...options.messages]
+  const first = await send(initial, [echo], [])
+  const messages = [...initial,
+    { ...message('assistant', 'Hello!'), source: { kind: 'model', provider, model } },
+    message('system', 'New instructions'),
+    { role: 'developer', id: 'add', content: [{ type: 'tool-addition', toolName: 'read' }] },
+    message('user', 'Read it')]
+  const updates = [{ messageId: 'add', additions: [read] }]
+  const second = await send(messages, [echo, read], updates)
+  assert.deepEqual(second.slice(0, first.length), first)
+  assert.equal(second[first.length + 1].content, 'New instructions')
+  const batches = input => input.filter(item => item.type === 'additional_tools').map(item => item.tools.map(tool => tool.name))
+  assert.deepEqual(batches(second), [['echo'], ['read']])
+  assert.equal(second.at(-2).type, 'additional_tools')
+  assert.equal(second.at(-1).role, 'user')
+  const third = await send([...messages,
+    { role: 'developer', id: 'remove', content: [{ type: 'tool-removal', toolName: 'echo' }] },
+    message('user', 'Continue')], [read], [...updates, { messageId: 'remove', additions: [] }])
+  assert.deepEqual(batches(third), [['read']])
+})
+
+test('SIWC usage distinguishes explicit zero cache reads and writes from missing counters', async () => {
+  for (const details of [{ cached_tokens: 0, cache_write_tokens: 0 }, {}, { cached_tokens: 4, cache_write_tokens: 2 }]) {
+    const { adapter } = harness(() => sse(started, delta, ended, {
+      ...complete, response: { ...complete.response, usage: { ...complete.response.usage, input_tokens_details: details } },
+    }))
+    const { usage } = (await collect(adapter.stream(options))).find(chunk => chunk.type === 'usage')
+    assert.equal(usage.cacheReadTokens, details.cached_tokens)
+    assert.equal(usage.cacheWriteTokens, details.cache_write_tokens)
+    assert.equal(usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0), 9)
+  }
 })
 
 test('valid Responses streams need a body and a completed event, not a Content-Type header', async (t) => {
@@ -517,7 +599,7 @@ test('the prepared vision model sends user and tool images as Responses data URL
     : sse(started, delta, ended, complete), { getAttachments })
 
   const call = await adapter.prepareCall(provider, visionModel)
-  assert.deepEqual(call.model, visionInfo)
+  assert.deepEqual(call.model, { ...visionInfo, ...historyModes })
   const chunks = await collect(call.stream({
     ...options, model: visionModel, reasoningEffort: 'medium', messages: imageHistory(visionModel),
   }))
@@ -708,7 +790,8 @@ test('catalog and explicitly rejected inference recover in the same call with on
     assert.equal(headers.Authorization, 'Bearer ' + nextToken)
     return listing ? Response.json({ models: [visionRow] }) : sse(started, delta, ended, complete)
   }, { oauth })
-  const [models, chunks] = await Promise.all([adapter.listModels(), collect(adapter.stream(options))])
+  const chat = { ...options, sessionId: 'refresh-session' }
+  const [models, chunks] = await Promise.all([adapter.listModels(), collect(adapter.stream(chat))])
   assert.deepEqual(models, [visionInfo])
   assert.equal(chunks.at(-1).type, 'finish')
   assert.equal(exchanges, 1)
@@ -717,6 +800,10 @@ test('catalog and explicitly rejected inference recover in the same call with on
   const bodies = requests.filter(({ method }) => method === 'POST').map(({ body }) => body)
   assert.equal(bodies.length, 2)
   assert.equal(bodies[0], bodies[1])
+  const key = JSON.parse(bodies[0]).prompt_cache_key
+  assert.ok(key)
+  await collect(adapter.stream(chat))
+  assert.deepEqual(requests.filter(r => r.method === 'POST').map(r => r.headers['session-id']), [key, key, key])
 })
 
 test('a second 401 is surfaced after one renewal attempt', async () => {

@@ -35,6 +35,9 @@ import 'support.dart';
 
 class _RecordingWindow implements WindowControls {
   @override
+  final ValueNotifier<bool> fullScreen = ValueNotifier(false);
+
+  @override
   final ValueNotifier<bool> maximized = ValueNotifier(false);
 
   @override

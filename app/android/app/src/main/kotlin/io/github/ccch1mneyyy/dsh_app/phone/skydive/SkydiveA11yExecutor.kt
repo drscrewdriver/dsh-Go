@@ -245,7 +245,7 @@ class SkydiveA11yExecutor(private val appContext: Context) {
                 else ExecResult(false, "global_action_failed")
             }
             is ResolvedAction.Key -> executeKey(service, action.keyCode)
-            is ResolvedAction.Text -> executeText(service, action.text)
+            is ResolvedAction.Text -> executeText(service, action.text, safetyGuard.allowSecretFields)
             is ResolvedAction.TapText -> ExecResult(false, "unresolved_target")
             is ResolvedAction.LaunchApp -> launchApp(action.app, safetyGuard, allowSettings)
             is ResolvedAction.Sleep -> {
@@ -311,12 +311,18 @@ class SkydiveA11yExecutor(private val appContext: Context) {
         }
     }
 
-    private fun executeText(service: AccessibilityService, text: String): ExecResult {
+    private fun executeText(service: AccessibilityService, text: String, allowSecretFields: Boolean): ExecResult {
         if (text.isEmpty()) return ExecResult(true)
         val node = findFocusedInput(service) ?: return ExecResult(false, "no_focused_input")
         try {
             if (node.isPassword || SafetyRules.isSecret(bestLabel(node), node.viewIdResourceName)) {
-                return ExecResult(false, "safety_blocked", "secret_field")
+                if (!allowSecretFields) return ExecResult(false, "safety_blocked", "secret_field")
+                // Never read a secret back for edit verification or use the shared clipboard.
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                }
+                return if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) ExecResult(true)
+                else ExecResult(false, "set_text_failed")
             }
             if (node.isEditable && node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) {
                 // A rejected action can still have reached the editor. Never replay it via paste.

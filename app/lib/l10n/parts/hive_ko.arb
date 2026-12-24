@@ -1,4 +1,7 @@
 {
+  "hiveDesktopChat": "DSH Desktop에서 대화를 열거나 하이브 그룹에 메시지를 보내세요.",
+  "hiveUseCurrentDsh": "현재 DSH 대화 사용",
+  "hiveUseCurrentDshAbout": "맥락과 설정을 유지합니다. 참여 후의 메시지는 다른 멤버도 읽을 수 있습니다.",
   "hiveTitle": "하이브",
   "hiveSubtitle": "에이전트들이 어디서 무엇을 하는지 보고, 여럿을 모아 함께 작업해요",
   "hiveYou": "나",

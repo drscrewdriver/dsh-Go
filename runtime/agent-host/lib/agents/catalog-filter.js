@@ -7,6 +7,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
+import { dshLogs, readDshLog } from './dsh-history.js';
 
 const MAX_PROMPT_TITLE_CHARS = 80;
 const POSIX_TEMP_ROOTS = ['/tmp', '/private/tmp', '/var/folders', '/private/var/folders'];
@@ -75,9 +76,34 @@ async function readJsonSafe(file) {
   }
 }
 
-async function enrichDshRows(rawRows, dshHome) {
+async function fillDshMetadata(home, rows, cache) {
+  const missing = new Map(rows.filter(r => !r.title || !r.createdAt || !r.updatedAt).map(r => [r.id, r]));
+  if (!missing.size) return;
+  for await (const [id, file] of dshLogs(home, missing)) {
+    const info = await stat(file).catch(() => undefined);
+    if (!info) continue;
+    let entry = cache.get(file);
+    if (entry?.mtimeMs !== info.mtimeMs || entry.size !== info.size) {
+      const log = await readDshLog(file, id);
+      if (!log) continue;
+      entry = { title: trimmedString(log.title) || firstLineTitle(log.firstPrompt), createdAt: positiveTimestamp(log.createdAt), mtimeMs: info.mtimeMs, size: info.size };
+      cache.set(file, entry);
+    }
+    const row = missing.get(id);
+    if (!row.title) row.title = entry.title;
+    row.createdAt ??= entry.createdAt;
+    row.updatedAt ??= Math.round(entry.mtimeMs);
+    missing.delete(id);
+    if (!missing.size) break;
+  }
+}
+
+export function dshStoreHome(configured) {
+  return configured?.trim() || process.env.DSH_HOME?.trim() || join(homedir(), '.dsh');
+}
+
+async function enrichDshRows(rawRows, home, cache) {
   if (rawRows.length === 0) return [];
-  const home = dshHome || process.env.DSH_HOME?.trim() || join(homedir(), '.dsh');
   const workspace = await readJsonSafe(join(home, 'storages', 'workspace.json'));
   const archived = new Set(
     Array.isArray(workspace?.global?.archivedSessionIds)
@@ -109,6 +135,7 @@ async function enrichDshRows(rawRows, dshHome) {
     return { id: row.id, title, cwd: row.cwd, createdAt, updatedAt, model };
   }));
   const kept = enriched.filter(row => row !== null);
+  await fillDshMetadata(home, kept, cache);
   kept.sort((a, b) => {
     if (a.updatedAt === undefined && b.updatedAt === undefined) return 0;
     if (a.updatedAt === undefined) return 1;
@@ -155,9 +182,9 @@ function mapRow(row) {
   };
 }
 
-export async function normalizeCatalogRows(rawRows, { backendId, cwd, dshHome, tempRoots } = {}) {
+export async function normalizeCatalogRows(rawRows, { backendId, cwd, dshHome, dshCache, tempRoots } = {}) {
   let rows = backendId === 'acp:dsh'
-    ? await enrichDshRows(rawRows, dshHome)
+    ? await enrichDshRows(rawRows, dshStoreHome(dshHome), dshCache ?? new Map())
     : rawRows.map(mapRow);
   if (typeof backendId === 'string' && backendId.startsWith('acp:') && !cwd) {
     rows = await dropDeadTempRows(rows, tempRoots);

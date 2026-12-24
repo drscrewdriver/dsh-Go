@@ -8,7 +8,7 @@ import { request as httpRequest } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { CliEnvironmentManager, dedupePathEntries, injectNodeDir, pathKeyOf, resolveWindowsFnmDefaultDirs, splitPathEnv } from './agents/cli-env.js';
+import { CliEnvironmentManager, dedupePathEntries, dshCliEnv, injectNodeDir, pathKeyOf, resolveWindowsFnmDefaultDirs, splitPathEnv } from './agents/cli-env.js';
 import { installPackages } from './agents/package-install.js';
 
 const PACKAGE = '@deepseek-ai/dsh';
@@ -134,7 +134,7 @@ function launcher(file) {
 
 /** `dsh` on this computer: `{ file, args, shell? }`, or undefined. */
 export function findDsh({ home = homedir(), env = process.env } = {}) {
-  for (const directory of places(home, env)) {
+  for (const directory of places(home, dshCliEnv(env))) {
     for (const name of WINDOWS ? ['dsh.cmd', 'dsh.exe', 'dsh.bat'] : ['dsh']) {
       const file = join(directory, name);
       if (isFile(file)) return launcher(file);
@@ -220,7 +220,7 @@ async function probePosixDesktopLock(home, effectiveEnv, knownPids) {
 }
 
 /** `dataRoot`: where this host keeps what it knows of the DSH it started (`dsh/`). `home`/`env`/`cliEnv`/`detectExternal`: for tests and shared env caching. */
-export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEnv, startMs = 55_000, detectExternal }) {
+export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEnv, startMs = 55_000, detectExternal, webHive }) {
   const directory = join(dataRoot, 'dsh'), pidFile = join(directory, 'web.pid'), logFile = join(directory, 'web.log');
   const remotePidFile = join(home, '.dsh-app-remote', 'web.pid'), remoteLogFile = join(home, '.dsh-app-remote', 'web.log');
   const cliEnv = env === undefined ? (sharedCliEnv ?? new CliEnvironmentManager({ home })) : undefined;
@@ -233,26 +233,53 @@ export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEn
     return resolved?.env ?? process.env;
   }
 
-  /** Direct loopback login probe: `dsh web` accepts its launch token only on `GET /?token=...`, answering 302/303 + `dsh-auth-*` cookie. */
-  const answers = ({ port, token }) => new Promise(resolve => {
+  // Even a token exchange with a cookie can renew the device ledger. Poll only the authenticated index.
+  const probes = new Map();
+  const requestIndex = ({ port, token, cookie }, login) => new Promise(resolve => {
     const req = httpRequest({
       host: '127.0.0.1',
       port,
-      path: `/?token=${encodeURIComponent(token)}`,
-      method: 'GET',
+      path: login ? `/?token=${encodeURIComponent(token)}` : '/',
+      method: login ? 'GET' : 'HEAD',
+      headers: cookie ? { cookie } : undefined,
       agent: false,
-      timeout: 2000,
+      timeout: login ? 5000 : 2000,
     }, response => {
-      const cookies = [].concat(response.headers['set-cookie'] ?? []);
-      const ok = (response.statusCode === 303 || response.statusCode === 302)
-        && cookies.some(cookie => cookie.startsWith('dsh-auth-'));
       response.destroy();
-      resolve(ok);
+      resolve(response);
     });
-    req.on('timeout', () => { req.destroy(); resolve(false); });
-    req.on('error', () => resolve(false));
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(undefined));
     req.end();
   });
+
+  async function verifyLaunch(slot) {
+    const login = await requestIndex(slot, true);
+    if (login?.statusCode !== 303 && login?.statusCode !== 302) return false;
+    slot.cookie = login.headers['set-cookie']?.find(value => value.startsWith('dsh-auth-'))?.split(';', 1)[0];
+    return Boolean(slot.cookie);
+  }
+
+  async function checkIndex(slot) {
+    if (!slot.cookie) return verifyLaunch(slot);
+    const response = await requestIndex(slot, false);
+    if (response?.statusCode === 401) return verifyLaunch(slot);
+    return response?.statusCode === 200;
+  }
+
+  function probeFor({ port, token }, pid, managed) {
+    let slot = probes.get(managed);
+    if (!slot || slot.pid !== pid || slot.port !== port || slot.token !== token) {
+      slot = { pid, port, token };
+      probes.set(managed, slot);
+    }
+    return slot;
+  }
+
+  function answers(found, pid, managed) {
+    const slot = probeFor(found, pid, managed);
+    return slot.pending ??= checkIndex(slot).finally(() => { slot.pending = undefined; });
+  }
 
   function cachedVersion(command) {
     if (!command) return undefined;
@@ -301,16 +328,21 @@ export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEn
     const pid = Number(await readFile(pidPath, 'utf8').catch(() => ''));
     if (!pid || !alive(pid)) return undefined;
     const found = launchOf(await readFile(logPath, 'utf8').catch(() => ''));
-    if (found && await answers(found)) return { ...found, pid, managed };
+    if (found && await answers(found, pid, managed)) return { ...found, pid, managed };
   }
 
-  /** The `dsh web` this host started and is still there, or one the app started over SSH on this computer. */
+  /** Prefer our own healthy process, then an opted-in Web instance or the SSH launch. */
   async function inspectRunning() {
     const managed = await probeSlot(pidFile, logFile, true);
     const remote = await probeSlot(remotePidFile, remoteLogFile, false);
     if (managed) {
       const otherWeb = remote && remote.pid !== managed.pid ? [{ kind: 'web', pid: remote.pid }] : [];
       return { primary: managed, otherWeb };
+    }
+    const web = webHive?.running();
+    const known = probes.get(true);
+    if (web && web.port !== remote?.port && !(known?.port === web.port && alive(known.pid)) && await answers(web, web.pid, 'plugin')) {
+      return { primary: web, otherWeb: remote ? [{ kind: 'web', pid: remote.pid }] : [] };
     }
     return { primary: remote, otherWeb: [] };
   }
@@ -456,9 +488,18 @@ export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEn
       await stopping.catch(() => {});
       if (epoch !== lifecycle) throw Object.assign(new Error('DSH start was cancelled'), { code: 'stopped' });
     }
+    await webHive?.discovered;
     const { primary: have } = await inspectRunning();
     if (epoch !== lifecycle) throw Object.assign(new Error('DSH start was cancelled'), { code: 'stopped' });
     if (have) return have;
+    // A busy child can miss a probe. Keep its pid and launch log until it exits or is explicitly stopped.
+    const known = probes.get(true);
+    if ((ownedPid && !ownedExited) || (known?.cookie && alive(known.pid))) {
+      throw Object.assign(new Error('Managed DSH is still running but did not respond'), { code: 'start-failed' });
+    }
+    if (webHive?.running()) {
+      throw Object.assign(new Error('WebDSH is connected but did not respond'), { code: 'start-failed' });
+    }
     const effectiveEnv = await resolveEnv(false);
     if (epoch !== lifecycle) throw Object.assign(new Error('DSH start was cancelled'), { code: 'stopped' });
     const command = findDsh({ home, env: effectiveEnv });
@@ -472,8 +513,15 @@ export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEn
     const log = openSync(logFile, 'a');
     let child;
     try {
-      child = spawn(...invocation(command, ['web', '--host', '127.0.0.1', '--port', '0', '--no-open']), {
-        cwd: home, env: { ...withNodeOnPath(effectiveEnv), NO_COLOR: '1' }, stdio: ['ignore', log, log],
+      const childEnv = { ...withNodeOnPath(effectiveEnv), NO_COLOR: '1' };
+      const args = ['web'];
+      if (webHive) {
+        if (command.shell) childEnv.DSH_GO_WEB_PATCH = webHive.patch;
+        args.push('--patch', command.shell ? '"%DSH_GO_WEB_PATCH%"' : webHive.patch);
+      }
+      args.push('--host', '127.0.0.1', '--port', '0', '--no-open');
+      child = spawn(...invocation(command, args), {
+        cwd: home, env: childEnv, stdio: ['ignore', log, log],
         // A detached cmd.exe loses the log handles its child needs to publish the URL.
         detached: !command.shell, windowsHide: true, windowsVerbatimArguments: command.shell,
       });
@@ -494,7 +542,7 @@ export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEn
     }
     for (const deadline = Date.now() + startMs; Date.now() < deadline && epoch === lifecycle;) {
       const found = launchOf(await readFile(logFile, 'utf8').catch(() => ''));
-      if (found && !exited && epoch === lifecycle && await answers(found) && epoch === lifecycle) {
+      if (found && !exited && epoch === lifecycle && await answers(found, child.pid, true) && epoch === lifecycle) {
         return { ...found, pid: child.pid ?? null, managed: true };
       }
       if (exited || epoch !== lifecycle) break;
@@ -539,7 +587,8 @@ export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEn
       let verified = targetPid === ownedPid && !ownedExited;
       if (!verified && alive(targetPid)) {
         const found = launchOf(await readFile(logFile, 'utf8').catch(() => ''));
-        verified = Boolean(found && await answers(found));
+        // A 200 from a recycled port is insufficient authority to kill an inherited PID.
+        verified = Boolean(found && await verifyLaunch(probeFor(found, targetPid, true)));
       }
       if (verified) {
         await stopProcess(targetPid);
@@ -548,6 +597,7 @@ export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEn
     }
     ownedPid = undefined;
     ownedExited = true;
+    probes.delete(true);
     await rm(pidFile, { force: true });
     return { stopped };
   }

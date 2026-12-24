@@ -1,5 +1,5 @@
 // Desktop clipboard paste & file drag-and-drop tests:
-// - Windows `dsh/windows` clipboard channel mapping & platform gating
+// - Windows `dsh/desktop` clipboard channel mapping & platform gating
 // - Real local-file path reading (images, documents, directories, imagesOnly, limits)
 // - DesktopFileDrop / DesktopDropOverlay active-scope routing (TickerMode, pushed routes, tray coexistence)
 // - Composer (normal + fullscreen) and HiveInput Ctrl+V, IME safety, text fallback, and context-menu Paste
@@ -54,12 +54,12 @@ void main() {
     debugDesktop = null;
     DesktopFileDrop.instance.debugReset();
     DesktopWindow.instance.debugReset();
-    messenger.setMockMethodCallHandler(const MethodChannel('dsh/windows'), null);
+    messenger.setMockMethodCallHandler(const MethodChannel('dsh/desktop'), null);
     messenger.setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
   group('WindowsDesktopClipboardReader', () {
-    const channel = MethodChannel('dsh/windows');
+    const channel = MethodChannel('dsh/desktop');
 
     test('returns none / false off Windows without touching the channel', () async {
       var called = false;
@@ -67,7 +67,7 @@ void main() {
         called = true;
         return true;
       });
-      const reader = WindowsDesktopClipboardReader(isWindows: false);
+      const reader = RunnerClipboardReader(supported: false);
       expect(await reader.hasAttachment(), isFalse);
       expect(await reader.readAttachment(), isA<DesktopClipboardNone>());
       expect(called, isFalse);
@@ -92,7 +92,7 @@ void main() {
         };
       });
 
-      const reader = WindowsDesktopClipboardReader(isWindows: true);
+      const reader = RunnerClipboardReader(supported: true);
       expect(await reader.hasAttachment(), isTrue);
 
       final img = await reader.readAttachment(maxImageBytes: 12345);
@@ -179,14 +179,14 @@ void main() {
   });
 
   group('DesktopFileDrop & DesktopDropOverlay', () {
-    const channel = MethodChannel('dsh/windows');
+    const channel = MethodChannel('dsh/desktop');
     const codec = StandardMethodCodec();
 
     testWidgets('shows hover curtain, routes drops only to active visible route, and coexists with tray', (
       tester,
     ) async {
       debugDesktop = true;
-      DesktopFileDrop.instance.debugIsWindows = true;
+      DesktopFileDrop.instance.debugSupported = true;
       SharedPreferences.setMockInitialValues({});
       DesktopWindow.instance.debugUseNativeWindowsTray = true;
 
@@ -246,7 +246,7 @@ void main() {
 
       // Hover shows localized count overlay on tab-1.
       await messenger.handlePlatformMessage(
-        'dsh/windows',
+        'dsh/desktop',
         codec.encodeMethodCall(const MethodCall('onDropHover', {'active': true, 'count': 2})),
         (_) {},
       );
@@ -256,7 +256,7 @@ void main() {
 
       // Drop lands in tab-1 and clears overlay.
       await messenger.handlePlatformMessage(
-        'dsh/windows',
+        'dsh/desktop',
         codec.encodeMethodCall(const MethodCall('onDropFiles', [r'C:\pic.png'])),
         (_) {},
       );
@@ -271,7 +271,7 @@ void main() {
       rebuild(() => firstVisible = false);
       await tester.pump();
       await messenger.handlePlatformMessage(
-        'dsh/windows',
+        'dsh/desktop',
         codec.encodeMethodCall(const MethodCall('onDropHover', {'active': true, 'count': 1})),
         (_) {},
       );
@@ -279,7 +279,7 @@ void main() {
       expect(find.text(appL10n.desktopDropImagesOnlyHint), findsOneWidget);
 
       await messenger.handlePlatformMessage(
-        'dsh/windows',
+        'dsh/desktop',
         codec.encodeMethodCall(const MethodCall('onDropFiles', [r'C:\second.png'])),
         (_) {},
       );
@@ -288,9 +288,9 @@ void main() {
         [r'C:\second.png'],
       ]);
 
-      // Tray action over the same `dsh/windows` channel still works alongside drop.
+      // Tray action over the same `dsh/desktop` channel still works alongside drop.
       await messenger.handlePlatformMessage(
-        'dsh/windows',
+        'dsh/desktop',
         codec.encodeMethodCall(const MethodCall('onTrayAction', 'pair')),
         (_) {},
       );

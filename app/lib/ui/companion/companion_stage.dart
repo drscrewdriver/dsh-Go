@@ -21,6 +21,7 @@ import '../../performance/performance_state.dart';
 import '../../pets/pet_pack_validator.dart' show pngIntact, pngSize;
 import '../../workshop/workshop_models.dart' show workshopPreviewBytes, workshopPreviewSide;
 import '../plugins/islands/island_platform.dart';
+import '../web/web_view_background.dart';
 import '../web/web_view_guard.dart';
 
 /// Phones with less memory than this get a smaller texture (4096² is about
@@ -310,7 +311,7 @@ class _CompanionStageState extends State<CompanionStage> with WidgetsBindingObse
       await web.setJavaScriptMode(JavaScriptMode.unrestricted);
       // Keep the WebView surface transparent so switching between the built-in
       // ocean scene and any custom Flutter backdrop happens seamlessly in place.
-      await web.setBackgroundColor(const Color(0x00000000));
+      await web.setBackdrop(const Color(0x00000000));
       await web.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (request) {

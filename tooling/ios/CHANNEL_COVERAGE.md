@@ -30,7 +30,7 @@ Flutter 的 `MethodChannel` 即使 iOS 未注册同名通道也能编译通过�
 | `dsh/streaming_asr` | 仅 OHOS（`operatingSystemProvider == 'ohos'`）：系统流式识别做实时字幕；iOS 走 `dsh/voice` 与模型 | 无需移植 |
 | `dsh/update` | Android 应用内安装器 | iOS 更新入口需单独设计，不能复用 APK 安装 |
 | `dsh/web-files` | 仅 Android WebView 显式连接此选择器 | 核对 iOS WebKit 文件上传实际行为 |
-| `dsh/windows` | 仅 Windows 桌面端（系统托盘、窗口控制与防火墙提权）；`Platform.isWindows` 门控 | 无需移植 |
+| `dsh/desktop` | 仅 Windows 与 macOS 桌面端的原生宿主（托盘或菜单栏、剪贴板附件、拖拽、开机自启、防火墙提权）；`hasRunnerChannel` 与 `Platform.isWindows` 门控 | 无需移植 |
 
 同名通道的**方法**也需核对：`dsh/media` 的 `saveVideoFile` 已补成 iOS 相册写入（编译和静态契约已验证，实际相册写入尚未做）；`dsh/voice` 的 `streamingPcm` 仍缺少 iOS 原生实时 PCM 帧（调用方捕获失败后回退到原来的识别方式）；`dsh/pet_overlay` 的 `configureCompanion` 和 `reloadPack` 在 iOS 宠物画中画中尚无对应处理，因此 iOS 设置不再提供网页伙伴悬浮渲染选择，控制器也不会启动该路线。App 内伙伴页面不受此限制。`dsh/notify/actions` 在 iOS 注册为空事件流，不属于缺失通道。`dsh/phone` 的 `androidShellStatus` / `configureAndroidShell` 新增 Android 专属的 `root` 后端与状态字段、`dsh/update` 的安装路线新增 `root`；两者在 iOS 都走不到（Android Shell 页与 APK 安装器只在 Android 展示，Root 选项还需本机 Root 插件解锁），Swift 不改。
 

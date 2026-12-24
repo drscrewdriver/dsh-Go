@@ -8,7 +8,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'desktop_title_bar.dart' show desktopUsesMeta;
+import '../platform.dart' show desktopUsesMeta;
 
 /// True for a single desktop paste key press (Ctrl+V / Cmd+V / Shift+Insert).
 /// Repeat events are ignored so holding Ctrl+V never duplicates attachments.

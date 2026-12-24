@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { cleanAgentDiagnostic } from '../lib/agents/diagnostics.js';
 import { createDsh } from '../lib/dsh.js';
+import { desktopHive } from '../lib/desktop-hive.js';
 import { fingerprint, parseLink } from '../lib/gateway/gateway.js';
 import { DEFAULT_DATA_ROOT, findHost } from '../lib/instance.js';
 import { startAgentHost, VERSION } from '../lib/server.js';
@@ -14,6 +15,8 @@ const USAGE = `usage: dsh-go-agents <command> [--data <dir>]
   status             say whether it is running; exits 1 when not
   stop               end it and the agents it runs
   autostart on|off   start it with this computer
+  desktop-hive on|off|status   manage the hive plugin in the official DSH Desktop profile
+  desktop-hive join <session-id>   share future messages of one DSH Desktop conversation
   update             make this package the version to run
   uninstall          take it off this computer; its data stays
   serve              run here until interrupted [--host] [--port]
@@ -63,6 +66,17 @@ function formatRelay(relay) {
 }
 
 const commands = {
+  async 'desktop-hive'({ rest: [action, session], dataRoot }) {
+    if (action === 'join' && session) {
+      await hostApiRequest(dataRoot, '/dsh-go/v1/dsh', { action: 'join-desktop', session });
+      return console.log('DSH Desktop conversation joined. Hive members can read subsequent messages.');
+    }
+    if (session !== undefined || !['on', 'off', 'status'].includes(action)) throw new Error(USAGE);
+    const enabled = await desktopHive(action, dataRoot ?? DEFAULT_DATA_ROOT);
+    console.log('DSH Desktop hive plugin: ' + (enabled ? 'on' : 'off'));
+    if (action !== 'status') console.log('Restart DSH Desktop to apply the change.');
+  },
+
   async serve({ host, port, dataRoot }) {
     const supervised = process.env.DSH_GO_HOST_SUPERVISED === '1';
     delete process.env.DSH_GO_HOST_SUPERVISED; // not for the agents it starts
@@ -254,7 +268,7 @@ const commands = {
   },
 };
 
-const MAX_POSITIONALS = { autostart: 1, join: 1, relay: 2, remote: 2 };
+const MAX_POSITIONALS = { autostart: 1, 'desktop-hive': 2, join: 1, relay: 2, remote: 2 };
 
 try {
   const { values, positionals: [command, ...rest] } = parseArgs({

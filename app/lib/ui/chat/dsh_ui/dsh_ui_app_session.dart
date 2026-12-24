@@ -14,6 +14,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../web/web_file_chooser.dart';
+import '../../web/web_view_background.dart';
 import '../../web/web_view_guard.dart';
 import 'dsh_ui_app_budget.dart';
 import 'dsh_ui_app_document.dart';
@@ -163,7 +164,7 @@ class DshAppSession extends ChangeNotifier {
     final files = _files = WebFileChooser(canChoose: () => _phase == DshAppPhase.ready && shown);
     await Future.wait([
       _quiet(() => controller.setJavaScriptMode(JavaScriptMode.unrestricted)),
-      _quiet(() => controller.setBackgroundColor(Colors.transparent)),
+      _quiet(() => controller.setBackdrop(Colors.transparent)),
       _quiet(() => controller.enableZoom(false)),
       _quiet(() => controller.setOverScrollMode(WebViewOverScrollMode.never)),
       _quiet(() async {

@@ -1,4 +1,7 @@
 {
+  "hiveDesktopChat": "DSH Desktop でチャットを開くか、ハイブのグループでメッセージを送信してください。",
+  "hiveUseCurrentDsh": "現在の DSH チャットを使う",
+  "hiveUseCurrentDshAbout": "文脈と設定を引き継ぎます。参加後のメッセージは他のメンバーも読めます。",
   "hiveTitle": "ハイブ",
   "hiveSubtitle": "エージェントたちの居場所と作業状況を確認し、協力して作業させます",
   "hiveYou": "あなた",

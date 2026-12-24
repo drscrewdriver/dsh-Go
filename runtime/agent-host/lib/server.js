@@ -5,6 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createDiagnosticLog } from './diagnostic-log.js';
 import { createDsh } from './dsh.js';
+import { createWebHive } from './web-hive.js';
 import { Gateway } from './gateway/gateway.js';
 import { RemoteManager } from './remote/manager.js';
 import { claimHost, DEFAULT_DATA_ROOT, lastHost } from './instance.js';
@@ -66,11 +67,12 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
     });
   const diagnosticLog = createDiagnosticLog(dataRoot, logger);
   const cliEnv = new CliEnvironmentManager();
-  const hub = new AgentHub({ dataRoot, logger: diagnosticLog, appVersion: VERSION, mcpServers: dshMcpServers, peers: [], cliEnv, ...hubOptions });
+  const webHive = createWebHive(dataRoot);
+  const hub = new AgentHub({ dataRoot, logger: diagnosticLog, appVersion: VERSION, mcpServers: dshMcpServers, peers: [webHive.driver], cliEnv, ...hubOptions });
   const routes = createAgentRoutes({ send, getHub: () => hub });
   const startedAt = Date.now();
   let closing, release, restarting, gateway, remote, autostartReading;
-  const dsh = createDsh({ dataRoot, cliEnv, ...dshOptions });
+  const dsh = createDsh({ dataRoot, cliEnv, webHive, ...dshOptions });
 
   const server = createServer((req, res) => {
     void handle(req, res).catch(() => {
@@ -148,7 +150,21 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
   async function dshRoute(req, res) {
     if (req.method === 'GET') return send(res, 200, await dsh.status(undefined, { maxProbeMs: 2_000 }));
     if (req.method !== 'POST') return error(res, 405, 'method-not-allowed', 'method not allowed');
-    const { action } = await readJson(req);
+    const { action, session } = await readJson(req);
+    if (action === 'join-desktop') {
+      if (!matches(req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1])) {
+        return error(res, 403, 'forbidden', 'use the agent host CLI to invite a Desktop conversation');
+      }
+      if (typeof session !== 'string' || !session.trim() || /[/\\]/.test(session)) {
+        return error(res, 400, 'bad-session', 'expected a Desktop session ID');
+      }
+      try {
+        await webHive.driver.join('dsh-desktop/' + session.trim());
+        return send(res, 200, { joined: true });
+      } catch {
+        return error(res, 409, 'desktop-unavailable', 'check that DSH Desktop is connected and the conversation is available');
+      }
+    }
     if (action !== 'start' && action !== 'stop' && action !== 'restart' && action !== 'install') {
       return error(res, 400, 'bad-request', 'action must be start, stop, restart or install');
     }
@@ -186,6 +202,7 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
   const close = ({ restart = false } = {}) => closing ??= (async () => {
     clearInterval(restarting);
     routes.dispose();
+    const hiveStopped = webHive.close();
     remote?.close();
     gateway?.close();
     const stopped = new Promise((resolve, reject) => server.close(failure => failure ? reject(failure) : resolve()));
@@ -194,7 +211,7 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
     forceClose.unref?.();
     // Stop host-managed `dsh web` only when this host owned the dataRoot and is not handing over on hot-restart.
     const dshStopped = !restart && release ? dsh.stop() : undefined;
-    try { await Promise.all([hub.dispose().finally(() => diagnosticLog.close()), stopped.finally(() => clearTimeout(forceClose)), dshStopped]); }
+    try { await Promise.all([hub.dispose().finally(() => diagnosticLog.close()), stopped.finally(() => clearTimeout(forceClose)), dshStopped, hiveStopped]); }
     // Left in place for the one that takes over.
     finally {
       if (dshStopped) await dshStopped.catch(() => {});
@@ -208,6 +225,7 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
   const local = { '0.0.0.0': '127.0.0.1', '::': '[::1]' }[address.address] ?? hostname;
   try {
     release = await claimHost(dataRoot, { v: 1, url: `http://${local}:${address.port}`, token, pid: process.pid, version: VERSION, build, program: process.execPath });
+    await webHive.start(hub);
     gateway = new Gateway({
       dataRoot, version: VERSION, token: () => token, node: () => hub.node, dsh, logger: diagnosticLog,
       target: () => ({ host: local.replace(/^\[|\]$/g, ''), port: address.port }),

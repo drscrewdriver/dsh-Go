@@ -123,15 +123,43 @@
   "desktopTipEditResend": "右键自己的消息，可以改写后重发，原对话不动",
   "desktopTipDrawerMenu": "右键侧栏里的对话，可以置顶、改名或归档",
   "desktopTipCopyPath": "改动卡里右键某个文件，可以复制它的路径",
-  "desktopTipShortcuts": "Enter 发送、Shift+Enter 换行，按 Ctrl+/ 查看全部快捷键",
-  "desktopTipSearch": "按 Ctrl+K 搜索对话，方向键选中后回车直接打开",
+  "desktopTipShortcuts": "Enter 发送、Shift+Enter 换行，按 {keys} 查看全部快捷键",
+  "@desktopTipShortcuts": {
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopTipSearch": "按 {keys} 搜索对话，方向键选中后回车直接打开",
+  "@desktopTipSearch": {
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
   "desktopAgentRunningHintBusy": "生成中 · 右键发送可打断",
   "desktopActivityTipSpeed": "右键胶囊，可看实时出字速度",
   "desktopActivityTipSendModes": "右键发送键，可选排队或中断",
   "desktopActivityTipFork": "右键回复，可分叉或重新回答",
   "desktopActivityTipEditResend": "右键已发消息，可编辑后重发",
-  "desktopActivityTipSearch": "按 Ctrl+K 快速搜索历史对话",
-  "desktopActivityTipShortcuts": "按 Ctrl+/ 查看全部快捷键",
+  "desktopActivityTipSearch": "按 {keys} 快速搜索历史对话",
+  "@desktopActivityTipSearch": {
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopActivityTipShortcuts": "按 {keys} 查看全部快捷键",
+  "@desktopActivityTipShortcuts": {
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
   "desktopFirewallMissingTitle": "允许局域网访问",
   "desktopFirewallMissingBody": "要让同一个 Wi-Fi 里的手机找到这台电脑，Windows 需要允许 DSH Go 主机接入专用网络，要你确认一次。",
   "desktopFirewallMissingAction": "允许通过防火墙",

@@ -8,6 +8,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../../plugins/seams/seat_models.dart';
 import '../../web/web_file_chooser.dart';
+import '../../web/web_view_background.dart';
 import 'island_assets.dart';
 import 'island_messages.dart';
 import 'island_navigation.dart';
@@ -197,7 +198,7 @@ class IslandHandle extends ChangeNotifier {
       [
         controller.setJavaScriptMode(JavaScriptMode.unrestricted),
         _files.attach(controller),
-        controller.setBackgroundColor(Colors.transparent),
+        controller.setBackdrop(Colors.transparent),
         controller.setNavigationDelegate(
           NavigationDelegate(
             onNavigationRequest: _onNavigation,

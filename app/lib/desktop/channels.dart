@@ -8,6 +8,7 @@
 //    caller already treats as "this platform has no such thing".
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Locale, WidgetsBinding;
@@ -45,7 +46,8 @@ abstract final class DesktopChannels {
 
   static final Map<String, ChannelHandler> handlers = {
     'dsh/app': handleAppChannel,
-    'dsh/feel': handleFeelChannel,
+    // macOS answers it natively (macos/Runner/DesktopSounds.swift).
+    if (!Platform.isMacOS) 'dsh/feel': handleFeelChannel,
     'dsh/files': handleFilesChannel,
     'dsh/notify': _handleNotifyChannel,
   };

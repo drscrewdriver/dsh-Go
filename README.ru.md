@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  Клиент сообщества для DeepSeek Harness и других агентов разработки на <b>Android · iOS · HarmonyOS · Windows · Linux</b> (<a href="docs/guide/README.md">руководство</a> · <a href="docs/architecture.md">архитектура</a>).
+  Клиент сообщества для DeepSeek Harness и других агентов разработки на <b>Android · iOS · HarmonyOS · Windows · macOS · Linux</b> (<a href="docs/guide/README.md">руководство</a> · <a href="docs/architecture.md">архитектура</a>).
 </p>
 
 <p align="center">
@@ -18,6 +18,7 @@
   <a href="app/ios/README.md"><img alt="iOS 15+" src="https://img.shields.io/badge/iOS-15%2B-4B67B4?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245"></a>
   <a href="app/ohos/README.md"><img alt="HarmonyOS 7+" src="https://img.shields.io/badge/HarmonyOS-7%2B-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="docs/design/desktop.md"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-4B67B4?style=flat-square&logo=windows&logoColor=white&labelColor=2B3245"></a>
+  <a href="docs/design/desktop.md"><img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-4B67B4?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245"></a>
   <a href="docs/design/desktop.md"><img alt="Linux x64" src="https://img.shields.io/badge/Linux-x64-4B67B4?style=flat-square&logo=linux&logoColor=white&labelColor=2B3245"></a>
   <a href="LICENSE"><img alt="Лицензия AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="https://forum.chimneys.ai"><img alt="Форум" src="https://img.shields.io/badge/forum-forum.chimneys.ai-4B67B4?style=flat-square&labelColor=2B3245"></a>
@@ -34,7 +35,7 @@
 </p>
 
 <p align="center">
-  <sub>Android arm64 APK (обновление внутри приложения) · iOS неподписанный IPA · HarmonyOS неподписанный HAP · установщик и zip для Windows x64 · AppImage и tar.gz для Linux x64.</sub>
+  <sub>Android arm64 APK (обновление внутри приложения) · iOS неподписанный IPA · HarmonyOS неподписанный HAP · установщик и zip для Windows x64 · dmg для macOS (Apple silicon и Intel) · AppImage и tar.gz для Linux x64.</sub>
 </p>
 
 <br>
@@ -109,7 +110,7 @@
 
 ## Что ещё внутри
 
-- **Локально или удалённо:** движок DSH `0.3.0-rc.2` встроен для Android (Ubuntu), iOS (NodeMobile + опционально Alpine Linux) и HarmonyOS (Node + опционально Linux), а версии для Windows / Linux Desktop включают Node 22 и шифрованный LAN-шлюз. Переключайтесь на SSH или [DSHarness Remote](https://github.com/liguobao/ds-harness-remote) в любой момент.
+- **Локально или удалённо:** движок DSH `0.3.0-rc.2` встроен для Android (Ubuntu), iOS (NodeMobile + опционально Alpine Linux) и HarmonyOS (Node + опционально Linux), а версии для Windows / macOS / Linux Desktop включают Node 22 и шифрованный LAN-шлюз. Переключайтесь на SSH или [DSHarness Remote](https://github.com/liguobao/ds-harness-remote) в любой момент.
 - **Нативный чат:** можно вмешиваться и ставить сообщения в очередь прямо во время генерации, переключаться между нативным интерфейсом и официальным Web UI в той же сессии, открывать интерактивные карточки, HTML-мини-приложения, голосовой ввод и звонки.
 - **Плагины и MCP:** встроенный магазин плагинов, коннекторы для Feishu, WeCom, DingTalk, Notion и Linear, а также нативное управление MCP-серверами (с импортом из Codex и Claude Code).
 - **Управление телефоном:** опциональная автоматизация на устройстве (Android Accessibility / Shizuku, iOS CoreDevice / XCTest, системные действия HarmonyOS); экраны паролей и оплаты по умолчанию защищены.
@@ -121,6 +122,7 @@
 - **iOS (15.0+):** скачайте `*-ios-unsigned.ipa` и подпишите самостоятельно, либо соберите по [app/ios/README.md](app/ios/README.md).
 - **HarmonyOS (7.0 / API 26+):** скачайте `*-ohos-unsigned.hap` и установите вручную ([первый запуск](docs/design/harmonyos/first-device.md) · [app/ohos/README.md](app/ohos/README.md)).
 - **Windows (x64):** распакуйте `dsh-go-windows-x64-*.zip` и запустите (Node 22 и VC++ runtime уже внутри; телефон подключается по LAN через QR-код).
+- **macOS (13+):** скачайте `dsh-go-macos-arm64-*.dmg` (Apple silicon) или `dsh-go-macos-x64-*.dmg` (Intel) и перетащите DSH Go в «Программы». Сборка не нотаризована Apple: когда первый запуск будет заблокирован, выберите **Всё равно открыть** в «Системные настройки › Конфиденциальность и безопасность». Внутри уже есть Node 22 и npm; обновляется из приложения.
 - **Linux (x64):** скачайте единый исполняемый файл `dsh-go-linux-x64-*.AppImage` (выдайте права на запуск и откройте напрямую — внутри уже есть Node 22 и библиотеки трея/хранилища ключей, `libfuse2` не нужен) или распакуйте `dsh-go-linux-x64-*.tar.gz` и запустите `./dsh_go` (опционально `./install-linux.sh` для ярлыка и значка).
 
 При первом запуске можно выбрать **Этот телефон**, **Удалённый хост** или **Только Таверна** — два последних варианта не ставят локальную среду.
@@ -141,6 +143,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 - **iOS** (macOS + Xcode): запустите `tooling/ios/prepare-engine.sh`, затем соберите `app/` ([app/ios/README.md](app/ios/README.md)).
 - **HarmonyOS**: см. [app/ohos/README.md](app/ohos/README.md) и [руководство по первому устройству](docs/design/harmonyos/first-device.md).
 - **Windows Desktop**: см. `tooling/build-desktop.ps1` и [docs/design/desktop.md](docs/design/desktop.md).
+- **macOS Desktop**: установите Flutter 3.47.7 и Xcode и выполните `tooling/build-desktop-macos.sh --out dist` — получится по одному `.dmg` на каждый тип процессора (см. [docs/design/desktop.md](docs/design/desktop.md)).
 - **Linux Desktop (x64)**: установите GTK3-зависимости из [CONTRIBUTING.en.md](CONTRIBUTING.en.md), выполните `tooling/build-desktop-linux.sh --out dist` и запустите `dsh-go-linux-x64-*.AppImage` напрямую (или распакуйте `.tar.gz` и запустите `./dsh_go`; см. [docs/design/desktop.md](docs/design/desktop.md)).
 
 </details>
@@ -150,7 +153,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 <br>
 
 - **Это официальное приложение DeepSeek? Оно платное?** Нет. Это бесплатный открытый клиент сообщества на базе [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Запросы идут напрямую выбранному вами провайдеру по его тарифам.
-- **Локальный движок обязателен?** Нет. Можно подключиться к компьютеру по SSH, DSH Remote или LAN-шлюзу настольной версии для Windows / Linux — даже если DSH там не установлен.
+- **Локальный движок обязателен?** Нет. Можно подключиться к компьютеру по SSH, DSH Remote или LAN-шлюзу настольной версии для Windows / macOS / Linux — даже если DSH там не установлен.
 - **Можно скрыть ненужные модули?** Да. В **Настройки › Интерфейс › Упрощённый режим** отключаются Комната компаньона, Таверна, Питомцы, Остров Китов и Сообщество без потери данных.
 - **Что с приватностью и телеметрией?** Трафик моделей идёт только вашему провайдеру. Анонимную статистику можно отключить в **Настройки › Приватность и обмен** (на HarmonyOS выключена всегда); она не содержит переписок, промптов, ключей и файлов. Подробнее в [FAQ](docs/guide/en/11-faq.md).
 

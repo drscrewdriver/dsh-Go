@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../desktop/platform.dart';
 import '../../desktop/ui/desktop_layout_state.dart';
+import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agents_state.dart' show selectConversation;
 import '../../state/hive_state.dart';
@@ -37,6 +38,11 @@ Future<void> openHiveSession(
   }
 
   final session = cell.session, host = model.devices[cell.device];
+  if (cell.agent == 'dsh-desktop') {
+    final context = ref.context;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.l10n.hiveDesktopChat)));
+    return;
+  }
   if (!host.direct) return;
   if (ref.read(activeHostProvider) != host.host) ref.read(activeHostProvider.notifier).select(host.host);
   final choice = ref.read(agentBackendChoiceProvider.notifier);

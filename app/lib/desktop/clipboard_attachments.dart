@@ -1,18 +1,16 @@
 // Desktop clipboard attachment reading (images and copied files) via the
-// Windows runner's `dsh/windows` channel.
+// Windows and macOS runners' `dsh/desktop` channel.
 //
 // Plain text stays on Flutter's own Clipboard path: when the clipboard holds
 // meaningful text alongside a bitmap (e.g. copied spreadsheet cells), the
 // native reader reports [DesktopClipboardNone] so text paste runs as usual.
-
-import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
 import '../state/attachments.dart';
-import 'windows_channel.dart';
+import 'runner_channel.dart';
 
 sealed class DesktopClipboardAttachment {
   const DesktopClipboardAttachment();
@@ -44,13 +42,15 @@ abstract class DesktopClipboardReader {
   Future<DesktopClipboardAttachment> readAttachment({int maxImageBytes = maxImageBytes});
 }
 
-class WindowsDesktopClipboardReader implements DesktopClipboardReader {
-  const WindowsDesktopClipboardReader({MethodChannel? channel, this.isWindows}) : _channel = channel ?? windowsChannel;
+class RunnerClipboardReader implements DesktopClipboardReader {
+  const RunnerClipboardReader({MethodChannel? channel, this.supported}) : _channel = channel ?? runnerChannel;
 
   final MethodChannel _channel;
-  final bool? isWindows;
 
-  bool get _supported => isWindows ?? Platform.isWindows;
+  /// Null: as this system's runner has it.
+  final bool? supported;
+
+  bool get _supported => supported ?? hasRunnerChannel;
 
   @override
   Future<bool> hasAttachment() async {
@@ -99,7 +99,7 @@ class WindowsDesktopClipboardReader implements DesktopClipboardReader {
   }
 }
 
-final desktopClipboardProvider = Provider<DesktopClipboardReader>((ref) => const WindowsDesktopClipboardReader());
+final desktopClipboardProvider = Provider<DesktopClipboardReader>((ref) => const RunnerClipboardReader());
 
 /// Reads an image or copied files from the desktop clipboard into draft
 /// attachments. Returns `null` when the clipboard has no attachment (or holds

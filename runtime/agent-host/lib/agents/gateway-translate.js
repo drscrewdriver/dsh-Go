@@ -1067,6 +1067,35 @@ function normalizeFinishReason(reason, hasToolCalls) {
   return 'stop';
 }
 
+function chatCacheRead(usage) {
+  return usage.prompt_tokens_details?.cached_tokens ?? usage.prompt_cache_hit_tokens ?? usage.cached_tokens;
+}
+
+// Anthropic excludes both cache buckets from input_tokens. The gateway and
+// OpenAI/Gemini count them inside the total prompt size.
+function anthropicInput(usage) {
+  const raw = usage.input_tokens ?? 0;
+  const cachedTokens = usage.cache_read_input_tokens;
+  const cacheWriteTokens = usage.cache_creation_input_tokens;
+  return { inputTokens: raw + (cachedTokens ?? 0) + (cacheWriteTokens ?? 0), cachedTokens, cacheWriteTokens };
+}
+
+function anthropicCounts(usage) {
+  const { inputTokens, cachedTokens, cacheWriteTokens } = usage;
+  return {
+    input_tokens: Math.max(0, inputTokens - (cachedTokens ?? 0) - (cacheWriteTokens ?? 0)),
+    ...(cachedTokens != null ? { cache_read_input_tokens: cachedTokens } : {}),
+    ...(cacheWriteTokens != null ? { cache_creation_input_tokens: cacheWriteTokens } : {}),
+  };
+}
+
+function openaiInputDetails({ cachedTokens, cacheWriteTokens }) {
+  return {
+    ...(cachedTokens != null ? { cached_tokens: cachedTokens } : {}),
+    ...(cacheWriteTokens != null ? { cache_write_tokens: cacheWriteTokens } : {}),
+  };
+}
+
 function decodeResponse(protocol, body, opts = {}) {
   const sigStore = opts.thoughtSignatureStore;
   const out = {
@@ -1077,7 +1106,7 @@ function decodeResponse(protocol, body, opts = {}) {
     text: '',
     toolCalls: [],
     finishReason: 'stop',
-    usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, reasoningTokens: 0 },
+    usage: { inputTokens: 0, outputTokens: 0, reasoningTokens: 0 },
   };
 
   if (protocol === 'openai') {
@@ -1097,7 +1126,8 @@ function decodeResponse(protocol, body, opts = {}) {
     if (isObj(body.usage)) {
       out.usage.inputTokens = body.usage.prompt_tokens ?? 0;
       out.usage.outputTokens = body.usage.completion_tokens ?? 0;
-      out.usage.cachedTokens = body.usage.prompt_tokens_details?.cached_tokens ?? 0;
+      out.usage.cachedTokens = chatCacheRead(body.usage);
+      out.usage.cacheWriteTokens = body.usage.prompt_tokens_details?.cache_write_tokens;
       out.usage.reasoningTokens = body.usage.completion_tokens_details?.reasoning_tokens ?? 0;
     }
     return out;
@@ -1121,9 +1151,8 @@ function decodeResponse(protocol, body, opts = {}) {
     }
     out.finishReason = normalizeFinishReason(body.stop_reason, out.toolCalls.length > 0);
     if (isObj(body.usage)) {
-      out.usage.inputTokens = body.usage.input_tokens ?? 0;
+      Object.assign(out.usage, anthropicInput(body.usage));
       out.usage.outputTokens = body.usage.output_tokens ?? 0;
-      out.usage.cachedTokens = body.usage.cache_read_input_tokens ?? 0;
     }
     return out;
   }
@@ -1150,7 +1179,8 @@ function decodeResponse(protocol, body, opts = {}) {
     if (isObj(body.usage)) {
       out.usage.inputTokens = body.usage.input_tokens ?? 0;
       out.usage.outputTokens = body.usage.output_tokens ?? 0;
-      out.usage.cachedTokens = body.usage.input_tokens_details?.cached_tokens ?? 0;
+      out.usage.cachedTokens = body.usage.input_tokens_details?.cached_tokens;
+      out.usage.cacheWriteTokens = body.usage.input_tokens_details?.cache_write_tokens;
       out.usage.reasoningTokens = body.usage.output_tokens_details?.reasoning_tokens ?? 0;
     }
     return out;
@@ -1186,7 +1216,7 @@ function decodeResponse(protocol, body, opts = {}) {
     if (isObj(u)) {
       out.usage.inputTokens = u.promptTokenCount ?? 0;
       out.usage.outputTokens = u.candidatesTokenCount ?? Math.max(0, (u.totalTokenCount ?? 0) - (u.promptTokenCount ?? 0));
-      out.usage.cachedTokens = u.cachedContentTokenCount ?? 0;
+      out.usage.cachedTokens = u.cachedContentTokenCount;
       out.usage.reasoningTokens = u.thoughtsTokenCount ?? 0;
     }
     return out;
@@ -1223,7 +1253,7 @@ function encodeResponse(protocol, resp, opts = {}) {
         prompt_tokens: u.inputTokens,
         completion_tokens: u.outputTokens,
         total_tokens: u.inputTokens + u.outputTokens,
-        prompt_tokens_details: { cached_tokens: u.cachedTokens },
+        prompt_tokens_details: openaiInputDetails(u),
         completion_tokens_details: { reasoning_tokens: u.reasoningTokens },
       },
     };
@@ -1251,10 +1281,8 @@ function encodeResponse(protocol, resp, opts = {}) {
       stop_reason: stopReason,
       stop_sequence: null,
       usage: {
-        input_tokens: u.inputTokens,
+        ...anthropicCounts(u),
         output_tokens: u.outputTokens,
-        cache_creation_input_tokens: 0,
-        cache_read_input_tokens: u.cachedTokens,
       },
     };
   }
@@ -1302,7 +1330,7 @@ function encodeResponse(protocol, resp, opts = {}) {
         input_tokens: u.inputTokens,
         output_tokens: u.outputTokens,
         total_tokens: u.inputTokens + u.outputTokens,
-        input_tokens_details: { cached_tokens: u.cachedTokens },
+        input_tokens_details: openaiInputDetails(u),
         output_tokens_details: { reasoning_tokens: u.reasoningTokens },
       },
     };
@@ -1327,6 +1355,7 @@ function encodeResponse(protocol, resp, opts = {}) {
       candidates: [{ index: 0, content: { role: 'model', parts }, finishReason }],
       usageMetadata: {
         promptTokenCount: u.inputTokens,
+        ...(u.cachedTokens != null ? { cachedContentTokenCount: u.cachedTokens } : {}),
         candidatesTokenCount: u.outputTokens,
         totalTokenCount: u.inputTokens + u.outputTokens,
         ...(u.reasoningTokens ? { thoughtsTokenCount: u.reasoningTokens } : {}),
@@ -1413,6 +1442,7 @@ export function createUpstreamStreamDecoder(protocol, opts = {}) {
 
   if (protocol === 'openai') {
     const openTools = new Map(); // tcIndex -> { id, name }
+    let usageId;
     return {
       push(frame) {
         const events = [];
@@ -1427,14 +1457,20 @@ export function createUpstreamStreamDecoder(protocol, opts = {}) {
           return events;
         }
         ensureStart(events, chunk.id, chunk.model);
-        if (isObj(chunk.usage)) {
+        // Match DSH's Chat adapter: anonymous usage starts a new snapshot,
+        // while an anonymous text or finish chunk leaves the counters alone.
+        if (isObj(chunk.usage) || (chunk.id && chunk.id !== usageId)) {
+          const u = chunk.usage ?? {};
           events.push({
             type: 'usage',
-            inputTokens: chunk.usage.prompt_tokens,
-            outputTokens: chunk.usage.completion_tokens,
-            cachedTokens: chunk.usage.prompt_tokens_details?.cached_tokens ?? 0,
-            reasoningTokens: chunk.usage.completion_tokens_details?.reasoning_tokens ?? 0,
+            reset: !chunk.id || chunk.id !== usageId,
+            inputTokens: u.prompt_tokens,
+            outputTokens: u.completion_tokens,
+            cachedTokens: chatCacheRead(u),
+            cacheWriteTokens: u.prompt_tokens_details?.cache_write_tokens,
+            reasoningTokens: u.completion_tokens_details?.reasoning_tokens,
           });
+          usageId = chunk.id;
         }
         const choice = chunk.choices?.[0];
         if (choice) {
@@ -1491,6 +1527,7 @@ export function createUpstreamStreamDecoder(protocol, opts = {}) {
 
   if (protocol === 'anthropic') {
     const blocks = new Map(); // blockIndex -> { type, id }
+    let counts = {};
     return {
       push(frame) {
         const events = [];
@@ -1507,14 +1544,8 @@ export function createUpstreamStreamDecoder(protocol, opts = {}) {
         }
         if (type === 'message_start') {
           const msg = ev.message ?? {};
-          const u = msg.usage ?? {};
-          ensureStart(events, msg.id, msg.model, {
-            inputTokens: u.input_tokens ?? 0,
-            cachedTokens: u.cache_read_input_tokens ?? 0,
-          });
-          if (u.input_tokens !== undefined) {
-            events.push({ type: 'usage', inputTokens: u.input_tokens, cachedTokens: u.cache_read_input_tokens ?? 0 });
-          }
+          counts = { ...msg.usage };
+          ensureStart(events, msg.id, msg.model, anthropicInput(counts));
           return events;
         }
         ensureStart(events, undefined, opts.model);
@@ -1558,9 +1589,12 @@ export function createUpstreamStreamDecoder(protocol, opts = {}) {
           blocks.delete(idx);
         } else if (type === 'message_delta') {
           if (isObj(ev.usage)) {
+            for (const key of ['input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens']) {
+              if (ev.usage[key] != null) counts[key] = ev.usage[key];
+            }
             events.push({
               type: 'usage',
-              ...(ev.usage.input_tokens !== undefined ? { inputTokens: ev.usage.input_tokens } : {}),
+              ...anthropicInput(counts),
               outputTokens: ev.usage.output_tokens,
             });
           }
@@ -1638,7 +1672,8 @@ export function createUpstreamStreamDecoder(protocol, opts = {}) {
               type: 'usage',
               inputTokens: u.input_tokens,
               outputTokens: u.output_tokens,
-              cachedTokens: u.input_tokens_details?.cached_tokens ?? 0,
+              cachedTokens: u.input_tokens_details?.cached_tokens,
+              cacheWriteTokens: u.input_tokens_details?.cache_write_tokens,
               reasoningTokens: u.output_tokens_details?.reasoning_tokens ?? 0,
             });
           }
@@ -1663,6 +1698,7 @@ export function createUpstreamStreamDecoder(protocol, opts = {}) {
 
   if (protocol === 'gemini') {
     let toolSeq = 0;
+    let usageId;
     return {
       push(frame) {
         const events = [];
@@ -1676,13 +1712,17 @@ export function createUpstreamStreamDecoder(protocol, opts = {}) {
           return events;
         }
         ensureStart(events, chunk.responseId, chunk.modelVersion || opts.model);
+        if (chunk.responseId != null) {
+          if (usageId != null && usageId !== chunk.responseId) events.push({ type: 'usage', reset: true });
+          usageId = chunk.responseId;
+        }
         if (isObj(chunk.usageMetadata)) {
           const u = chunk.usageMetadata;
           events.push({
             type: 'usage',
             inputTokens: u.promptTokenCount,
             outputTokens: u.candidatesTokenCount ?? Math.max(0, (u.totalTokenCount ?? 0) - (u.promptTokenCount ?? 0)),
-            cachedTokens: u.cachedContentTokenCount ?? 0,
+            cachedTokens: u.cachedContentTokenCount,
             reasoningTokens: u.thoughtsTokenCount ?? 0,
           });
         }
@@ -1728,12 +1768,15 @@ export function createUpstreamStreamDecoder(protocol, opts = {}) {
 
 export function createDownstreamStreamEncoder(protocol, opts = {}) {
   const model = opts.model || '';
-  const usage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, reasoningTokens: 0 };
+  const emptyUsage = () => ({ inputTokens: 0, outputTokens: 0, reasoningTokens: 0 });
+  let usage = emptyUsage();
   const mergeUsage = ev => {
-    if (ev.inputTokens !== undefined) usage.inputTokens = ev.inputTokens;
-    if (ev.outputTokens !== undefined) usage.outputTokens = ev.outputTokens;
-    if (ev.cachedTokens !== undefined) usage.cachedTokens = ev.cachedTokens;
-    if (ev.reasoningTokens !== undefined) usage.reasoningTokens = ev.reasoningTokens;
+    if (ev.reset) usage = emptyUsage();
+    if (ev.inputTokens != null) usage.inputTokens = ev.inputTokens;
+    if (ev.outputTokens != null) usage.outputTokens = ev.outputTokens;
+    if (ev.cachedTokens != null) usage.cachedTokens = ev.cachedTokens;
+    if (ev.cacheWriteTokens != null) usage.cacheWriteTokens = ev.cacheWriteTokens;
+    if (ev.reasoningTokens != null) usage.reasoningTokens = ev.reasoningTokens;
   };
 
   if (protocol === 'responses') {
@@ -1886,7 +1929,7 @@ export function createDownstreamStreamEncoder(protocol, opts = {}) {
                 input_tokens: usage.inputTokens,
                 output_tokens: usage.outputTokens,
                 total_tokens: usage.inputTokens + usage.outputTokens,
-                input_tokens_details: { cached_tokens: usage.cachedTokens },
+                input_tokens_details: openaiInputDetails(usage),
                 output_tokens_details: { reasoning_tokens: usage.reasoningTokens },
               },
             },
@@ -1940,10 +1983,8 @@ export function createDownstreamStreamEncoder(protocol, opts = {}) {
           stop_reason: null,
           stop_sequence: null,
           usage: {
-            input_tokens: usage.inputTokens,
+            ...anthropicCounts(usage),
             output_tokens: 0,
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: usage.cachedTokens,
           },
         },
       }));
@@ -2051,7 +2092,8 @@ export function createDownstreamStreamEncoder(protocol, opts = {}) {
           // Force tool_use whenever any tool_use block was emitted (guards relays returning finish_reason:"stop").
           const stopReason = hasToolUse ? 'tool_use'
             : ev.reason === 'length' ? 'max_tokens' : 'end_turn';
-          out.push(emit('message_delta', { delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: usage.outputTokens } }));
+          out.push(emit('message_delta', { delta: { stop_reason: stopReason, stop_sequence: null },
+            usage: { ...anthropicCounts(usage), output_tokens: usage.outputTokens } }));
           out.push(emit('message_stop', {}));
         } else if (ev.type === 'error') {
           done = true;
@@ -2124,7 +2166,7 @@ export function createDownstreamStreamEncoder(protocol, opts = {}) {
               prompt_tokens: usage.inputTokens,
               completion_tokens: usage.outputTokens,
               total_tokens: usage.inputTokens + usage.outputTokens,
-              prompt_tokens_details: { cached_tokens: usage.cachedTokens },
+              prompt_tokens_details: openaiInputDetails(usage),
               completion_tokens_details: { reasoning_tokens: usage.reasoningTokens },
             },
           }));
@@ -2207,6 +2249,7 @@ export function createDownstreamStreamEncoder(protocol, opts = {}) {
             candidates: [{ index: 0, content: { role: 'model', parts: [] }, finishReason }],
             usageMetadata: {
               promptTokenCount: usage.inputTokens,
+              cachedContentTokenCount: usage.cachedTokens,
               candidatesTokenCount: usage.outputTokens,
               totalTokenCount: usage.inputTokens + usage.outputTokens,
               ...(usage.reasoningTokens ? { thoughtsTokenCount: usage.reasoningTokens } : {}),

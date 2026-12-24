@@ -8,6 +8,9 @@ abstract class WindowControls {
   /// Maximized or not: the middle key draws restore or maximize.
   ValueListenable<bool> get maximized;
 
+  /// In full screen the system puts its own keys away ([drawsKeys] false).
+  ValueListenable<bool> get fullScreen;
+
   /// False where the system draws its own keys (macOS): the title bar leaves room for them.
   bool get drawsKeys;
 
@@ -24,6 +27,9 @@ abstract class WindowControls {
 class _StillWindow implements WindowControls {
   @override
   final ValueNotifier<bool> maximized = ValueNotifier(false);
+
+  @override
+  final ValueNotifier<bool> fullScreen = ValueNotifier(false);
 
   @override
   bool get drawsKeys => true;

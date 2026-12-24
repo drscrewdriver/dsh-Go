@@ -107,7 +107,8 @@ class ComputersState {
 final gatewayDeviceProvider = Provider<({String name, String platform})>((ref) {
   String name;
   try {
-    name = Platform.localHostname;
+    // A Mac's name for itself ends in `.local`.
+    name = Platform.localHostname.replaceFirst(RegExp(r'\.local$', caseSensitive: false), '');
   } on Object {
     name = '';
   }

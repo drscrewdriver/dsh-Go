@@ -21092,14 +21092,14 @@ abstract class L10n {
   /// No description provided for @desktopTipShortcuts.
   ///
   /// In zh, this message translates to:
-  /// **'Enter 发送、Shift+Enter 换行，按 Ctrl+/ 查看全部快捷键'**
-  String get desktopTipShortcuts;
+  /// **'Enter 发送、Shift+Enter 换行，按 {keys} 查看全部快捷键'**
+  String desktopTipShortcuts(String keys);
 
   /// No description provided for @desktopTipSearch.
   ///
   /// In zh, this message translates to:
-  /// **'按 Ctrl+K 搜索对话，方向键选中后回车直接打开'**
-  String get desktopTipSearch;
+  /// **'按 {keys} 搜索对话，方向键选中后回车直接打开'**
+  String desktopTipSearch(String keys);
 
   /// No description provided for @desktopAgentRunningHintBusy.
   ///
@@ -21134,14 +21134,14 @@ abstract class L10n {
   /// No description provided for @desktopActivityTipSearch.
   ///
   /// In zh, this message translates to:
-  /// **'按 Ctrl+K 快速搜索历史对话'**
-  String get desktopActivityTipSearch;
+  /// **'按 {keys} 快速搜索历史对话'**
+  String desktopActivityTipSearch(String keys);
 
   /// No description provided for @desktopActivityTipShortcuts.
   ///
   /// In zh, this message translates to:
-  /// **'按 Ctrl+/ 查看全部快捷键'**
-  String get desktopActivityTipShortcuts;
+  /// **'按 {keys} 查看全部快捷键'**
+  String desktopActivityTipShortcuts(String keys);
 
   /// No description provided for @desktopFirewallMissingTitle.
   ///
@@ -21754,6 +21754,162 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'二维码仅局域网 · 已通过 DSH Remote 支持跨网'**
   String get desktopPairScopeLanWithRemote;
+
+  /// No description provided for @macAutoStartHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录时自动启动，不弹出窗口，保持本机主机随时在线'**
+  String get macAutoStartHint;
+
+  /// No description provided for @macCloseToMenuBar.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭窗口后继续运行'**
+  String get macCloseToMenuBar;
+
+  /// No description provided for @macCloseToMenuBarHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'主机留在后台，点程序坞或菜单栏图标重新打开；关闭此项后，关窗会直接退出'**
+  String get macCloseToMenuBarHint;
+
+  /// No description provided for @macMenuAbout.
+  ///
+  /// In zh, this message translates to:
+  /// **'关于 DSH Go'**
+  String get macMenuAbout;
+
+  /// No description provided for @macMenuBringAllToFront.
+  ///
+  /// In zh, this message translates to:
+  /// **'前置全部窗口'**
+  String get macMenuBringAllToFront;
+
+  /// No description provided for @macMenuCloseWindow.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭窗口'**
+  String get macMenuCloseWindow;
+
+  /// No description provided for @macMenuCopy.
+  ///
+  /// In zh, this message translates to:
+  /// **'拷贝'**
+  String get macMenuCopy;
+
+  /// No description provided for @macMenuCut.
+  ///
+  /// In zh, this message translates to:
+  /// **'剪切'**
+  String get macMenuCut;
+
+  /// No description provided for @macMenuEdit.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑'**
+  String get macMenuEdit;
+
+  /// No description provided for @macMenuFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件'**
+  String get macMenuFile;
+
+  /// No description provided for @macMenuFullScreen.
+  ///
+  /// In zh, this message translates to:
+  /// **'进入全屏幕'**
+  String get macMenuFullScreen;
+
+  /// No description provided for @macMenuHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'帮助'**
+  String get macMenuHelp;
+
+  /// No description provided for @macMenuHide.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏 DSH Go'**
+  String get macMenuHide;
+
+  /// No description provided for @macMenuHideOthers.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏其他'**
+  String get macMenuHideOthers;
+
+  /// No description provided for @macMenuMinimize.
+  ///
+  /// In zh, this message translates to:
+  /// **'最小化'**
+  String get macMenuMinimize;
+
+  /// No description provided for @macMenuPaste.
+  ///
+  /// In zh, this message translates to:
+  /// **'粘贴'**
+  String get macMenuPaste;
+
+  /// No description provided for @macMenuQuit.
+  ///
+  /// In zh, this message translates to:
+  /// **'退出 DSH Go'**
+  String get macMenuQuit;
+
+  /// No description provided for @macMenuRedo.
+  ///
+  /// In zh, this message translates to:
+  /// **'重做'**
+  String get macMenuRedo;
+
+  /// No description provided for @macMenuSelectAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全选'**
+  String get macMenuSelectAll;
+
+  /// No description provided for @macMenuServices.
+  ///
+  /// In zh, this message translates to:
+  /// **'服务'**
+  String get macMenuServices;
+
+  /// No description provided for @macMenuSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'设置…'**
+  String get macMenuSettings;
+
+  /// No description provided for @macMenuShowAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部显示'**
+  String get macMenuShowAll;
+
+  /// No description provided for @macMenuUndo.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤销'**
+  String get macMenuUndo;
+
+  /// No description provided for @macMenuView.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示'**
+  String get macMenuView;
+
+  /// No description provided for @macMenuWindow.
+  ///
+  /// In zh, this message translates to:
+  /// **'窗口'**
+  String get macMenuWindow;
+
+  /// No description provided for @macMenuZoom.
+  ///
+  /// In zh, this message translates to:
+  /// **'缩放'**
+  String get macMenuZoom;
 
   /// No description provided for @desktopWindowTrayHardwareRender.
   ///
@@ -27610,6 +27766,24 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'这台设备不能听你开口'**
   String get harmonyPluginVoiceUnavailable;
+
+  /// No description provided for @hiveDesktopChat.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在官方 DSH Desktop 中查看对话，或在蜂巢群里给它发消息。'**
+  String get hiveDesktopChat;
+
+  /// No description provided for @hiveUseCurrentDsh.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用当前 DSH 对话'**
+  String get hiveUseCurrentDsh;
+
+  /// No description provided for @hiveUseCurrentDshAbout.
+  ///
+  /// In zh, this message translates to:
+  /// **'沿用这段对话的上下文和设置。加入后，其他成员可以读取后续消息。'**
+  String get hiveUseCurrentDshAbout;
 
   /// No description provided for @hiveTitle.
   ///
@@ -52691,10 +52865,58 @@ abstract class L10n {
   /// **'允许操作系统设置'**
   String get skydiveSettings;
 
+  /// No description provided for @skydivePermissions.
+  ///
+  /// In zh, this message translates to:
+  /// **'操控权限'**
+  String get skydivePermissions;
+
+  /// No description provided for @skydivePermissionsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSH Go 自身、系统设置、授权弹窗等'**
+  String get skydivePermissionsHint;
+
+  /// No description provided for @skydiveLiveGrants.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动保存，下一次开始实时会话时生效'**
+  String get skydiveLiveGrants;
+
+  /// No description provided for @skydiveOwnAppHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'可查看对话、修改设置，也能点「停止」和「确认」'**
+  String get skydiveOwnAppHint;
+
+  /// No description provided for @skydiveSystemUi.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统授权与安全界面'**
+  String get skydiveSystemUi;
+
+  /// No description provided for @skydiveProtectedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'可操作内置保护名单中的应用，可能造成资金损失。自定义禁用仍生效'**
+  String get skydiveProtectedHint;
+
+  /// No description provided for @skydiveSecretsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅主屏无障碍模式，可在敏感输入框内填入文字'**
+  String get skydiveSecretsHint;
+
+  /// No description provided for @skydiveAccessDisconnected.
+  ///
+  /// In zh, this message translates to:
+  /// **'无障碍已开启，服务尚未连接'**
+  String get skydiveAccessDisconnected;
+
   /// No description provided for @skydiveSettingsHint.
   ///
   /// In zh, this message translates to:
-  /// **'只放行系统设置，金融和安全页面仍受保护'**
+  /// **'允许操作设置应用。系统授权界面需单独开启'**
   String get skydiveSettingsHint;
 
   /// No description provided for @skydiveContext.
@@ -52718,8 +52940,62 @@ abstract class L10n {
   /// No description provided for @skydiveInitialAppHint.
   ///
   /// In zh, this message translates to:
-  /// **'例如 com.android.settings'**
+  /// **'搜索应用名或输入包名'**
   String get skydiveInitialAppHint;
+
+  /// No description provided for @skydivePickApp.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择应用'**
+  String get skydivePickApp;
+
+  /// No description provided for @skydiveAppMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'找不到这个应用，请重新选择。'**
+  String get skydiveAppMissing;
+
+  /// No description provided for @skydiveAppLaunchFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用未能在后台屏打开，请换一个应用或改用主屏。'**
+  String get skydiveAppLaunchFailed;
+
+  /// No description provided for @skydiveFloatingPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'悬浮预览'**
+  String get skydiveFloatingPreview;
+
+  /// No description provided for @skydivePreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台屏预览'**
+  String get skydivePreview;
+
+  /// No description provided for @skydivePreviewWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待后台屏画面…'**
+  String get skydivePreviewWaiting;
+
+  /// No description provided for @skydivePreviewFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机无法显示预览，后台会话仍在运行。'**
+  String get skydivePreviewFailed;
+
+  /// No description provided for @skydiveAppNoResults.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到应用，可输入完整包名后按回车。'**
+  String get skydiveAppNoResults;
+
+  /// No description provided for @skydiveAppListFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用列表加载失败，可输入完整包名后按回车。'**
+  String get skydiveAppListFailed;
 
   /// No description provided for @skydiveTest.
   ///
@@ -52769,11 +53045,11 @@ abstract class L10n {
   /// **'未知错误'**
   String get skydiveUnknownError;
 
-  /// No description provided for @skydiveHintPlan.
+  /// No description provided for @skydiveHintForbidden.
   ///
   /// In zh, this message translates to:
-  /// **'请检查套餐和地区是否支持 Skydive。'**
-  String get skydiveHintPlan;
+  /// **'服务器拒绝了连接（403）。可能与客户端版本、账号权限或所在地区有关。'**
+  String get skydiveHintForbidden;
 
   /// No description provided for @skydiveHintAuth.
   ///

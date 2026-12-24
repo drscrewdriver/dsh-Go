@@ -27,7 +27,9 @@ from release_assets import (
     cached_run_apks,
     check_abis,
     check_package,
+    desktop_entry,
     find_aapt2,
+    macos_images,
     patch_from,
     previous_releases,
     published_apk,
@@ -236,6 +238,33 @@ class ReleaseBuildTest(unittest.TestCase):
                 disk = out / p["name"]
                 self.assertTrue(disk.is_file())
                 self.assertEqual(sha(disk), p["sha256"])
+
+
+class DesktopTest(unittest.TestCase):
+    def test_disk_images_by_chip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            arm, intel = root / "dsh-go-macos-arm64-2.3.0.dmg", root / "dsh-go-macos-x64-2.3.0.dmg"
+            for path in (arm, intel):
+                path.write_bytes(path.name.encode())
+            self.assertEqual(macos_images("release", [arm, intel]), {"macos-arm64": arm, "macos-x64": intel})
+            self.assertEqual(macos_images("run", []), {})
+            for channel, paths in (
+                ("run", [arm]),
+                ("release", [arm, arm]),
+                ("release", [root / "dsh-go-macos-arm64-9.9.9.dmg"]),
+                ("release", [root / "DSH Go.dmg"]),
+            ):
+                with self.assertRaises(ReleaseError):
+                    macos_images(channel, paths)
+
+            out, sums = root / "out", []
+            out.mkdir()
+            entry = desktop_entry(arm, "dsh-go-macos-arm64-2.3.0.dmg", out, "https://example.test/2.3.0/", sums)
+            digest = hashlib.sha256(arm.name.encode()).hexdigest()
+            self.assertEqual(entry["url"], "https://example.test/2.3.0/dsh-go-macos-arm64-2.3.0.dmg")
+            self.assertEqual((entry["size"], entry["sha256"]), (len(arm.name), digest))
+            self.assertEqual(sums, [f"{digest}  dsh-go-macos-arm64-2.3.0.dmg"])
 
 
 class DeltaTest(unittest.TestCase):

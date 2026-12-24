@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../update/checker.dart';
 import '../update/downloader.dart';
 import '../update/installer.dart';
+import '../update/macos_installer.dart';
 import '../update/privileged_installer.dart';
 import '../update/release.dart';
 import '../update/update_config.dart';
@@ -30,7 +31,11 @@ import 'root_state.dart' show localRootUnlockedProvider;
 
 final updateHttpProvider = Provider<UpdateHttp>((ref) => IoUpdateHttp());
 final updateInstallerProvider = Provider<UpdateInstaller>(
-  (ref) => ref.watch(operatingSystemProvider) == 'windows' ? WindowsUpdateInstaller() : const ChannelUpdateInstaller(),
+  (ref) => switch (ref.watch(operatingSystemProvider)) {
+    'windows' => WindowsUpdateInstaller(),
+    'macos' => MacUpdateInstaller(),
+    _ => const ChannelUpdateInstaller(),
+  },
 );
 final privilegedInstallerProvider = Provider<PrivilegedInstaller>((ref) => const ChannelPrivilegedInstaller());
 final updateSourcesProvider = Provider<UpdateSources>((ref) => defaultUpdateSources());
@@ -122,7 +127,7 @@ class AppUpdateState {
   /// Whether this build has an in-app download and installation path.
   final bool installable;
 
-  /// Windows desktop updater (downloads `windows-x64` setup.exe/zip, no APK routes).
+  /// Desktop updater (Windows' setup.exe/zip, a Mac's dmg; no APK routes).
   final bool desktopInstaller;
 
   /// HarmonyOS checks the feed and offers a release page, never an APK.

@@ -61,6 +61,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const args = process.argv.slice(2);
 if (args[0] === '--version') { console.log('0.3.0-lifecycle'); process.exit(0); }
+if (args[1] === '--patch' && fs.existsSync(args[2])) args.splice(1, 2);
 if (args.join(' ') !== 'web --host 127.0.0.1 --port 0 --no-open') process.exit(2);
 const statePath = ${JSON.stringify(stateFile)};
 let state = { count: 0, pids: [] };

@@ -9,6 +9,8 @@ import zipfile
 
 
 REQUIRED_CLASSES = {
+    # A skipped Flutter plugin generation leaves libdartjni.so uninitialized at startup.
+    "Lio/flutter/plugins/GeneratedPluginRegistrant;",
     "Lai/onnxruntime/OrtException;",
     "Lai/onnxruntime/OrtSession;",
     "Lai/onnxruntime/OnnxTensor;",
@@ -76,7 +78,8 @@ def check_apk_jni(path: Path) -> None:
         raise ApkJniError(f"Cannot inspect APK: {error}") from error
     missing = REQUIRED_CLASSES - defined
     if missing:
-        raise ApkJniError("APK is missing JNI class definitions (check R8 keep rules): " + ", ".join(sorted(missing)))
+        raise ApkJniError("APK is missing class definitions (check Flutter plugin generation and R8 keep rules): "
+                          + ", ".join(sorted(missing)))
 
 
 def main() -> None:

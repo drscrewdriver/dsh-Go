@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import io.github.ccch1mneyyy.dsh_app.phone.SystemActions
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -55,6 +56,7 @@ class SkydivePlugin :
             appContext = appContext,
             activityProvider = { currentActivity },
             emitEvent = ::postEvent,
+            textures = binding.textureRegistry,
         )
         methods = MethodChannel(binding.binaryMessenger, METHOD_CHANNEL).also {
             it.setMethodCallHandler(this)
@@ -135,6 +137,9 @@ class SkydivePlugin :
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "launchableApps" -> runAsync(shortControl = true, result = result) {
+                SystemActions(appContext).apps().associate { it.packageName to it.label }
+            }
             "status" -> runAsync(shortControl = true, result = result) {
                 controller.status()
             }
@@ -249,6 +254,7 @@ class SkydivePlugin :
             maxDurationSec = maxDur.coerceIn(0, 3_600),
             initialPackage = call.argument<String>("initialPackage"),
             allowSettings = call.argument<Boolean>("allowSettings") == true,
+            liveGrants = call.argument<List<*>>("liveGrants").orEmpty().filterIsInstance<String>().toSet(),
             uiContext = call.argument<Boolean>("uiContext") != false,
             voiceEnabled = call.argument<Boolean>("voiceEnabled") == true,
             voicePlayback = call.argument<Boolean>("voicePlayback") != false,

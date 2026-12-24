@@ -34,7 +34,7 @@ void main() {
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   group('WindowsFirewallChannel', () {
-    const channel = MethodChannel('dsh/windows');
+    const channel = MethodChannel('dsh/desktop');
 
     tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
@@ -214,7 +214,7 @@ void main() {
   });
 
   group('DesktopWindow native Windows tray & lifecycle', () {
-    const windowsChannel = MethodChannel('dsh/windows');
+    const runnerChannel = MethodChannel('dsh/desktop');
     const windowManagerChannel = MethodChannel('window_manager');
 
     late List<MethodCall> winCalls;
@@ -232,7 +232,7 @@ void main() {
       exitCodes = [];
       DesktopWindow.instance.debugExit = exitCodes.add;
 
-      messenger.setMockMethodCallHandler(windowsChannel, (call) async {
+      messenger.setMockMethodCallHandler(runnerChannel, (call) async {
         winCalls.add(call);
         if (call.method == 'getRenderMode') {
           return {'mode': 'auto', 'effective': 'hardware', 'source': 'default', 'anglePlatform': ''};
@@ -256,7 +256,7 @@ void main() {
       DesktopWindow.instance.debugReset();
       AppLocale.use(AppLocale.zhCN);
       debugDesktop = null;
-      messenger.setMockMethodCallHandler(windowsChannel, null);
+      messenger.setMockMethodCallHandler(runnerChannel, null);
       messenger.setMockMethodCallHandler(windowManagerChannel, null);
     });
 
@@ -303,7 +303,7 @@ void main() {
 
       const codec = StandardMethodCodec();
       await messenger.handlePlatformMessage(
-        'dsh/windows',
+        'dsh/desktop',
         codec.encodeMethodCall(const MethodCall('onTrayAction', 'toggle_render_mode')),
         (_) {},
       );
@@ -320,7 +320,7 @@ void main() {
       winCalls.clear();
       exitCodes.clear();
       DesktopWindow.instance.debugExit = exitCodes.add;
-      messenger.setMockMethodCallHandler(windowsChannel, (call) async {
+      messenger.setMockMethodCallHandler(runnerChannel, (call) async {
         winCalls.add(call);
         if (call.method == 'getRenderMode') {
           return {'mode': 'software', 'effective': 'software', 'source': 'config', 'anglePlatform': 'swiftshader'};
@@ -335,7 +335,7 @@ void main() {
       expect(swItems.map((e) => e['label']).whereType<String>().toList(), ['打开', '配对手机', '检查更新', '恢复硬件渲染并重启', '退出']);
 
       await messenger.handlePlatformMessage(
-        'dsh/windows',
+        'dsh/desktop',
         codec.encodeMethodCall(const MethodCall('onTrayAction', 'toggle_render_mode')),
         (_) {},
       );
@@ -345,7 +345,7 @@ void main() {
     });
 
     test('failed setRenderMode keeps the app running instead of quitting (#3893)', () async {
-      messenger.setMockMethodCallHandler(windowsChannel, (call) async {
+      messenger.setMockMethodCallHandler(runnerChannel, (call) async {
         winCalls.add(call);
         if (call.method == 'getRenderMode') {
           return {'mode': 'auto', 'effective': 'hardware', 'source': 'default', 'anglePlatform': ''};
@@ -359,7 +359,7 @@ void main() {
 
       const codec = StandardMethodCodec();
       await messenger.handlePlatformMessage(
-        'dsh/windows',
+        'dsh/desktop',
         codec.encodeMethodCall(const MethodCall('onTrayAction', 'toggle_render_mode')),
         (_) {},
       );
@@ -380,7 +380,7 @@ void main() {
       // Pair action before any listener sets pending flag and brings window forward.
       const codec = StandardMethodCodec();
       await messenger.handlePlatformMessage(
-        'dsh/windows',
+        'dsh/desktop',
         codec.encodeMethodCall(const MethodCall('onTrayAction', 'pair')),
         (_) {},
       );
@@ -400,14 +400,14 @@ void main() {
     });
 
     test('an initial Shell failure can recover, refreshes locale on restore, and a lost tray cannot hide the window', () async {
-      messenger.setMockMethodCallHandler(windowsChannel, (call) async {
+      messenger.setMockMethodCallHandler(runnerChannel, (call) async {
         winCalls.add(call);
         if (call.method == 'trayInit') throw PlatformException(code: 'tray_unavailable');
         return true;
       });
       await DesktopWindow.instance.debugInitTray();
       Future<void> notify(String event) => messenger.handlePlatformMessage(
-        'dsh/windows',
+        'dsh/desktop',
         const StandardMethodCodec().encodeMethodCall(MethodCall('onTrayAction', event)),
         (_) {},
       );
@@ -436,7 +436,7 @@ void main() {
     });
 
     test('when tray initialization fails, close quits immediately instead of staying alive', () async {
-      messenger.setMockMethodCallHandler(windowsChannel, (call) async {
+      messenger.setMockMethodCallHandler(runnerChannel, (call) async {
         winCalls.add(call);
         if (call.method == 'trayInit') {
           throw PlatformException(code: 'tray_unavailable', message: 'no shell');

@@ -363,14 +363,18 @@ class _ModelStep extends StatelessWidget {
     final sections = <Widget>[FactsCard(title: l10n.activityStepTiming, facts: timing)];
     if (usage != null) {
       final input = usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
+      // Older SIWC logs also omitted explicit zeroes, so a missing split cannot prove a miss.
+      final showCacheSplit = span.provider != Subscription.chatgptOfficial.wire || usage.cacheReadTokens != null;
       final reasoning = usage.reasoningTokens;
       sections.add(
         FactsCard(
           title: l10n.activityUsage,
           facts: [
             (l10n.activityInput, _measure(context, formatTokens(input))),
-            (l10n.activityStepCacheHit, _measure(context, formatTokens(usage.cacheReadTokens ?? 0))),
-            (l10n.activityStepCacheMiss, _measure(context, formatTokens(usage.inputTokens))),
+            if (showCacheSplit) ...[
+              (l10n.activityStepCacheHit, _measure(context, formatTokens(usage.cacheReadTokens ?? 0))),
+              (l10n.activityStepCacheMiss, _measure(context, formatTokens(usage.inputTokens))),
+            ],
             if ((usage.cacheWriteTokens ?? 0) > 0)
               (l10n.activityStepCacheWrite, _measure(context, formatTokens(usage.cacheWriteTokens!))),
             (l10n.activityOutput, _measure(context, formatTokens(usage.outputTokens))),

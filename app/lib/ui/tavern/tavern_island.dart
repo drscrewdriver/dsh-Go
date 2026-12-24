@@ -21,6 +21,7 @@ import '../../tavern/tavern_islands.dart';
 import '../../tavern/tavern_page_perf.dart';
 import '../../tavern/tavern_provider.dart' show tavernPersonaSelectionProvider;
 import '../../tavern/tavern_settings.dart';
+import '../web/web_view_background.dart';
 import '../web/web_view_guard.dart';
 import '../web/web_view_page.dart' show RendererGone;
 import 'tavern_canvas_view.dart' show tavernLibrariesProvider, tavernWebViewTextZoom;
@@ -409,7 +410,7 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
       await Future.wait(
         [
           controller.setJavaScriptMode(JavaScriptMode.unrestricted),
-          controller.setBackgroundColor(Colors.transparent),
+          controller.setBackdrop(Colors.transparent),
           controller.addJavaScriptChannel(
             'TavernIsland',
             onMessageReceived: (m) {

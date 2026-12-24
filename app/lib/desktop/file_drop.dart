@@ -1,17 +1,16 @@
-// Desktop window file drag-and-drop coordinator over `dsh/windows`.
+// Desktop window file drag-and-drop coordinator over `dsh/desktop`.
 //
 // Only the frontmost visible drop target receives hover state and dropped file
 // paths. When no target is active (e.g. Settings, Devices, FirstRun, or an
-// offline chat), Windows is told `setDropEnabled(false)` so the OS shows the
+// offline chat), the runner is told `setDropEnabled(false)` so the OS shows the
 // native no-drop cursor instead of an unusable drop overlay.
 
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier, visibleForTesting;
 import 'package:flutter/services.dart';
 
-import 'windows_channel.dart';
+import 'runner_channel.dart';
 
 class DesktopDropHover {
   const DesktopDropHover({this.active = false, this.count = 0, this.targetId});
@@ -43,11 +42,11 @@ class DesktopFileDrop {
   bool _nativeEnabled = false;
 
   @visibleForTesting
-  bool? debugIsWindows;
+  bool? debugSupported;
 
   ValueListenable<DesktopDropHover> get hover => _hover;
 
-  bool get _supported => debugIsWindows ?? Platform.isWindows;
+  bool get _supported => debugSupported ?? hasRunnerChannel;
 
   Object? get _activeTargetId => _targets.isEmpty ? null : _targets.last.id;
 
@@ -76,8 +75,8 @@ class DesktopFileDrop {
   void _ensureListening() {
     if (_listening || !_supported) return;
     _listening = true;
-    addWindowsCallHandler('onDropHover', _onDropHover);
-    addWindowsCallHandler('onDropFiles', _onDropFiles);
+    addRunnerCallHandler('onDropHover', _onDropHover);
+    addRunnerCallHandler('onDropFiles', _onDropFiles);
   }
 
   void _syncNativeEnabled() {
@@ -90,9 +89,9 @@ class DesktopFileDrop {
 
   Future<void> _setDropEnabled(bool enabled) async {
     try {
-      await windowsChannel.invokeMethod<bool>('setDropEnabled', enabled);
+      await runnerChannel.invokeMethod<bool>('setDropEnabled', enabled);
     } on MissingPluginException {
-      // Non-Windows or widget test without native runner.
+      // A widget test without the native runner.
     } on PlatformException {
       // Best-effort sync.
     }
@@ -126,11 +125,11 @@ class DesktopFileDrop {
     _targets.clear();
     _hover.value = DesktopDropHover.idle;
     if (_listening) {
-      removeWindowsCallHandler('onDropHover');
-      removeWindowsCallHandler('onDropFiles');
+      removeRunnerCallHandler('onDropHover');
+      removeRunnerCallHandler('onDropFiles');
       _listening = false;
     }
     _nativeEnabled = false;
-    debugIsWindows = null;
+    debugSupported = null;
   }
 }

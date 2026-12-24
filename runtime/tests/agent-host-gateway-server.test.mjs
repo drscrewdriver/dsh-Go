@@ -192,6 +192,53 @@ test('Same-protocol Fast Path passthrough preserves headers, maps modelSlots, an
   }
 });
 
+test('Codex session affinity survives OpenAI gateway translation without copying private headers', async t => {
+  const seen = [];
+  const server = await startMockServer(async (req, res) => {
+    seen.push({ headers: req.headers, body: await readJson(req) });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }));
+  });
+  t.after(() => server.close());
+  const channel = { id: 'one', endpoints: { openai: server.url }, models: ['deepseek-chat'] };
+  const gw = createChannelGateway({ resolveRoute: () => ({
+    backendId: 'codex', nativeProtocol: 'responses', token: 'upstream-key', channel, fallbacks: [],
+  }) });
+  t.after(() => gw.close());
+  await gw.ensureStarted();
+  const ep = gw.endpointFor('codex');
+  const send = async (key, headers = {}) => {
+    const response = await fetch(`${ep.v1Url}/responses`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${ep.token}`, 'content-type': 'application/json', 'x-private': 'local', ...headers },
+      body: JSON.stringify({ model: 'gpt-5.4', input: 'hi', prompt_cache_key: key }),
+    });
+    assert.equal(response.status, 200);
+    await response.text();
+    return seen.at(-1);
+  };
+  const first = await send('chat-one');
+  const id = first.headers['x-session-id'];
+  assert.match(id, /^[a-zA-Z0-9_-]{1,64}$/);
+  assert.notEqual(id, 'chat-one');
+  assert.equal(first.headers['x-private'], undefined);
+  assert.equal(first.body.prompt_cache_key, undefined);
+  assert.equal((await send(undefined, { 'session-id': 'chat-one' })).headers['x-session-id'], id);
+  assert.notEqual((await send('chat-two')).headers['x-session-id'], id);
+  assert.equal((await send()).headers['x-session-id'], undefined);
+  channel.id = 'two';
+  assert.notEqual((await send('chat-one')).headers['x-session-id'], id);
+  channel.headers = { 'X-Session-Id': 'configured' };
+  const configured = await send('chat-one');
+  assert.equal(configured.headers['x-session-id'], 'configured');
+  assert.equal(configured.headers['session-id'], undefined);
+  delete channel.headers;
+  channel.endpoints = { responses: server.url };
+  const direct = await send('native-key', { 'session-id': 'native-key' });
+  assert.equal(direct.body.prompt_cache_key, 'native-key');
+  assert.equal(direct.headers['session-id'], 'native-key');
+});
+
 test('Cross-protocol E2E: Codex Responses SSE -> OpenAI Chat upstream with 2-turn previous_response_id LRU', async () => {
   const upstreamCalls = [];
   const mockChat = await startMockServer(async (req, res) => {

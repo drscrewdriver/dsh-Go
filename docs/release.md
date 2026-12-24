@@ -96,6 +96,8 @@ versionCode = (年 - 2026) × 10^8 + MMDDhhmm      时钟固定按 UTC+8
    python3 tooling/release_assets.py --notes notes.md      # 产物在 dist/
    ```
 
+   桌面安装包一起收录：Windows 加 `--desktop-setup <-setup.exe 或 .zip>`；macOS 加两次 `--desktop-macos dsh-go-macos-<arm64|x64>-<版本>.dmg`（来自发版提交上「Desktop macOS」工作流的产物，或本机 `tooling/build-desktop-macos.sh`），分别写进 `assets["macos-arm64"]`、`assets["macos-x64"]`，Mac 上的应用内更新按芯片取自己那份。
+
    顺带为最近 3 个已发布版本各做一个增量补丁（`--delta-from N`，`0` 不做、不联网）：用 `gh` 取各版的 arm64 APK（缓存在 `~/.cache/dshgo-release/apk/`，按该版的 `SHA256SUMS` 核对），只留不到整包 60 % 的，写进 `dist/`、`SHA256SUMS` 和 `update.json` 的 `patches`。换了运行时的版本补丁接近整包，会全部被丢掉，正常。格式、App 端回落规则和实测大小见 `docs/design/delta-update.md`。
 
    > **不要只跑 `gh release create`。** 它只更新 GitHub；内测通道的 `beta/update.json` 会停在旧版本。带着内测令牌装的旧版本会先问内测通道，于是报「已是最新」（1.0.4 卡住就是这个原因）。公测发版一律走下面这个脚本：它同时写 R2、GitHub（`--github`）并回下载核对。
@@ -104,6 +106,18 @@ versionCode = (年 - 2026) × 10^8 + MMDDhhmm      时钟固定按 UTC+8
    - 测试版（版本名带 `-`）脚本自动加 `--prerelease`：`releases/latest` 和 `releases/latest/download/…` 都跳过预发布，公开下载桶根目录的 `update.json` 也不换，只有正式版会推给用户。
 6. **内测期间**（`DOWNLOAD_ACCESS=key`）不加 `--github`，见下面「内测通道」。
 7. **验证**：在装着上一版的手机上 设置 → 关于 → 检查更新，走完下载和安装。
+
+## macOS 桌面端签名
+
+`tooling/build-desktop-macos.sh` 用 `DSH_MAC_IDENTITY` 指定钥匙串里的签名身份，三种情况差别只在用户那边：
+
+| 身份 | 第一次打开 | 每次更新后 |
+|---|---|---|
+| 不设（ad-hoc，CI 的产物） | 被拦，要到「系统设置 › 隐私与安全性」点「仍要打开」 | 系统把新版当成另一个程序：读登录钥匙串里的密钥会再问一次，麦克风等权限要重新允许 |
+| 自签名的代码签名证书 | 同上 | 不再问：每版都是同一张证书 |
+| `Developer ID Application`（Apple 开发者账号）加 `DSH_MAC_NOTARY_PROFILE` | 直接打开 | 不再问 |
+
+换身份等于换了个程序，用户会被重新问一遍，所以定下来就一直用同一个。App 更新时核对新包的签名完整；当前这版带开发者团队时，还要求新包是同一个团队。
 
 ## 内测通道（go.chimneys.ai/beta）
 

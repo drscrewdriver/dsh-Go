@@ -514,9 +514,7 @@ List<HiveSource> _hiveSources(Ref ref, {required bool across}) {
       matched[i] = (device: phone, mobile: true);
     } else if (takeByName(unmatchedComputers, neighbour.name) case final computer?) {
       matched[i] = (device: computer, mobile: false);
-    } else if (neighbour.isPhone ||
-        neighbour.name.trim().toLowerCase() == 'localhost' ||
-        neighbour.agents.any((a) => a.id == 'dsh')) {
+    } else if (neighbour.isPhone || neighbour.name.trim().toLowerCase() == 'localhost') {
       final phone = unmatchedPhones.isNotEmpty ? unmatchedPhones.removeAt(0) : null;
       if (neighbour.isPhone || phone != null) matched[i] = (device: phone, mobile: true);
     }

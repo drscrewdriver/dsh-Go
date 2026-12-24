@@ -11998,10 +11998,14 @@ class L10nEn extends L10n {
   String get desktopTipCopyPath => 'Right-click a file in a changes card to copy its path';
 
   @override
-  String get desktopTipShortcuts => 'Enter sends, Shift+Enter adds a line — press Ctrl+/ for all shortcuts';
+  String desktopTipShortcuts(String keys) {
+    return 'Enter sends, Shift+Enter adds a line — press $keys for all shortcuts';
+  }
 
   @override
-  String get desktopTipSearch => 'Press Ctrl+K to search chats, then use arrows and Enter to open';
+  String desktopTipSearch(String keys) {
+    return 'Press $keys to search chats, then use arrows and Enter to open';
+  }
 
   @override
   String get desktopAgentRunningHintBusy => 'Working · right-click send to interrupt';
@@ -12019,10 +12023,14 @@ class L10nEn extends L10n {
   String get desktopActivityTipEditResend => 'Right-click message to edit';
 
   @override
-  String get desktopActivityTipSearch => 'Press Ctrl+K to search chats';
+  String desktopActivityTipSearch(String keys) {
+    return 'Press $keys to search chats';
+  }
 
   @override
-  String get desktopActivityTipShortcuts => 'Press Ctrl+/ for all shortcuts';
+  String desktopActivityTipShortcuts(String keys) {
+    return 'Press $keys for all shortcuts';
+  }
 
   @override
   String get desktopFirewallMissingTitle => 'Allow local network access';
@@ -12363,6 +12371,85 @@ class L10nEn extends L10n {
 
   @override
   String get desktopPairScopeLanWithRemote => 'LAN QR · Cross-network active via DSH Remote';
+
+  @override
+  String get macAutoStartHint => 'Launch at sign-in without opening a window so this host stays ready';
+
+  @override
+  String get macCloseToMenuBar => 'Keep running when the window is closed';
+
+  @override
+  String get macCloseToMenuBarHint =>
+      'The host stays in the background; reopen from the Dock or menu bar. Turn off to quit when closing the window';
+
+  @override
+  String get macMenuAbout => 'About DSH Go';
+
+  @override
+  String get macMenuBringAllToFront => 'Bring All to Front';
+
+  @override
+  String get macMenuCloseWindow => 'Close Window';
+
+  @override
+  String get macMenuCopy => 'Copy';
+
+  @override
+  String get macMenuCut => 'Cut';
+
+  @override
+  String get macMenuEdit => 'Edit';
+
+  @override
+  String get macMenuFile => 'File';
+
+  @override
+  String get macMenuFullScreen => 'Enter Full Screen';
+
+  @override
+  String get macMenuHelp => 'Help';
+
+  @override
+  String get macMenuHide => 'Hide DSH Go';
+
+  @override
+  String get macMenuHideOthers => 'Hide Others';
+
+  @override
+  String get macMenuMinimize => 'Minimize';
+
+  @override
+  String get macMenuPaste => 'Paste';
+
+  @override
+  String get macMenuQuit => 'Quit DSH Go';
+
+  @override
+  String get macMenuRedo => 'Redo';
+
+  @override
+  String get macMenuSelectAll => 'Select All';
+
+  @override
+  String get macMenuServices => 'Services';
+
+  @override
+  String get macMenuSettings => 'Settings…';
+
+  @override
+  String get macMenuShowAll => 'Show All';
+
+  @override
+  String get macMenuUndo => 'Undo';
+
+  @override
+  String get macMenuView => 'View';
+
+  @override
+  String get macMenuWindow => 'Window';
+
+  @override
+  String get macMenuZoom => 'Zoom';
 
   @override
   String get desktopWindowTrayHardwareRender => 'Restore hardware rendering & restart';
@@ -15679,6 +15766,16 @@ class L10nEn extends L10n {
 
   @override
   String get harmonyPluginVoiceUnavailable => 'This device can\'t listen for you';
+
+  @override
+  String get hiveDesktopChat => 'Open the chat in DSH Desktop or send a message in the hive room.';
+
+  @override
+  String get hiveUseCurrentDsh => 'Use the current DSH chat';
+
+  @override
+  String get hiveUseCurrentDshAbout =>
+      'Keep its context and settings. Other members can read new messages after you join.';
 
   @override
   String get hiveTitle => 'Hive';
@@ -30224,7 +30321,32 @@ class L10nEn extends L10n {
   String get skydiveSettings => 'Allow actions in Settings';
 
   @override
-  String get skydiveSettingsHint => 'Settings only. Financial and security screens stay protected.';
+  String get skydivePermissions => 'Control permissions';
+
+  @override
+  String get skydivePermissionsHint => 'DSH Go, system settings, permission prompts and more';
+
+  @override
+  String get skydiveLiveGrants => 'Saved automatically for the next live session';
+
+  @override
+  String get skydiveOwnAppHint => 'Can read chats, change settings and tap Stop or Confirm.';
+
+  @override
+  String get skydiveSystemUi => 'System permissions and security';
+
+  @override
+  String get skydiveProtectedHint =>
+      'Allows apps on the built-in protected list. Financial loss is possible. Custom blocks still apply.';
+
+  @override
+  String get skydiveSecretsHint => 'Allows typing into sensitive fields in main-screen accessibility mode only.';
+
+  @override
+  String get skydiveAccessDisconnected => 'Accessibility is on. The service hasn’t connected yet.';
+
+  @override
+  String get skydiveSettingsHint => 'Allow access to Settings. Permission prompts have a separate switch.';
 
   @override
   String get skydiveContext => 'Smart UI assistance';
@@ -30237,7 +30359,35 @@ class L10nEn extends L10n {
   String get skydiveInitialApp => 'Opens first on the background screen';
 
   @override
-  String get skydiveInitialAppHint => 'Example: com.android.settings';
+  String get skydiveInitialAppHint => 'Search apps or enter a package name';
+
+  @override
+  String get skydivePickApp => 'Choose an app';
+
+  @override
+  String get skydiveAppMissing => 'App not found. Choose another app.';
+
+  @override
+  String get skydiveAppLaunchFailed =>
+      'Could not open the app on the background screen. Choose another app or use the main screen.';
+
+  @override
+  String get skydiveFloatingPreview => 'Floating preview';
+
+  @override
+  String get skydivePreview => 'Background screen preview';
+
+  @override
+  String get skydivePreviewWaiting => 'Waiting for video…';
+
+  @override
+  String get skydivePreviewFailed => 'Preview unavailable. The background session is still running.';
+
+  @override
+  String get skydiveAppNoResults => 'No apps found. Enter the full package name and press Enter.';
+
+  @override
+  String get skydiveAppListFailed => 'Could not load apps. Enter the full package name and press Enter.';
 
   @override
   String get skydiveTest => 'Connection test';
@@ -30268,7 +30418,8 @@ class L10nEn extends L10n {
   String get skydiveUnknownError => 'Unknown error';
 
   @override
-  String get skydiveHintPlan => 'Check whether your plan and region support Skydive.';
+  String get skydiveHintForbidden =>
+      'The server denied the connection (403). This may be related to your app version, account permissions, or region.';
 
   @override
   String get skydiveHintAuth => 'Your session expired. Sign in again in a browser.';

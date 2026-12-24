@@ -1,4 +1,7 @@
 {
+  "hiveDesktopChat": "请在官方 DSH Desktop 中查看对话，或在蜂巢群里给它发消息。",
+  "hiveUseCurrentDsh": "使用当前 DSH 对话",
+  "hiveUseCurrentDshAbout": "沿用这段对话的上下文和设置。加入后，其他成员可以读取后续消息。",
   "hiveTitle": "蜂巢",
   "hiveSubtitle": "看 Agent 们在哪、在做什么，拉几个一起做事",
   "hiveYou": "你",

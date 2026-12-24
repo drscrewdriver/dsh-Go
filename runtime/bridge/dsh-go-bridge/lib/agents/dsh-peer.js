@@ -5,13 +5,14 @@ import { aboutOf, Asks } from './asks.js';
 import { PEER_TOOLS } from './peer-tools.js';
 import { isBypassMode } from './session-modes.js';
 
-const PREFIX = 'dsh/';
-const keyOf = session => PREFIX + session.id;
 const CALLS = 8;
 const textOf = content => (Array.isArray(content) ? content : []).filter(part => part.type === 'text').map(part => part.text).join('');
 
 /** `getPeers` may open the hub; `wanted()` says whether there is anybody else to talk to. */
-export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerDefaults }) {
+export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerDefaults, agentId = 'dsh' }) {
+  const PREFIX = agentId + '/';
+  const label = agentId === 'dsh-desktop' ? 'DSH Desktop' : 'DSH';
+  const keyOf = session => PREFIX + session.id;
   let peers, numbered = 0;
   const asked = new Map(); // session key -> what it waits for the person to decide (asks.js)
   const held = new Map(); // ask id -> { key, kind, settle }
@@ -126,6 +127,20 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
     peers?.asking();
   };
 
+  const equipped = new WeakSet();
+  function equip(agent) {
+    if (equipped.has(agent)) return;
+    agent.ctx.plugin({ name: 'dsh-go-peers', inject: ['tools'], apply(scope) {
+      for (const { name, description, inputSchema } of PEER_TOOLS) scope.tools.register({
+        name: name === 'peers' ? name : `peers_${name}`, host: 'independent', description, parameters: inputSchema,
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        isConcurrencySafe: () => false,
+        execute: (args, exec) => (peers ??= getPeers()).call(keyOf(exec.agent.session), name, args, exec.signal),
+      });
+    } });
+    equipped.add(agent);
+  }
+
   ctx.on('agent/created', ({ agent }) => {
     if (!belongs(agent)) return;
     const key = keyOf(agent.session);
@@ -136,15 +151,7 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
       };
       void applySelection(key, pending, { agent }).catch(error => ctx.logger?.warn?.(`dsh-peer: ${key} could not apply pending model/effort (${error?.message ?? error})`));
     }
-    if (!wanted()) return;
-    agent.ctx.plugin({ name: 'dsh-go-peers', inject: ['tools'], apply(scope) {
-      for (const { name, description, inputSchema } of PEER_TOOLS) scope.tools.register({
-        name: name === 'peers' ? name : `peers_${name}`, host: 'independent', description, parameters: inputSchema,
-        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
-        isConcurrencySafe: () => false,
-        execute: (args, exec) => (peers ??= getPeers()).call(keyOf(exec.agent.session), name, args, exec.signal),
-      });
-    } });
+    if (wanted()) equip(agent);
   });
 
   // `approval/request` and `user-questions/request` go down a chain of answerers (the clients of the
@@ -213,7 +220,7 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
     const model = formatSelectedModel(selected) ?? desiredModels.get(key);
     const effort = desiredEfforts.has(key) ? (desiredEfforts.get(key) ?? undefined) : selected?.reasoningEffort;
     return {
-      key, agent: 'dsh', label: 'DSH', title: null, cwd: agent.session.header.cwd,
+      key, agent: agentId, label, title: null, cwd: agent.session.header.cwd,
       busy: agent.status !== 'idle', mode: modeOf(key),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
@@ -227,7 +234,7 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
   };
   const driver = {
     owns: key => key.startsWith(PREFIX),
-    agents: async () => (controller() ? [{ id: 'dsh', label: 'DSH, the DeepSeek agent of this host' }] : []),
+    agents: async () => (controller() ? [{ id: agentId, label: label + ', the DeepSeek agent of this host' }] : []),
     // A session that is not loaded is verified before reuse so a deleted handle opens afresh.
     open: async (_agent, cwd, sessionId, { mode, model, effort } = {}) => {
       let resolvedAgent;
@@ -239,7 +246,7 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
         resolvedAgent = found?.agent;
       }
       const key = PREFIX + (sessionId ?? (await controller().create({ cwd })).sessionId);
-      const defaults = !sessionId ? ((await defaultsOf()?.of?.('dsh')) ?? {}) : {};
+      const defaults = !sessionId ? ((await defaultsOf()?.of?.(agentId)) ?? {}) : {};
       const targetMode = mode ?? defaults.mode;
       if (targetMode) {
         modes.set(key, targetMode);
@@ -306,5 +313,12 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
       return text ? [{ id: String(event.seq), who: 'said', text }] : [];
     }),
   };
-  return { driver, use: value => { peers = value; } };
+  // A Web user can opt an already open conversation into the hive.
+  const join = async key => {
+    const agent = await ensureAgent(key);
+    if (!agent || agent.session.header.origin === 'subagent') throw new Error('DSH conversation is not available');
+    equip(agent);
+    return agent;
+  };
+  return { driver, join, use: value => { peers = value; } };
 }

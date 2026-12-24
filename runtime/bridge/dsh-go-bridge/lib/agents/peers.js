@@ -126,6 +126,10 @@ export class Peers {
     return this.#away(key) ? this.others.describe(key) : this.#driver(key)?.describe(key);
   }
 
+  join(key) {
+    return this.#driver(key)?.join?.(key);
+  }
+
   /** On another host. */
   #away(key) {
     return this.others?.owns(key) ?? false;

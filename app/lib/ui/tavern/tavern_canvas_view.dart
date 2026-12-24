@@ -32,6 +32,7 @@ import '../../tavern/tavern_settings.dart';
 import '../../tavern/tavern_st_theme.dart';
 import '../common/brief_notice.dart';
 import '../theme/theme.dart';
+import '../web/web_view_background.dart';
 import '../web/web_view_guard.dart';
 import 'tavern_ink.dart';
 import 'tavern_toasts.dart';
@@ -619,7 +620,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
       await Future.wait(
         [
           controller.setJavaScriptMode(JavaScriptMode.unrestricted),
-          controller.setBackgroundColor(Colors.transparent),
+          controller.setBackdrop(Colors.transparent),
           controller.addJavaScriptChannel('DshTavern', onMessageReceived: (m) => _onMessage(controller, m.message)),
           controller.setNavigationDelegate(NavigationDelegate(onNavigationRequest: _onNavigation)),
           // A card's music starts when its script says, as in a browser tab

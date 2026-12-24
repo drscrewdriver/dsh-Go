@@ -236,7 +236,7 @@ export class Gateway extends EventEmitter {
     let identity = readJson(file, undefined);
     if (!identity?.privateKey) {
       const { privateKey, publicKey } = generateKey();
-      identity = { v: 1, privateKey: privateKey.toString('base64url'), publicKey: publicKey.toString('base64url'), name: name ?? hostname(), port: 0 };
+      identity = { v: 1, privateKey: privateKey.toString('base64url'), publicKey: publicKey.toString('base64url'), name: name ?? hostname().replace(/\.local$/i, ''), port: 0 };
       saveJson(file, identity);
     } else if (name && name !== identity.name) {
       identity.name = name;

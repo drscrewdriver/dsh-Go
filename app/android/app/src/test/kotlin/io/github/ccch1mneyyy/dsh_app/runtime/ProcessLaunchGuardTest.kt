@@ -131,6 +131,7 @@ class ProcessLaunchGuardTest {
         "app/lib/desktop/local_computer.dart",
         "app/lib/desktop/native/files_channel.dart",
         "app/lib/desktop/window.dart",
+        "app/lib/update/macos_installer.dart",
     )
 
     private fun nativeCalls(source: String, language: String): List<Token> {

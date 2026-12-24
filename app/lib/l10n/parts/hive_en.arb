@@ -1,4 +1,7 @@
 {
+  "hiveDesktopChat": "Open the chat in DSH Desktop or send a message in the hive room.",
+  "hiveUseCurrentDsh": "Use the current DSH chat",
+  "hiveUseCurrentDshAbout": "Keep its context and settings. Other members can read new messages after you join.",
   "hiveTitle": "Hive",
   "hiveSubtitle": "See where your agents are and what they do, and put some to work together",
   "hiveYou": "You",

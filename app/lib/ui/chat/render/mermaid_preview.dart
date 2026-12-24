@@ -15,6 +15,7 @@ import '../../../l10n/l10n.dart';
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
+import '../../web/web_view_background.dart';
 import '../../web/web_view_guard.dart';
 import '../../web/web_view_page.dart' show RendererGone;
 
@@ -124,7 +125,7 @@ class _MermaidPreviewPageState extends State<MermaidPreviewPage> {
       await Future.wait(
         [
           controller.setJavaScriptMode(JavaScriptMode.unrestricted),
-          controller.setBackgroundColor(background),
+          controller.setBackdrop(background),
           controller.addJavaScriptChannel('Dsh', onMessageReceived: (message) => _onMessage(message.message)),
           controller.setNavigationDelegate(
             NavigationDelegate(

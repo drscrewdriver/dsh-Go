@@ -12,4 +12,10 @@ bool? debugDesktop;
 /// The window's own title bar (desktop/ui/desktop_title_bar.dart): what a dialog leaves free.
 const desktopTitleBar = 40.0;
 
+/// Ctrl on Windows and Linux, ⌘ on a Mac.
+bool get desktopUsesMeta => defaultTargetPlatform == TargetPlatform.macOS;
+
+/// [key] with the system's command modifier, as a sentence writes it: 「Ctrl+K」, 「⌘K」.
+String commandKeysInText(String key) => desktopUsesMeta ? '⌘$key' : 'Ctrl+$key';
+
 bool get isDesktop => debugDesktop ?? (Platform.isWindows || Platform.isMacOS || Platform.isLinux);

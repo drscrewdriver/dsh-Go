@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  DeepSeek Harness や各種コーディングエージェントをまとめて使えるコミュニティ製クライアント。<b>Android · iOS · HarmonyOS · Windows · Linux</b> 対応（<a href="docs/guide/README.md">ユーザーガイド</a> · <a href="docs/architecture.md">アーキテクチャ</a>）。
+  DeepSeek Harness や各種コーディングエージェントをまとめて使えるコミュニティ製クライアント。<b>Android · iOS · HarmonyOS · Windows · macOS · Linux</b> 対応（<a href="docs/guide/README.md">ユーザーガイド</a> · <a href="docs/architecture.md">アーキテクチャ</a>）。
 </p>
 
 <p align="center">
@@ -18,6 +18,7 @@
   <a href="app/ios/README.md"><img alt="iOS 15+" src="https://img.shields.io/badge/iOS-15%2B-4B67B4?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245"></a>
   <a href="app/ohos/README.md"><img alt="HarmonyOS 7+" src="https://img.shields.io/badge/HarmonyOS-7%2B-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="docs/design/desktop.md"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-4B67B4?style=flat-square&logo=windows&logoColor=white&labelColor=2B3245"></a>
+  <a href="docs/design/desktop.md"><img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-4B67B4?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245"></a>
   <a href="docs/design/desktop.md"><img alt="Linux x64" src="https://img.shields.io/badge/Linux-x64-4B67B4?style=flat-square&logo=linux&logoColor=white&labelColor=2B3245"></a>
   <a href="LICENSE"><img alt="ライセンス AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="https://forum.chimneys.ai"><img alt="フォーラム" src="https://img.shields.io/badge/forum-forum.chimneys.ai-4B67B4?style=flat-square&labelColor=2B3245"></a>
@@ -34,7 +35,7 @@
 </p>
 
 <p align="center">
-  <sub>Android arm64 APK（アプリ内更新対応） · iOS 未署名 IPA · HarmonyOS 未署名 HAP · Windows x64 インストーラー・zip · Linux x64 AppImage・tar.gz。</sub>
+  <sub>Android arm64 APK（アプリ内更新対応） · iOS 未署名 IPA · HarmonyOS 未署名 HAP · Windows x64 インストーラー・zip · macOS dmg（Apple シリコン・Intel） · Linux x64 AppImage・tar.gz。</sub>
 </p>
 
 <br>
@@ -109,7 +110,7 @@
 
 ## そのほかの機能
 
-- **ローカル実行もリモート接続も**：DSH `0.3.0-rc.2` エンジンを Android（Ubuntu）、iOS（NodeMobile + 任意 Alpine Linux）、HarmonyOS（Node + 任意 Linux）に同梱し、Windows / Linux デスクトップ版も Node 22 と暗号化 LAN ゲートウェイを内蔵。SSH や [DSHarness Remote](https://github.com/liguobao/ds-harness-remote) への切り替えもすぐできます。
+- **ローカル実行もリモート接続も**：DSH `0.3.0-rc.2` エンジンを Android（Ubuntu）、iOS（NodeMobile + 任意 Alpine Linux）、HarmonyOS（Node + 任意 Linux）に同梱し、Windows / macOS / Linux デスクトップ版も Node 22 と暗号化 LAN ゲートウェイを内蔵。SSH や [DSHarness Remote](https://github.com/liguobao/ds-harness-remote) への切り替えもすぐできます。
 - **ネイティブチャット**：実行中の割り込みやキュー送信、同じセッションのままネイティブ UI と公式 Web UI の行き来、インタラクティブカードや HTML ミニアプリ、音声入力・リアルタイム通話に対応。
 - **プラグインと MCP**：アプリ内プラグインマーケット、Feishu / WeCom / DingTalk / Notion / Linear などのコネクタ、カスタム MCP サーバー設定（Codex / Claude Code からのインポート対応）。
 - **端末操作**：必要に応じてスマホ操作を有効化できます（Android ユーザー補助 / Shizuku、iOS CoreDevice / XCTest、HarmonyOS システム操作）。パスワードや決済まわりは既定でガードされます。
@@ -121,6 +122,7 @@
 - **iOS（15.0+）**：Releases の `*-ios-unsigned.ipa` を自己署名するか、[app/ios/README.md](app/ios/README.md) に沿ってビルドします。
 - **HarmonyOS（7.0 / API 26+）**：Releases の `*-ohos-unsigned.hap` をサイドロードします（[初回導入ガイド](docs/design/harmonyos/first-device.md) · [app/ohos/README.md](app/ohos/README.md)）。
 - **Windows（x64）**：`dsh-go-windows-x64-*.zip` を展開して起動（Node 22 と VC++ ランタイム同梱。スマホから QR コードを読み取るだけで LAN ペアリングできます）。
+- **macOS（13 以降）**：`dsh-go-macos-arm64-*.dmg`（Apple シリコン）または `dsh-go-macos-x64-*.dmg`（Intel）をダウンロードし、DSH Go を「アプリケーション」へドラッグします。Apple の公証を受けていないため、初回の起動がブロックされたら「システム設定 › プライバシーとセキュリティ」で**このまま開く**を選んでください。Node 22 と npm を同梱し、アプリ内で更新できます。
 - **Linux（x64）**：単一ファイルでそのまま起動できる `dsh-go-linux-x64-*.AppImage`（実行権限を付与してそのまま起動。Node 22 とトレイ・シークレット用ライブラリを同梱し `libfuse2` 不要）、または `dsh-go-linux-x64-*.tar.gz` を展開して `./dsh_go` を起動（任意で `./install-linux.sh` でランチャーとアイコンを登録）。
 
 初回起動時は**この端末で実行**・**リモートホスト接続**・**酒場のみ**から選べ、後者 2 つはローカルランタイム不要です。
@@ -141,6 +143,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 - **iOS**（macOS + Xcode）：`tooling/ios/prepare-engine.sh` を実行し、`app/` 配下でビルド（[app/ios/README.md](app/ios/README.md)）。
 - **HarmonyOS**：[app/ohos/README.md](app/ohos/README.md) と[初回導入ガイド](docs/design/harmonyos/first-device.md) を参照。
 - **Windows デスクトップ**：`tooling/build-desktop.ps1` と [docs/design/desktop.md](docs/design/desktop.md) を参照。
+- **macOS デスクトップ**：Flutter 3.47.7 と Xcode を入れて `tooling/build-desktop-macos.sh --out dist` を実行すると、チップごとに `.dmg` ができます（[docs/design/desktop.md](docs/design/desktop.md) 参照）。
 - **Linux デスクトップ（x64）**：[CONTRIBUTING.en.md](CONTRIBUTING.en.md) の GTK3 ビルド依存を導入し、`tooling/build-desktop-linux.sh --out dist` を実行して `dsh-go-linux-x64-*.AppImage` を直接起動（または `.tar.gz` を展開・`./dsh_go` を起動。[docs/design/desktop.md](docs/design/desktop.md) 参照）。
 
 </details>
@@ -150,7 +153,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 <br>
 
 - **DeepSeek 公式アプリですか？有料ですか？** いいえ。[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) を土台にした無料のオープンソース・コミュニティ製クライアントです。モデル通信は設定したプロバイダへ直接送られ、その課金体系に従います。
-- **ローカルエンジンは必須ですか？** いいえ。SSH・DSH Remote・Windows / Linux デスクトップの LAN ゲートウェイでリモートマシンに接続でき、接続先に DSH が入っていなくても使えます。
+- **ローカルエンジンは必須ですか？** いいえ。SSH・DSH Remote・Windows / macOS / Linux デスクトップの LAN ゲートウェイでリモートマシンに接続でき、接続先に DSH が入っていなくても使えます。
 - **使わない機能を隠せますか？** はい。**設定 › インターフェース › シンプルモード**から、コンパニオンルーム・酒場・ペット・クジラ島・コミュニティをデータを消さずに隠せます。
 - **プライバシーと統計は？** モデル通信は設定済みプロバイダのみに送信されます。匿名の集計統計は **設定 › プライバシーと共有** からいつでもオフにでき（HarmonyOS では常時オフ）、会話・プロンプト・キー・ファイルは含まれません。詳細は [FAQ](docs/guide/en/11-faq.md) へ。
 

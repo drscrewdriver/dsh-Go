@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  Cliente comunitario para DeepSeek Harness y otros agentes de programación en <b>Android · iOS · HarmonyOS · Windows · Linux</b> (<a href="docs/guide/README.md">guía de uso</a> · <a href="docs/architecture.md">arquitectura</a>).
+  Cliente comunitario para DeepSeek Harness y otros agentes de programación en <b>Android · iOS · HarmonyOS · Windows · macOS · Linux</b> (<a href="docs/guide/README.md">guía de uso</a> · <a href="docs/architecture.md">arquitectura</a>).
 </p>
 
 <p align="center">
@@ -18,6 +18,7 @@
   <a href="app/ios/README.md"><img alt="iOS 15+" src="https://img.shields.io/badge/iOS-15%2B-4B67B4?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245"></a>
   <a href="app/ohos/README.md"><img alt="HarmonyOS 7+" src="https://img.shields.io/badge/HarmonyOS-7%2B-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="docs/design/desktop.md"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-4B67B4?style=flat-square&logo=windows&logoColor=white&labelColor=2B3245"></a>
+  <a href="docs/design/desktop.md"><img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-4B67B4?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245"></a>
   <a href="docs/design/desktop.md"><img alt="Linux x64" src="https://img.shields.io/badge/Linux-x64-4B67B4?style=flat-square&logo=linux&logoColor=white&labelColor=2B3245"></a>
   <a href="LICENSE"><img alt="Licencia AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="https://forum.chimneys.ai"><img alt="Foro" src="https://img.shields.io/badge/forum-forum.chimneys.ai-4B67B4?style=flat-square&labelColor=2B3245"></a>
@@ -34,7 +35,7 @@
 </p>
 
 <p align="center">
-  <sub>Android arm64 APK (actualización en la app) · iOS IPA sin firmar · HarmonyOS HAP sin firmar · instalador y zip Windows x64 · AppImage y tar.gz Linux x64.</sub>
+  <sub>Android arm64 APK (actualización en la app) · iOS IPA sin firmar · HarmonyOS HAP sin firmar · instalador y zip Windows x64 · dmg para macOS (Apple silicon e Intel) · AppImage y tar.gz Linux x64.</sub>
 </p>
 
 <br>
@@ -109,7 +110,7 @@
 
 ## Qué más incluye
 
-- **Local o remoto:** motor DSH `0.3.0-rc.2` integrado en Android (Ubuntu), iOS (NodeMobile + Alpine Linux opcional) y HarmonyOS (Node + Linux opcional), además de escritorio Windows / Linux con Node 22 integrado y pasarela LAN cifrada. Cambia a SSH o [DSHarness Remote](https://github.com/liguobao/ds-harness-remote) cuando quieras.
+- **Local o remoto:** motor DSH `0.3.0-rc.2` integrado en Android (Ubuntu), iOS (NodeMobile + Alpine Linux opcional) y HarmonyOS (Node + Linux opcional), además de escritorio Windows / macOS / Linux con Node 22 integrado y pasarela LAN cifrada. Cambia a SSH o [DSHarness Remote](https://github.com/liguobao/ds-harness-remote) cuando quieras.
 - **Chat nativo:** redirige o encola mensajes a mitad de una respuesta, alterna entre la interfaz nativa y la Web UI oficial en la misma sesión, abre tarjetas interactivas y miniapps HTML, o usa dictado y llamadas de voz.
 - **Plugins y MCP:** tienda de plugins integrada, conectores para Feishu, WeCom, DingTalk, Notion y Linear, y gestión nativa de servidores MCP (con importación desde Codex y Claude Code).
 - **Control del teléfono:** automatización opcional en el dispositivo (Accesibilidad / Shizuku en Android, CoreDevice / XCTest en iOS, acciones del sistema en HarmonyOS); contraseñas y pagos quedan protegidos por defecto.
@@ -121,6 +122,7 @@
 - **iOS (15.0+):** descarga `*-ios-unsigned.ipa` y fírmalo por tu cuenta, o compila siguiendo [app/ios/README.md](app/ios/README.md).
 - **HarmonyOS (7.0 / API 26+):** descarga `*-ohos-unsigned.hap` e instálalo manualmente ([guía inicial](docs/design/harmonyos/first-device.md) · [app/ohos/README.md](app/ohos/README.md)).
 - **Windows (x64):** descomprime `dsh-go-windows-x64-*.zip` y ejecútalo (trae Node 22 y el runtime de VC++; escanea el QR desde el móvil para emparejar en red local).
+- **macOS (13+):** descarga `dsh-go-macos-arm64-*.dmg` (Apple silicon) o `dsh-go-macos-x64-*.dmg` (Intel) y arrastra DSH Go a Aplicaciones. No está notarizado por Apple: cuando se bloquee la primera apertura, elige **Abrir igualmente** en Ajustes del Sistema › Privacidad y seguridad. Incluye Node 22 y npm; se actualiza desde la app.
 - **Linux (x64):** descarga el ejecutable único `dsh-go-linux-x64-*.AppImage` (`chmod +x` o permitir ejecución y abrir directamente — incluye Node 22 y bibliotecas de bandeja/llavero, sin `libfuse2`) o descomprime `dsh-go-linux-x64-*.tar.gz` y ejecuta `./dsh_go` (opcional `./install-linux.sh` para lanzador e icono).
 
 Al abrirla por primera vez puedes elegir **Este teléfono**, **Host remoto** o **Solo Taberna**; las dos últimas opciones no instalan el entorno local.
@@ -141,6 +143,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 - **iOS** (macOS + Xcode): ejecuta `tooling/ios/prepare-engine.sh` y compila en `app/` ([app/ios/README.md](app/ios/README.md)).
 - **HarmonyOS**: consulta [app/ohos/README.md](app/ohos/README.md) y la [guía inicial](docs/design/harmonyos/first-device.md).
 - **Windows Escritorio**: consulta `tooling/build-desktop.ps1` y [docs/design/desktop.md](docs/design/desktop.md).
+- **macOS Escritorio**: con Flutter 3.47.7 y Xcode instalados, ejecuta `tooling/build-desktop-macos.sh --out dist` y obtendrás un `.dmg` por chip (ver [docs/design/desktop.md](docs/design/desktop.md)).
 - **Linux Escritorio (x64)**: instala las dependencias GTK3 indicadas en [CONTRIBUTING.en.md](CONTRIBUTING.en.md), ejecuta `tooling/build-desktop-linux.sh --out dist` y abre `dsh-go-linux-x64-*.AppImage` directamente (o descomprime el `.tar.gz` y ejecuta `./dsh_go`; ver [docs/design/desktop.md](docs/design/desktop.md)).
 
 </details>
@@ -150,7 +153,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 <br>
 
 - **¿Es oficial de DeepSeek? ¿Es de pago?** No. Es un cliente comunitario gratuito y de código abierto basado en [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Las peticiones van directo al proveedor que configures y siguen sus tarifas.
-- **¿Hace falta instalar el motor local?** No. Puedes conectarte a un equipo por SSH, DSH Remote o la pasarela LAN de escritorio en Windows / Linux aunque no tenga DSH instalado.
+- **¿Hace falta instalar el motor local?** No. Puedes conectarte a un equipo por SSH, DSH Remote o la pasarela LAN de escritorio en Windows / macOS / Linux aunque no tenga DSH instalado.
 - **¿Puedo ocultar los módulos que no uso?** Sí. En **Ajustes › Interfaz › Modo simple** ocultas Sala del compañero, Taberna, Mascotas, Isla de la Ballena o Comunidad sin borrar tus datos.
 - **¿Cómo trata la privacidad y las estadísticas?** El tráfico de modelos solo va a tu proveedor configurado. Las estadísticas agregadas anónimas se desactivan en **Ajustes › Privacidad y compartir** (siempre desactivadas en HarmonyOS) y nunca incluyen prompts, chats, claves ni archivos. Más en las [FAQ](docs/guide/en/11-faq.md).
 

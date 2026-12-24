@@ -1,5 +1,5 @@
 // `dsh/islands` over a real channel: every call reaches the platform side on
-// Android, HarmonyOS and iOS, and nothing does anywhere else.
+// Android, HarmonyOS, iOS and macOS, and nothing does anywhere else.
 
 import 'package:dsh_app/ui/plugins/islands/island_budget.dart';
 import 'package:dsh_app/ui/plugins/islands/island_platform.dart';
@@ -165,8 +165,8 @@ void main() {
   });
 
   test('anywhere else nothing reaches the channel', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    final platform = MethodChannelIslandPlatform(_channel, 'macos');
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final platform = MethodChannelIslandPlatform(_channel, 'windows');
     await everyCall(platform);
     expect(await platform.attach(7, dark: false, textZoom: 100), isFalse);
     final events = <IslandPlatformEvent>[];

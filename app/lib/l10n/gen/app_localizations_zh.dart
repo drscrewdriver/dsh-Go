@@ -11449,10 +11449,14 @@ class L10nZh extends L10n {
   String get desktopTipCopyPath => '改动卡里右键某个文件，可以复制它的路径';
 
   @override
-  String get desktopTipShortcuts => 'Enter 发送、Shift+Enter 换行，按 Ctrl+/ 查看全部快捷键';
+  String desktopTipShortcuts(String keys) {
+    return 'Enter 发送、Shift+Enter 换行，按 $keys 查看全部快捷键';
+  }
 
   @override
-  String get desktopTipSearch => '按 Ctrl+K 搜索对话，方向键选中后回车直接打开';
+  String desktopTipSearch(String keys) {
+    return '按 $keys 搜索对话，方向键选中后回车直接打开';
+  }
 
   @override
   String get desktopAgentRunningHintBusy => '生成中 · 右键发送可打断';
@@ -11470,10 +11474,14 @@ class L10nZh extends L10n {
   String get desktopActivityTipEditResend => '右键已发消息，可编辑后重发';
 
   @override
-  String get desktopActivityTipSearch => '按 Ctrl+K 快速搜索历史对话';
+  String desktopActivityTipSearch(String keys) {
+    return '按 $keys 快速搜索历史对话';
+  }
 
   @override
-  String get desktopActivityTipShortcuts => '按 Ctrl+/ 查看全部快捷键';
+  String desktopActivityTipShortcuts(String keys) {
+    return '按 $keys 查看全部快捷键';
+  }
 
   @override
   String get desktopFirewallMissingTitle => '允许局域网访问';
@@ -11794,6 +11802,84 @@ class L10nZh extends L10n {
 
   @override
   String get desktopPairScopeLanWithRemote => '二维码仅局域网 · 已通过 DSH Remote 支持跨网';
+
+  @override
+  String get macAutoStartHint => '登录时自动启动，不弹出窗口，保持本机主机随时在线';
+
+  @override
+  String get macCloseToMenuBar => '关闭窗口后继续运行';
+
+  @override
+  String get macCloseToMenuBarHint => '主机留在后台，点程序坞或菜单栏图标重新打开；关闭此项后，关窗会直接退出';
+
+  @override
+  String get macMenuAbout => '关于 DSH Go';
+
+  @override
+  String get macMenuBringAllToFront => '前置全部窗口';
+
+  @override
+  String get macMenuCloseWindow => '关闭窗口';
+
+  @override
+  String get macMenuCopy => '拷贝';
+
+  @override
+  String get macMenuCut => '剪切';
+
+  @override
+  String get macMenuEdit => '编辑';
+
+  @override
+  String get macMenuFile => '文件';
+
+  @override
+  String get macMenuFullScreen => '进入全屏幕';
+
+  @override
+  String get macMenuHelp => '帮助';
+
+  @override
+  String get macMenuHide => '隐藏 DSH Go';
+
+  @override
+  String get macMenuHideOthers => '隐藏其他';
+
+  @override
+  String get macMenuMinimize => '最小化';
+
+  @override
+  String get macMenuPaste => '粘贴';
+
+  @override
+  String get macMenuQuit => '退出 DSH Go';
+
+  @override
+  String get macMenuRedo => '重做';
+
+  @override
+  String get macMenuSelectAll => '全选';
+
+  @override
+  String get macMenuServices => '服务';
+
+  @override
+  String get macMenuSettings => '设置…';
+
+  @override
+  String get macMenuShowAll => '全部显示';
+
+  @override
+  String get macMenuUndo => '撤销';
+
+  @override
+  String get macMenuView => '显示';
+
+  @override
+  String get macMenuWindow => '窗口';
+
+  @override
+  String get macMenuZoom => '缩放';
 
   @override
   String get desktopWindowTrayHardwareRender => '恢复硬件渲染并重启';
@@ -14961,6 +15047,15 @@ class L10nZh extends L10n {
 
   @override
   String get harmonyPluginVoiceUnavailable => '这台设备不能听你开口';
+
+  @override
+  String get hiveDesktopChat => '请在官方 DSH Desktop 中查看对话，或在蜂巢群里给它发消息。';
+
+  @override
+  String get hiveUseCurrentDsh => '使用当前 DSH 对话';
+
+  @override
+  String get hiveUseCurrentDshAbout => '沿用这段对话的上下文和设置。加入后，其他成员可以读取后续消息。';
 
   @override
   String get hiveTitle => '蜂巢';
@@ -28800,7 +28895,31 @@ class L10nZh extends L10n {
   String get skydiveSettings => '允许操作系统设置';
 
   @override
-  String get skydiveSettingsHint => '只放行系统设置，金融和安全页面仍受保护';
+  String get skydivePermissions => '操控权限';
+
+  @override
+  String get skydivePermissionsHint => 'DSH Go 自身、系统设置、授权弹窗等';
+
+  @override
+  String get skydiveLiveGrants => '自动保存，下一次开始实时会话时生效';
+
+  @override
+  String get skydiveOwnAppHint => '可查看对话、修改设置，也能点「停止」和「确认」';
+
+  @override
+  String get skydiveSystemUi => '系统授权与安全界面';
+
+  @override
+  String get skydiveProtectedHint => '可操作内置保护名单中的应用，可能造成资金损失。自定义禁用仍生效';
+
+  @override
+  String get skydiveSecretsHint => '仅主屏无障碍模式，可在敏感输入框内填入文字';
+
+  @override
+  String get skydiveAccessDisconnected => '无障碍已开启，服务尚未连接';
+
+  @override
+  String get skydiveSettingsHint => '允许操作设置应用。系统授权界面需单独开启';
 
   @override
   String get skydiveContext => '智能界面辅助';
@@ -28812,7 +28931,34 @@ class L10nZh extends L10n {
   String get skydiveInitialApp => '后台屏先打开的应用';
 
   @override
-  String get skydiveInitialAppHint => '例如 com.android.settings';
+  String get skydiveInitialAppHint => '搜索应用名或输入包名';
+
+  @override
+  String get skydivePickApp => '选择应用';
+
+  @override
+  String get skydiveAppMissing => '找不到这个应用，请重新选择。';
+
+  @override
+  String get skydiveAppLaunchFailed => '应用未能在后台屏打开，请换一个应用或改用主屏。';
+
+  @override
+  String get skydiveFloatingPreview => '悬浮预览';
+
+  @override
+  String get skydivePreview => '后台屏预览';
+
+  @override
+  String get skydivePreviewWaiting => '等待后台屏画面…';
+
+  @override
+  String get skydivePreviewFailed => '本机无法显示预览，后台会话仍在运行。';
+
+  @override
+  String get skydiveAppNoResults => '未找到应用，可输入完整包名后按回车。';
+
+  @override
+  String get skydiveAppListFailed => '应用列表加载失败，可输入完整包名后按回车。';
 
   @override
   String get skydiveTest => '连接自检';
@@ -28843,7 +28989,7 @@ class L10nZh extends L10n {
   String get skydiveUnknownError => '未知错误';
 
   @override
-  String get skydiveHintPlan => '请检查套餐和地区是否支持 Skydive。';
+  String get skydiveHintForbidden => '服务器拒绝了连接（403）。可能与客户端版本、账号权限或所在地区有关。';
 
   @override
   String get skydiveHintAuth => '登录已失效，请通过浏览器重新登录。';

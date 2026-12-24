@@ -38,6 +38,7 @@ import '../../ui/shell/session_search_page.dart' show showSessionSearch;
 import '../../ui/theme/theme.dart';
 import '../../ui/update/update_sheet.dart' show checkForUpdates, showUpdateSheet;
 import '../../ui/workspace/workspaces_page.dart';
+import '../macos_menu.dart' show DesktopCommand;
 import '../platform.dart';
 import '../window.dart';
 import 'desktop_bits.dart';
@@ -74,6 +75,7 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
   final _shown = <DesktopSection>{};
   late final AppLifecycleListener _lifecycle;
   StreamSubscription<void>? _updateCheckRequests;
+  StreamSubscription<DesktopCommand>? _menuCommands;
   bool _searching = false;
   bool _featuresOn = false;
   final _settingsOn = <DesktopSection>{};
@@ -94,6 +96,10 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
       _updateCheckRequests = DesktopWindow.instance.onUpdateCheckRequested.listen((_) => runCheck());
       if (DesktopWindow.instance.consumeUpdateCheckRequest()) {
         WidgetsBinding.instance.addPostFrameCallback((_) => runCheck());
+      }
+      _menuCommands = DesktopWindow.instance.onMenuCommand.listen(_run);
+      if (DesktopWindow.instance.consumeMenuCommand() case final command?) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _run(command));
       }
     }
   }
@@ -119,6 +125,7 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
   @override
   void dispose() {
     unawaited(_updateCheckRequests?.cancel());
+    unawaited(_menuCommands?.cancel());
     _lifecycle.dispose();
     _fold.dispose();
     super.dispose();
@@ -213,6 +220,34 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
   }
 
   void _back() => unawaited(_front?.maybePop());
+
+  /// A command from a Mac's menu bar: what its key does here.
+  void _run(DesktopCommand command) {
+    if (!mounted || desktopImeComposing() || ref.read(desktopFirstRunDoneProvider) == false) return;
+    switch (command) {
+      case DesktopCommand.newChat:
+        _newChat();
+      case DesktopCommand.search:
+        unawaited(_search());
+      case DesktopCommand.settings:
+        _openSettings();
+      case DesktopCommand.sidebar:
+        _toggleFold();
+      case DesktopCommand.chats:
+        show(DesktopSection.chat);
+      case DesktopCommand.hive:
+        show(DesktopSection.hive);
+      case DesktopCommand.devices:
+        show(DesktopSection.devices);
+      case DesktopCommand.agents:
+        show(DesktopSection.agents);
+      case DesktopCommand.shortcuts:
+        unawaited(showDesktopShortcuts(context));
+      case DesktopCommand.checkUpdate:
+        // [DesktopWindow.onUpdateCheckRequested] has it.
+        break;
+    }
+  }
 
   void _toggleFold() => unawaited(ref.read(desktopLayoutProvider.notifier).toggle());
 

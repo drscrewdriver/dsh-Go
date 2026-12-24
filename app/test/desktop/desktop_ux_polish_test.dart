@@ -66,6 +66,9 @@ Future<void> _command(WidgetTester tester, LogicalKeyboardKey key) async {
 }
 
 class _FakeWindowControls implements WindowControls {
+  @override
+  final ValueNotifier<bool> fullScreen = ValueNotifier(false);
+
   int drags = 0;
   int maximizes = 0;
   int minimizes = 0;

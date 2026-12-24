@@ -31,6 +31,7 @@ import '../../whale_island/whale_island_server.dart';
 import '../star/star_prompt_dialog.dart' show openStarProject;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import '../web/web_view_background.dart';
 import '../web/web_view_guard.dart';
 import '../workshop/workshop_sign_in.dart' show showGitHubSignInSheet;
 import 'whale_island_poster.dart';
@@ -1634,7 +1635,7 @@ class _WhaleIslandWebViewStageState extends State<_WhaleIslandWebViewStage> {
       final page = server.pageUrl(query: const {'embed': '1'});
       final web = WebViewController(onPermissionRequest: (req) => unawaited(req.deny()));
       await web.setJavaScriptMode(JavaScriptMode.unrestricted);
-      await web.setBackgroundColor(const Color(0xFF0B1020));
+      await web.setBackdrop(const Color(0xFF0B1020));
       await web.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (req) =>

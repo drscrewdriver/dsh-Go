@@ -52,6 +52,12 @@ class ApkJniTest(unittest.TestCase):
         with self.assertRaisesRegex(ApkJniError, "OrtException"):
             self.check({"classes.dex": dex_fixture(defined)})
 
+    def test_jni_plugin_without_flutter_registrant_fails(self):
+        registrant = "Lio/flutter/plugins/GeneratedPluginRegistrant;"
+        defined = REQUIRED_CLASSES - {registrant} | {"Lcom/github/dart_lang/jni/JniPlugin;"}
+        with self.assertRaisesRegex(ApkJniError, "GeneratedPluginRegistrant"):
+            self.check({"classes.dex": dex_fixture(defined, {registrant})})
+
     def test_class_definitions_across_secondary_dex_files_pass(self):
         for name in ("classes2.dex", "classes10.dex"):
             with self.subTest(name=name):

@@ -71,6 +71,7 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
   }
 
   String _configSummary(RoomDraftMember member) {
+    if (member.session != null) return context.l10n.hiveUseCurrentDsh;
     final parts = <String>[
       if (member.name != null && member.name!.trim().isNotEmpty) hiveAgentName(member.agent.id, member.agent.label),
       if (member.model != null && member.model!.trim().isNotEmpty) hiveShortModelLabel(member.model),
@@ -125,7 +126,11 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
       context,
       devices: devices,
       across: across,
+      allowCurrentDsh:
+          current.first.device.host == ref.read(activeHostProvider) &&
+          !current.any((other) => other.id != member.id && other.session != null),
       initial: HiveMemberDraft(
+        session: member.session,
         device: member.device,
         agentId: member.agent.id,
         agentLabel: hiveAgentName(member.agent.id, member.agent.label),
@@ -147,6 +152,8 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
       switch (result) {
         case HiveDraftMemberSaved(:final draft):
           updated[pos] = updated[pos].copyWith(
+            session: draft.session,
+            clearSession: draft.session == null,
             name: draft.name,
             clearName: draft.name == null,
             model: draft.model,
@@ -182,6 +189,9 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
       lockedDevice: !across && current.isNotEmpty ? current.first.device : null,
       defaultCwd: ref.read(agentNewChatCwdProvider),
       existingCounts: counts,
+      allowCurrentDsh:
+          (current.isEmpty || current.first.device.host == ref.read(activeHostProvider)) &&
+          !current.any((member) => member.session != null),
     );
     if (result is! HiveDraftMemberSaved || !mounted) return;
     final draft = result.draft;
@@ -198,6 +208,7 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
           id: _nextId++,
           device: draft.device,
           agent: agent,
+          session: draft.session,
           name: draft.name,
           model: draft.model,
           effort: draft.effort,
@@ -235,13 +246,14 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
     super.dispose();
   }
 
-  /// The room lives on the device of the first member; others on different devices are named with theirs.
+  /// A bound conversation needs its own host even if the original first member was removed.
   Future<void> _start(List<RoomDraftMember> picked, List<RoomDraftMember> starters) async {
     if (_opening) return;
     Feel.press();
     setState(() => _opening = true);
     final navigator = Navigator.of(context), cwd = ref.read(agentNewChatCwdProvider);
-    final home = picked.first.device, active = ref.read(activeHostProvider);
+    final home = picked.where((member) => member.session != null).firstOrNull?.device ?? picked.first.device;
+    final active = ref.read(activeHostProvider);
     final hostId = home.direct ? home.view.id : home.watch!.view.id;
     final far = [for (final member in picked) member.device].where((device) => device != home && device.host == active);
     final starterIds = {for (final member in starters) member.id};
@@ -252,9 +264,10 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
       for (final member in picked)
         RoomMemberSpec(
           agent: specOf(member),
+          session: member.session,
           name: member.name,
           cwd: member.cwd,
-          mode: _modeOf(member),
+          mode: member.session == null ? _modeOf(member) : null,
           model: member.model,
           effort: member.effort,
           first: !_each && starterIds.contains(member.id),

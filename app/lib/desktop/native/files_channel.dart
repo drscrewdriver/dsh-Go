@@ -47,6 +47,26 @@ const _linuxRunnable = {
   '.jar',
 };
 
+/// What macOS would run, install or let change its settings: shown in Finder instead.
+const _macosRunnable = {
+  ..._linuxRunnable,
+  '.app',
+  '.command',
+  '.tool',
+  '.terminal',
+  '.workflow',
+  '.action',
+  '.shortcut',
+  '.pkg',
+  '.mpkg',
+  '.prefpane',
+  '.saver',
+  '.mobileconfig',
+  '.inetloc',
+  '.fileloc',
+  '.webloc',
+};
+
 typedef DesktopOpenCommand = ({String executable, List<String> arguments});
 typedef DesktopProcessRunner = Future<ProcessResult> Function(String executable, List<String> arguments);
 typedef DesktopFileStat = Future<FileStat> Function(String path);
@@ -99,7 +119,8 @@ DesktopOpenCommand desktopOpenCommand(String path, {String? operatingSystem, boo
     return (executable: 'explorer.exe', arguments: [path]);
   }
   if (os == 'macos') {
-    if (_linuxRunnable.contains(ext) || ext == '.app' || ext == '.command') {
+    // An executable without an extension would open in Terminal, running.
+    if (_macosRunnable.contains(ext) || (ext.isEmpty && isExecutable)) {
       return (executable: 'open', arguments: ['-R', path]);
     }
     return (executable: 'open', arguments: [path]);
@@ -141,7 +162,7 @@ Future<Object?> handleFilesChannel(String method, Object? arguments) async {
       final path = args['path'] as String;
       final os = debugFilesOperatingSystem ?? Platform.operatingSystem;
       var isExecutable = false;
-      if (os == 'linux' && _extension(path).isEmpty) {
+      if (os != 'windows' && _extension(path).isEmpty) {
         final stat = await (debugFileStat ?? FileStat.stat)(path);
         isExecutable = stat.type == FileSystemEntityType.file && (stat.mode & 0x49) != 0;
       }
