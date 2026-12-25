@@ -105,6 +105,7 @@
   "porchSharePulseHint": "Solo un latido anónimo, renovado cada día y sin guardar IP",
   "porchHidden": "Ocultarse en inmersión",
   "porchHiddenHint": "Retira tu tarjeta y detiene el latido; tu cuaderno sigue intacto",
+  "porchMailPaused": "El buzón está en pausa. No puedes vincularte ni hacer visitas. Las tarjetas siguen disponibles.",
   "porchFailOffline": "No se puede llegar a la superficie; inténtalo más tarde",
   "porchFailInviteInvalid": "Esto no es un código de vínculo",
   "porchFailInviteExpired": "Este código caducó; pídele otro a tu amigo",

@@ -162,6 +162,25 @@ void main() {
   });
   tearDown(() => UsageBuild.active = wasActive);
 
+  for (final status in [503, 404]) {
+    test('v4 $status backoff survives a restart without losing the sealed day', () async {
+      now = DateTime.utc(2026, 10, 28, 9);
+      final first = await start(platform: 'android', prefs: {UsageStatsController.enabledKey: false});
+      http.reply = status;
+      now = now.add(const Duration(days: 1));
+      await first.comeBack();
+      expect(http.requests, hasLength(1));
+      final original = http.requests.single;
+      final restarted = await start(platform: 'android', prefs: (await stored()).cast<String, Object>());
+      await restarted.comeBack();
+      expect(http.requests, hasLength(1));
+      http.reply = 204;
+      now = now.add(status == 404 ? const Duration(days: 1) : UsageStatsController.retryGap);
+      await restarted.comeBack();
+      expect(http.requests[1], original);
+    });
+  }
+
   test('Android daily activity is on by default; off leaves only that, on the same install id', () async {
     now = DateTime.utc(2026, 10, 28, 9);
     final c = await start(platform: 'android');

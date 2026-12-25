@@ -237,6 +237,15 @@ DESKTOP_WIN=$(jq -r '.assets["windows-x64"].name // empty' "$MANIFEST")
 GH_FILES=()
 for name in "${FILES[@]}"; do [[ "$name" == "$X64" ]] || GH_FILES+=("$name"); done
 
+retain_android() {
+  [[ -z "${R2_LOCAL_PERSIST:-}" && -z "${DL_LOCAL_ROOT:-}" &&
+     "$ORIGIN" == https://go.chimneys.ai && "$DL_BUCKET" == dshgo-dl &&
+     "$DL_BASE_URL" == https://dl.chimneys.ai/ ]] || return 0
+  # The release is already live. A failed archive check must not undo it.
+  CF_ACCOUNT_ID="$ACCOUNT" python3 scripts/retain_android.py "$1" "$FULL" --apply <"$CF_TOKEN_FILE" ||
+    echo "warning: R2 retention incomplete for $1" >&2
+}
+
 # ── Standalone DSH Run channel (dshgo-dl/run/ only; never touches beta/download/GitHub) ──
 if [[ $RUN_MODE == 1 ]]; then
   echo "DSH Run $VERSION ($FULL): ${FILES[*]}"
@@ -400,6 +409,7 @@ sys.stdout.buffer.write(f"{h.hexdigest()} {n}\n".encode())'; }
   got=$(curl -fsS --retry 3 --retry-all-errors "${DL_BASE_URL}run/update.json?publish=$EPOCHSECONDS" | jq -r .version)
   [[ "$got" == "$FULL" ]] || die "${DL_BASE_URL}run/update.json is '$got', not $FULL"
   echo "ok - ${DL_BASE_URL}run/update.json is $FULL"
+  retain_android run
   echo "published DSH Run $VERSION: ${DL_BASE_URL}run/update.json"
   exit 0
 fi
@@ -832,4 +842,6 @@ else
   echo "ok - $ORIGIN/beta (access key) offers $VERSION on $offered"
   check 'page (signed link)' "$ARM64" "$ORIGIN$(jq -r .url <<<"$unlock")"
 fi
+retain_android beta
+if [[ $DL_LATEST == 1 ]]; then retain_android download; fi
 echo "published $VERSION: ${ROUTES[*]}"

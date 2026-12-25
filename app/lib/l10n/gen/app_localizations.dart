@@ -53831,6 +53831,12 @@ abstract class L10n {
   /// **'撤下名片、停掉心跳，手账本照旧留着'**
   String get porchHiddenHint;
 
+  /// No description provided for @porchMailPaused.
+  ///
+  /// In zh, this message translates to:
+  /// **'信箱暂时停用，结契和串门暂停，名片仍可使用。'**
+  String get porchMailPaused;
+
   /// No description provided for @porchFailOffline.
   ///
   /// In zh, this message translates to:

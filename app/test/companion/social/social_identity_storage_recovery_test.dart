@@ -28,13 +28,13 @@ void main() {
   late MockClient client;
   late List<http.Request> requests;
 
-  ProviderContainer open(MemorySecretStore keys) => ProviderContainer(
+  ProviderContainer open(MemorySecretStore keys, {bool paused = false}) => ProviderContainer(
     retry: (_, _) => null,
     overrides: [
       socialIdentityStoreProvider.overrideWithValue(keys),
       socialNowProvider.overrideWithValue(() => now),
       socialClientProvider.overrideWithValue(
-        SocialClient(origin: Uri.parse('https://worker.invalid'), httpClient: client),
+        SocialClient(origin: Uri.parse('https://worker.invalid'), httpClient: client, mailPaused: paused),
       ),
     ],
   );
@@ -113,6 +113,42 @@ void main() {
     root.deleteSync(recursive: true);
   });
 
+  test('a read throttle leaves the send quota available to queued deliveries', () async {
+    client.close();
+    client = MockClient((request) async {
+      requests.add(request);
+      if (request.method == 'GET') {
+        return http.Response('{"error":"rate_limited"}', 429, headers: {'retry-after': '60'});
+      }
+      return http.Response('', 204);
+    });
+    final container = open(oldKeys);
+    addTearDown(container.dispose);
+    final controller = container.read(companionSocialProvider.notifier);
+    await expectLater(controller.sync(), throwsA(isA<SocialClientException>()));
+    await expectLater(controller.sync(), throwsA(isA<SocialClientException>()));
+    expect(requests.map((request) => request.method), ['GET', 'POST']);
+  });
+
+  test('pausing an established mailbox leaves its outbox and journal intact', () async {
+    final paused = open(oldKeys, paused: true);
+    try {
+      final controller = paused.read(companionSocialProvider.notifier);
+      await controller.sync();
+      expect(paused.read(companionSocialProvider).postcards.single.id, 'saved-visit');
+      await expectLater(controller.createInvite(), throwsA(isA<SocialException>()
+          .having((e) => e.failure, 'failure', SocialFailure.mailPaused)));
+      expect(requests, isEmpty);
+    } finally {
+      paused.dispose();
+    }
+
+    final active = open(oldKeys);
+    addTearDown(active.dispose);
+    await active.read(companionSocialProvider.notifier).sync();
+    expect(requests.where((r) => r.method == 'POST' && r.url.path.endsWith('/mail')), hasLength(1));
+  });
+
   test('lost keys open a fresh space and restoring the old keys restores its journal', () async {
     final original = legacy.readAsBytesSync();
     final newKeys = MemorySecretStore();
@@ -129,11 +165,8 @@ void main() {
       expect(state.postcards, isEmpty);
       expect(state.pace.pace, VisitPace.manual);
       expect(state.sharePulse, isTrue);
-      expect(requests, isNotEmpty);
-      expect(
-        requests.every((r) => r.method == 'GET' && r.url.path == '/api/fish/v1/${replacement.fishId}/mail'),
-        isTrue,
-      );
+      // A fresh identity without a signed card cannot have received mail.
+      expect(requests, isEmpty);
       await controller.setPace(const SocialPace(pace: VisitPace.custom, customDays: 5));
 
       container.dispose();

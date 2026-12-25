@@ -106,6 +106,18 @@ void _expectPreserved(_IdentityStore source, String saved) {
 }
 
 void main() {
+  test('official mailbox is paused without disabling a separately deployed relay', () {
+    final official = ProviderContainer(overrides: [
+      whaleIslandOriginProvider.overrideWithValue(Uri.parse(defaultWhaleIslandOrigin)),
+    ]);
+    addTearDown(official.dispose);
+    final custom = ProviderContainer(overrides: [whaleIslandOriginProvider.overrideWithValue(Uri.https('example.org'))]);
+    addTearDown(custom.dispose);
+    expect(official.read(socialClientProvider).requireMailbox, throwsA(isA<SocialException>()
+        .having((e) => e.failure, 'failure', SocialFailure.mailPaused)));
+    expect(custom.read(socialClientProvider).mailPaused, isFalse);
+  });
+
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   const paths = MethodChannel('plugins.flutter.io/path_provider');
   late Directory root;
@@ -189,7 +201,7 @@ void main() {
 
       await controller.sync().timeout(const Duration(seconds: 5));
       expect(container.read(companionSocialProvider).ready, isTrue);
-      expect(gets, 1);
+      expect(gets, 0, reason: 'a restored key without a published card needs no poll');
       _expectPreserved(source, saved);
     } finally {
       container.dispose();

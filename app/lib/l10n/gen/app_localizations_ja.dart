@@ -29533,6 +29533,9 @@ class L10nJa extends L10n {
   String get porchHiddenHint => 'カードを取り下げてハートビートを止めます。手帳はそのまま残ります';
 
   @override
+  String get porchMailPaused => '郵便受けは一時停止中です。ペアリングと訪問はできませんが、名刺は引き続き使えます。';
+
+  @override
   String get porchFailOffline => '海面につながりません。しばらくしてからお試しください';
 
   @override

@@ -11,6 +11,7 @@ import { account, admin, enabled, features, jsonBody, limitBurst, quota, user } 
 import { WORKSHOP_ADMIN_HTML, WORKSHOP_ADMIN_SCRIPT } from './workshop-admin-page';
 import { assetUrl, blobKey, CATEGORIES, encoder, EXPANDED_CAP, id, identity, KINDS, kind, LICENSES, MEMBER_CAP, metadata, PREVIEW_CONTRACT, previewKey, previewUrl, releaseId,
   requireWorkshop as need, sha256, validVersion, text, UPLOAD_CAP, WorkshopError, type PublicPreview, type SubmissionMeta } from './workshop-common';
+import { publicCatalog, publicImage } from './workshop-public-cache';
 import { validatePack } from './workshop-pack';
 import { checkPreviewRequest, derivePreview, validatePublicPng } from './workshop-preview';
 import { emptyInspection, inspectPack, inspectionPage, readPreview } from './workshop-inspection';
@@ -147,10 +148,12 @@ async function previewBytes(env: Env, preview: PublicPreview): Promise<Uint8Arra
   const bytes = await readBounded(object.body, preview.size);
   need(bytes.length === preview.size && await sha256(bytes) === preview.sha256, 'storage_unavailable', 503); return bytes;
 }
-async function servePreview(request: Request, env: Env, preview: PublicPreview): Promise<Response> {
+async function servePreview(request: Request, env: Env, preview: PublicPreview, ctx?: Ctx): Promise<Response> {
   let bytes: Uint8Array | null = null;
   if (request.method === 'HEAD') {
     need(storedAsset(await env.BUCKET.head(previewKey(preview.sha256)), { ...preview, url: preview.path }), 'storage_unavailable', 503);
+  } else if (ctx) {
+    bytes = await publicImage(ctx, new URL(request.url), preview, () => previewBytes(env, preview));
   } else bytes = await previewBytes(env, preview);
   // Images have no Range/304 protocol. Authorization precedes storage even
   // when clients send conditional headers; the body is always this exact PNG.
@@ -194,24 +197,22 @@ async function publicRoute(request: Request, env: Env, ctx: Ctx, url: URL): Prom
   method(request, 'GET', 'HEAD'); await limitBurst(request, env, false, picture ? 'workshop-preview' : 'workshop');
   const flags = features(env), companions = url.pathname === '/market/companions.json';
   if (companions || url.pathname.startsWith('/market/workshop/companion/')) need(flags.companion, 'companion_disabled', 503);
-  const snapshot = await loadState(env);
-  if (url.pathname === '/market/workshop.json' || companions) {
-    const body = JSON.stringify(catalog(snapshot.state, flags, companions)), tag = `"${await sha256(body)}"`;
+  if (picture || url.pathname === '/market/workshop.json' || companions) {
+    const published = companions ? null : await publicCatalog(env, flags, ctx, url);
+    if (picture) {
+      const preview = published!.previews.get(url.pathname);
+      need(preview, 'not_found', 404);
+      return servePreview(request, env, preview, ctx);
+    }
+    const body = published?.body ?? JSON.stringify(catalog((await loadState(env)).state, flags, true));
+    const tag = published?.tag ?? `"${await sha256(body)}"`;
     const headers = { ...COMMON, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache, must-revalidate', ETag: tag };
     if (matchesEtag(request.headers.get('If-None-Match'), tag)) return new Response(null, { status: 304, headers });
     return new Response(request.method === 'HEAD' ? null : body, { headers: { ...headers, 'Content-Length': String(encoder.encode(body).length) } });
   }
-  if (picture) {
-    const state = snapshot.state, byId = new Map(state.submissions.map(s => [s.submissionId, s]));
-    const submission = state.current.map(sid => byId.get(sid)).find(s => s?.preview?.path === url.pathname);
-    need(submission?.status === 'approved' && submission.preview, 'not_found', 404);
-    const key = releaseId(submission.metadata), release = state.releases.find(r => releaseId(r) === key);
-    need(release && release.sha256 === submission.metadata.sha256 && release.size === submission.metadata.size &&
-      !state.withdrawn.some(w => releaseId(w) === key), 'not_found', 404);
-    return servePreview(request, env, submission.preview);
-  }
   const match = /^\/market\/workshop\/(pet|companion|theme)\/([^/]+)\/([^/]+)\/([a-f0-9]{64})\.zip$/.exec(url.pathname);
   need(match, 'not_found', 404);
+  const snapshot = await loadState(env);
   const s = snapshot.state.current.map(sid => find(snapshot.state, sid)).find(s => assetUrl(s.metadata) === url.pathname);
   need(s, 'not_found', 404);
   const response = await serveBlob(request, env, ctx, s.metadata);

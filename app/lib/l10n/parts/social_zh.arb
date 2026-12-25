@@ -131,6 +131,7 @@
   "porchSharePulseHint": "只发匿名心跳，每天换号，不记 IP",
   "porchHidden": "深潜隐身",
   "porchHiddenHint": "撤下名片、停掉心跳，手账本照旧留着",
+  "porchMailPaused": "信箱暂时停用，结契和串门暂停，名片仍可使用。",
   "porchFailOffline": "连不上海面，稍后再试",
   "porchFailInviteInvalid": "这不是结契码",
   "porchFailInviteExpired": "这个结契码过期了，请朋友再发一个",

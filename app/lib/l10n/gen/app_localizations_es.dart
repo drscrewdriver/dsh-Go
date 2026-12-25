@@ -31253,6 +31253,10 @@ class L10nEs extends L10n {
   String get porchHiddenHint => 'Retira tu tarjeta y detiene el latido; tu cuaderno sigue intacto';
 
   @override
+  String get porchMailPaused =>
+      'El buzón está en pausa. No puedes vincularte ni hacer visitas. Las tarjetas siguen disponibles.';
+
+  @override
   String get porchFailOffline => 'No se puede llegar a la superficie; inténtalo más tarde';
 
   @override

@@ -46,13 +46,21 @@ class _CountingController extends FakeSocialController {
   }
 }
 
+SocialStore _previouslyPublishedStore() {
+  final db = sqlite3.openInMemory();
+  final store = SocialStore(db);
+  // A handoff clears the card but keeps the previous publication timestamp.
+  db.execute('UPDATE roster SET last_signed=1');
+  return store;
+}
+
 ProviderContainer _roomContainer(CompanionSocialController controller, http.Client httpClient) => ProviderContainer(
   overrides: [
     companionSocialProvider.overrideWith(() => controller),
     socialIdentityStoreProvider.overrideWithValue(MemorySecretStore()),
     socialPulseCadenceProvider.overrideWithValue(SocialPulseCadence(() => Duration.zero)),
     socialStoreProvider.overrideWith((ref) async {
-      final store = SocialStore(sqlite3.openInMemory());
+      final store = _previouslyPublishedStore();
       ref.onDispose(store.close);
       return store;
     }),
@@ -79,10 +87,38 @@ class _HeldDrafter implements SocialCardDrafter {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('read throttling honors Retry-After without using the outbound quota', () async {
+    final self = await SocialIdentity.load(MemorySecretStore());
+    var now = 0;
+    var gets = 0;
+    final httpClient = MockClient((request) async {
+      gets++;
+      if (gets == 1) return http.Response('{"error":"rate_limited"}', 429, headers: {'retry-after': '60'});
+      return http.Response('{"frames":[]}', 200);
+    });
+    addTearDown(httpClient.close);
+    final client = SocialClient(
+      origin: Uri.parse('https://worker.invalid'),
+      httpClient: httpClient,
+      retryNowMilliseconds: () => now,
+    );
+    final limited = throwsA(
+      isA<SocialClientException>().having((e) => e.failure, 'failure', SocialFailure.rateLimited),
+    );
+    await expectLater(client.fetchMail(self), limited);
+    now = 59999;
+    await expectLater(client.fetchMail(self), limited);
+    expect(gets, 1);
+    expect(client.mailCoolingDown, isFalse);
+    now++;
+    expect(await client.fetchMail(self), isEmpty);
+    expect(gets, 2);
+  });
+
   test('overlapping syncs share a draft while a later sync can still fetch mail', () async {
     SharedPreferences.setMockInitialValues({'companion_identity_owner': 'A'});
     final now = DateTime(2026, 12, 9, 10);
-    final store = SocialStore(sqlite3.openInMemory());
+    final store = _previouslyPublishedStore();
     addTearDown(store.close);
     final drafter = _HeldDrafter();
     addTearDown(() {

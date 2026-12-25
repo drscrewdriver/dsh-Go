@@ -8951,6 +8951,7 @@
   "porchSharePulseHint": "匿名のハートビートのみ送信。IDは毎日更新され、IPは記録しません",
   "porchHidden": "潜水して身を隠す",
   "porchHiddenHint": "カードを取り下げてハートビートを止めます。手帳はそのまま残ります",
+  "porchMailPaused": "郵便受けは一時停止中です。ペアリングと訪問はできませんが、名刺は引き続き使えます。",
   "porchFailOffline": "海面につながりません。しばらくしてからお試しください",
   "porchFailInviteInvalid": "有効なペアリングコードではありません",
   "porchFailInviteExpired": "このペアリングコードは期限切れです。友達に新しいコードをもらってください",

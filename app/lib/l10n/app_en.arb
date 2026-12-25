@@ -8951,6 +8951,7 @@
   "porchSharePulseHint": "One anonymous heartbeat, renewed daily, no IP kept",
   "porchHidden": "Dive out of sight",
   "porchHiddenHint": "Takes down your card and stops the heartbeat; your journal stays",
+  "porchMailPaused": "Mailbox service is paused. Pairing and visits are unavailable. Cards still work.",
   "porchFailOffline": "Can't reach the surface — try again later",
   "porchFailInviteInvalid": "That isn't a pairing code",
   "porchFailInviteExpired": "This code has expired — ask your friend for a new one",

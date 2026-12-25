@@ -29584,6 +29584,9 @@ class L10nKo extends L10n {
   String get porchHiddenHint => '명함을 내리고 하트비트를 멈춰요. 다이어리는 그대로 남아요';
 
   @override
+  String get porchMailPaused => '우편함이 일시 중지되어 연결과 방문을 할 수 없습니다. 명함은 계속 사용할 수 있습니다.';
+
+  @override
   String get porchFailOffline => '수면에 연결할 수 없어요. 잠시 후 다시 시도해 주세요';
 
   @override

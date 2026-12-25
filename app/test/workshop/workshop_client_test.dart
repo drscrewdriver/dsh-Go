@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:dsh_app/update/update_http.dart';
 import 'package:dsh_app/workshop/workshop_client.dart';
 import 'package:dsh_app/workshop/workshop_http.dart';
@@ -61,6 +62,47 @@ void main() {
       token: 'synthetic_test_token', disclosureAccepted: true);
   });
   tearDown(() => temp.deleteSync(recursive: true));
+
+  test('cover downloads coalesce, survive restart only after validation, and stop on withdrawal', () async {
+    final bytes = [1, 2, 3], digest = sha256.convert(bytes).toString();
+    final meta = {...workshopMeta(), 'previewSource': 'pet-idle'};
+    final entry = {...workshopEntryJson(metadata: meta), 'preview': {
+      'sha256': digest, 'size': 3, 'width': 1, 'height': 1,
+      'path': '/market/workshop/pet/cat/1.0.0/${meta['sha256']}/preview/$digest.png',
+    }};
+    var calls = 0;
+    var published = true;
+    http.route = (_, url, _, _) {
+      if (url.path.endsWith('.png')) {
+        calls++;
+        return UpdateHttpResponse(status: 200, body: Stream.value(bytes));
+      }
+      return workshopJsonResponse(workshopCatalogJson(entries: [if (published) entry]));
+    };
+    final image = (await client.catalog()).catalog.entries.single.preview!;
+    final both = await Future.wait([client.previews.load(image), client.previews.load(image)]);
+    expect(both, [bytes, bytes]);
+    expect(http.requests.last.url, workshopTestOrigin.resolve(image.path));
+    expect(http.requests.last.headers, isEmpty);
+    expect(calls, 1);
+    final next = WorkshopClient(origin: client.origin, http: http, cacheFile: client.cacheFile);
+    await next.cachedCatalog();
+    expect(await next.previews.load(image), isNull);
+    await next.catalog();
+    expect(await next.previews.load(image), bytes);
+    expect(calls, 1);
+    final file = File('${next.previews.directory.path}/$digest.png');
+    await file.writeAsBytes([4, 5, 6]);
+    expect(await next.previews.load(image), bytes);
+    expect(calls, 2);
+    published = false;
+    await next.catalog();
+    expect(await next.previews.load(image), isNull);
+    expect(await client.previews.load(image), isNull);
+    expect(calls, 2);
+    await next.previews.prune();
+    expect(await file.exists(), isFalse);
+  });
 
   test('cachedCatalog returns no view for a missing cache without making an HTTP request', () async {
     expect(await client.cachedCatalog(), isNull);

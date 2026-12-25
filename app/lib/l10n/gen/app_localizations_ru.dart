@@ -32154,6 +32154,10 @@ class L10nRu extends L10n {
   String get porchHiddenHint => 'Скрывает визитку и останавливает сигналы; альбом сохраняется';
 
   @override
+  String get porchMailPaused =>
+      'Почта приостановлена. Знакомства и визиты временно недоступны. Карточки по-прежнему работают.';
+
+  @override
   String get porchFailOffline => 'Не удаётся выйти на поверхность — попробуй позже';
 
   @override

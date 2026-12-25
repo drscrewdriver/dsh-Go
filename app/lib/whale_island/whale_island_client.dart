@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../state/public_count_cache.dart';
 import 'whale_island_dna.dart';
 
 const defaultWhaleIslandOrigin = 'https://go.chimneys.ai';
@@ -239,5 +240,6 @@ final whaleIslandClientProvider = Provider<WhaleIslandClient>((ref) {
 });
 
 final whaleIslandTotalClaimedProvider = FutureProvider<int?>((ref) {
-  return ref.watch(whaleIslandClientProvider).fetchTotalClaimed();
+  final client = ref.watch(whaleIslandClientProvider);
+  return publicCount(client.statsUri, const Duration(minutes: 15), client.fetchTotalClaimed);
 });

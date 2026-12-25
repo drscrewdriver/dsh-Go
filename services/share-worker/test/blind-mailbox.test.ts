@@ -46,6 +46,7 @@ class Storage extends SqliteDoStorage {
     put: (k: string, v: unknown) => this.db.prepare('INSERT OR REPLACE INTO kv VALUES (?,?)').run(k, JSON.stringify(v)),
     delete: (k: string) => this.db.prepare('DELETE FROM kv WHERE k=?').run(k),
   };
+  async getAlarm() { return this.alarm; }
   async setAlarm(at: number) { this.alarm = at; }
   async deleteAll() {
     this.db.exec('DELETE FROM kv; DROP TABLE IF EXISTS frame_sources; DROP TABLE IF EXISTS frames; DROP TABLE IF EXISTS seen');
@@ -358,7 +359,7 @@ describe('mail frame alarm scans', () => {
 
         const first = await capture(await signed());
         expect(first).toEqual({
-          status: 200, alarm: expectedAlarm, minScans: 1, expiryScans: 2,
+          status: 200, alarm: expectedAlarm + HOUR, minScans: 1, expiryScans: 2,
           frames: [], body: { frames: [] }, cache: 'no-store',
           seen: [{ sig: expect.any(String), until: expectedAlarm }],
           sources: [], lookups: [first.seen[0]?.sig],
@@ -379,6 +380,7 @@ describe('mail frame alarm scans', () => {
         const coldReplay = await capture(await signed());
         expect(coldReplay).toEqual({
           ...first,
+          alarm: expectedAlarm,
           status: 401,
           body: { error: 'bad_signature' },
           minScans: 1,
@@ -705,7 +707,65 @@ describe('fish cards and blind mail', () => {
     const response = await get();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ frames: [] });
-    expect(storage.alarm).toBe(START + FIVE_MIN + 1);
+    expect(storage.alarm).toBe(START + FIVE_MIN + 1 + HOUR);
+  });
+
+  it('shares one sweep across twenty empty polls and cold starts, without replaying a read against new mail', async () => {
+    const { fish, call, boxes, post } = setup();
+    const box = boxes.entry(fish.id);
+    const armed = vi.spyOn(box.storage, 'setAlarm');
+    box.storage.db.exec(`
+      CREATE TABLE seen (sig TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID;
+      CREATE INDEX seen_until ON seen(until);
+    `);
+    for (let i = 0; i < 20; ++i) {
+      boxes.restart(fish.id);
+      vi.setSystemTime(START + i * 180_000);
+      const read = fish.signed('GET', 'mail');
+      expect(await (await call(read.clone())).json()).toEqual({ frames: [] });
+      expect(box.storage.db.prepare('SELECT count(*) AS n FROM seen').get()).toEqual({ n: Math.min(i + 1, 2) });
+    }
+    expect(box.storage.db.prepare("SELECT name FROM sqlite_schema WHERE name='seen_until'").get()).toBeUndefined();
+    expect(armed).toHaveBeenCalledTimes(1);
+    expect(box.storage.alarm).toBe(START + HOUR + FIVE_MIN + 1);
+    const replay = fish.signed('GET', 'mail');
+    expect((await post(Uint8Array.of(42))).status).toBe(204);
+    boxes.restart(fish.id);
+    await expectError(await call(replay), 401, 'bad_signature');
+    vi.setSystemTime(START + HOUR + FIVE_MIN + 1);
+    await box.object.alarm();
+    expect(box.storage.db.prepare('SELECT COUNT(*) AS n FROM seen').get()).toEqual({ n: 0 });
+    expect((await (await call(fish.signed('GET', 'mail'))).json()).frames).toHaveLength(1);
+  });
+
+  it('continues batching after a sweep while the owner stays online', async () => {
+    const { fish, boxes, get } = setup();
+    await get();
+    const box = boxes.entry(fish.id);
+    const wake = box.storage.alarm!;
+    vi.setSystemTime(wake - 1000);
+    expect((await get()).status).toBe(200);
+    expect(box.storage.alarm).toBe(wake);
+    vi.setSystemTime(wake);
+    box.storage.alarm = null;
+    await box.object.alarm();
+    expect(box.storage.alarm).toBe(wake - 1000 + FIVE_MIN + 1 + HOUR);
+  });
+
+  it('cleans up an abandoned empty box and limits only authenticated polling bursts', async () => {
+    const { fish, call, boxes, burst, get } = setup();
+    await expectError(await call(new Request(ORIGIN + fish.path('mail'))), 401, 'bad_signature');
+    expect(burst.keys).toHaveLength(0);
+    burst.allow = 0;
+    await expectError(await get(), 429, 'rate_limited', 60);
+    expect(boxes.objects.size).toBe(0);
+    burst.allow = Infinity;
+    expect((await get()).status).toBe(200);
+    const box = boxes.entry(fish.id);
+    vi.setSystemTime(box.storage.alarm!);
+    await box.object.alarm();
+    expect(box.storage.alarm).toBe(null);
+    expect(box.storage.db.prepare("SELECT name FROM sqlite_schema WHERE name='seen'").get()).toBeUndefined();
   });
 
   it('rearms a consumed alarm at the same deadline after the clock moves backward', async () => {
@@ -738,7 +798,8 @@ describe('fish cards and blind mail', () => {
 
   it.each(['MIN', 'setAlarm'] as const)('recovers an earlier deadline after %s fails before a replay', async failure => {
     let now = START;
-    const { fish, call, boxes } = setup(() => now);
+    const { fish, call, boxes, post } = setup(() => now);
+    expect((await post(Uint8Array.of(7))).status).toBe(204);
     const future = fish.signed('GET', 'mail', undefined, START + FIVE_MIN);
     expect((await call(future.clone())).status).toBe(200);
     const { storage } = boxes.entry(fish.id);

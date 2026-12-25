@@ -9,6 +9,24 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../chat/support/harness.dart';
 import 'social_fakes.dart';
 
+class _PollingPair extends FakeSocialController {
+  _PollingPair(this.expired) : super(sampleSocialState(empty: true));
+
+  final bool expired;
+  int polls = 0;
+
+  @override
+  Future<void> sync() async {
+    polls++;
+  }
+
+  @override
+  Future<SocialInvite> createInvite() async {
+    final invite = await super.createInvite();
+    return expired ? SocialInvite(link: invite.link, expiresAt: DateTime(2000)) : invite;
+  }
+}
+
 /// The store is busy the first time she confirms a pairing.
 class _BusyOnce extends FakeSocialController {
   _BusyOnce() : super(sampleSocialState());
@@ -46,6 +64,35 @@ Future<void> _openIncoming(WidgetTester tester, FakeSocialController social) asy
 }
 
 void main() {
+  for (final expired in [false, true]) {
+    testWidgets('fast polling only while a live code is visible (expired: $expired)', (tester) async {
+      final social = _PollingPair(expired);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpWidget(
+        testApp(
+          Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(onPressed: () => showPairSheet(context), child: const Text('open')),
+            ),
+          ),
+          overrides: [companionSocialProvider.overrideWith(() => social)],
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      expect(social.polls, expired ? 0 : 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      try {
+        await tester.pump(const Duration(seconds: 10));
+        expect(social.polls, expired ? 0 : 1);
+      } finally {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('scanning asks her to wear the draft before pairing', (tester) async {
     final social = FakeSocialController(sampleSocialState(published: false, empty: true));
     await tester.pumpWidget(

@@ -512,6 +512,7 @@ class RealCompanionSocialController extends CompanionSocialController {
 
   @override
   Future<SocialInvite?> createInvite() => _ordered<SocialInvite?>(() async {
+    _client.requireMailbox();
     final epoch = _rosterEpoch;
     final generation = _db.rosterGeneration;
     _published();
@@ -533,6 +534,7 @@ class RealCompanionSocialController extends CompanionSocialController {
 
   @override
   Future<SocialPendingPair?> acceptInvite(String text) async {
+    _client.requireMailbox();
     final code = SocialInviteCode.fromText(text);
     final withdrawals = _withdrawals[code?.fishId] ?? 0;
     return _ordered<SocialPendingPair?>(() async {
@@ -606,11 +608,28 @@ class RealCompanionSocialController extends CompanionSocialController {
     } on SocialException catch (e) {
       pending = e;
     }
+    // Card hosting remains independent. Leave mail, acknowledgements and
+    // pending visits intact until the relay accepts delivery again.
+    if (_client.mailPaused) {
+      if (pending != null) throw pending;
+      return;
+    }
     final delayed = <String>{};
     // Read before anything expires: a reply the relay took in time still
     // counts when she reopens the app after the visit's deadline.
     final readStartedAt = _now;
-    final frames = await _client.fetchMail(_self);
+    // No invite or pairing is possible before the first signed card. Keep
+    // polling after a handoff or withdrawal, including for legacy neighbors.
+    final canReceive = _db.lastPublishedAtMs != null || state.neighbors.isNotEmpty || state.pendingPairs.isNotEmpty;
+    final List<SocialMailFrame> frames;
+    try {
+      frames = canReceive ? await _client.fetchMail(_self) : const <SocialMailFrame>[];
+    } on SocialClientException catch (e) {
+      // A read throttle must not hold up already queued deliveries. Do not
+      // advance dialogue deadlines without receiving the inbox first.
+      if (e.failure == SocialFailure.rateLimited) await _drainOutbox();
+      rethrow;
+    }
     final ack = <String>[];
     for (final item in frames) {
       _checkLive();
@@ -644,6 +663,7 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   Future<SocialException?> _drainOutbox({Set<String>? delayed}) async {
+    if (_client.mailPaused) return null;
     SocialException? first;
     delayed ??= <String>{};
     for (final item in _db.pendingMail()) {
@@ -821,6 +841,7 @@ class RealCompanionSocialController extends CompanionSocialController {
   /// [wanted], for an automatic outing, is asked once the lookups are done:
   /// the pace may have changed while they were out.
   Future<void> _depart(String fishId, VisitGift gift, String? note, {bool Function()? wanted}) async {
+    _client.requireMailbox();
     final epoch = _rosterEpoch;
     _render();
     if (_outing != null || _dialogueOuting != null) throw const SocialException(SocialFailure.outingUnderway);
@@ -1145,7 +1166,7 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   void _resumeDialogues() {
-    if (!_isCurrent(null)) return;
+    if (!_isCurrent(null) || _client.mailPaused) return;
     if (_dialogues != null) {
       _resumeAgain = true;
       return;
@@ -1556,6 +1577,7 @@ class RealCompanionSocialController extends CompanionSocialController {
 
   @override
   Future<void> retryVisit({String? visitId}) => _local(() async {
+    _client.requireMailbox();
     final failed = _failedDialogueTurns.length;
     _failedDialogueTurns.removeWhere((turn) => visitId == null || _db.visit(turn.$1)?.id == visitId);
     if (_failedDialogueTurns.length == failed) return;

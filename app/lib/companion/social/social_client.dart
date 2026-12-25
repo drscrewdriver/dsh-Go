@@ -27,6 +27,7 @@ class SocialClient {
   SocialClient({
     required this.origin,
     required this.httpClient,
+    this.mailPaused = false,
     this.codec = const SocialCardCodec(),
     DateTime Function()? now,
     int Function()? retryNowMilliseconds,
@@ -34,15 +35,23 @@ class SocialClient {
        _retryNowMilliseconds = retryNowMilliseconds ?? _defaultRetryClock(now ?? DateTime.now);
 
   final Uri origin;
+  final bool mailPaused;
+
+  void requireMailbox() {
+    if (mailPaused) throw const SocialException(SocialFailure.mailPaused);
+  }
+
   final http.Client httpClient;
   final SocialCardCodec codec;
   final DateTime Function() _now;
   final int Function() _retryNowMilliseconds;
   int? _lastSignatureTime;
   int? _mailRetryAtMs;
+  int? _readRetryAtMs;
 
-  bool get mailCoolingDown {
-    final until = _mailRetryAtMs;
+  bool get mailCoolingDown => _coolingDown(_mailRetryAtMs);
+
+  bool _coolingDown(int? until) {
     if (until == null) return false;
     final now = _retryNowMilliseconds();
     return now != -1 && now < until;
@@ -87,6 +96,7 @@ class SocialClient {
   }
 
   Future<void> postMail(String fishId, Uint8List frame) async {
+    requireMailbox();
     if (frame.length > maxSocialMailBytes) {
       throw ArgumentError('The mail frame exceeds the transport limit.');
     }
@@ -94,6 +104,10 @@ class SocialClient {
   }
 
   Future<List<SocialMailFrame>> fetchMail(SocialIdentity self) async {
+    requireMailbox();
+    if (_coolingDown(_readRetryAtMs)) {
+      throw const SocialClientException(SocialFailure.rateLimited, 'rate_limited');
+    }
     final response = await _request('GET', '${_fishPath(self.fishId)}/mail', self: self);
     final raw = _json(response);
     final frames = raw is Map ? raw['frames'] : null;
@@ -125,6 +139,7 @@ class SocialClient {
   }
 
   Future<void> ackMail(SocialIdentity self, List<String> ids) async {
+    requireMailbox();
     if (ids.isEmpty) return;
     await _request(
       'POST',
@@ -165,7 +180,7 @@ class SocialClient {
     return time;
   }
 
-  void _rememberMailRetryAfter(http.Response response) {
+  void _rememberMailRetryAfter(http.Response response, String method) {
     final seconds = int.tryParse(response.headers['retry-after'] ?? '', radix: 10);
     if (seconds == null || seconds <= 0) return;
     final now = _retryNowMilliseconds();
@@ -173,7 +188,11 @@ class SocialClient {
     if (now == -1) return;
     // Cap each relay hint at one hour.
     final until = now + Duration(seconds: seconds > 3600 ? 3600 : seconds).inMilliseconds;
-    if (_mailRetryAtMs == null || until > _mailRetryAtMs!) _mailRetryAtMs = until;
+    if (method == 'GET') {
+      if (_readRetryAtMs == null || until > _readRetryAtMs!) _readRetryAtMs = until;
+    } else if (_mailRetryAtMs == null || until > _mailRetryAtMs!) {
+      _mailRetryAtMs = until;
+    }
   }
 
   Future<http.Response> _request(
@@ -219,7 +238,7 @@ class SocialClient {
     }
     // Only this phone's own sending quota holds back every letter; a full
     // mailbox is one neighbor's, and the others still go out.
-    if (code == 'rate_limited' && method == 'POST' && path.endsWith('/mail')) _rememberMailRetryAfter(response);
+    if (code == 'rate_limited' && path.endsWith('/mail')) _rememberMailRetryAfter(response, method);
     final failure = switch (code) {
       'rate_limited' || 'mailbox_full' => SocialFailure.rateLimited,
       'not_found' => SocialFailure.neighborGone,
@@ -234,5 +253,6 @@ class SocialClient {
 final socialClientProvider = Provider<SocialClient>((ref) {
   final client = http.Client();
   ref.onDispose(client.close);
-  return SocialClient(origin: ref.watch(whaleIslandOriginProvider), httpClient: client);
+  final origin = ref.watch(whaleIslandOriginProvider);
+  return SocialClient(origin: origin, httpClient: client, mailPaused: origin.host == Uri.parse(defaultWhaleIslandOrigin).host);
 });

@@ -30875,6 +30875,9 @@ class L10nEn extends L10n {
   String get porchHiddenHint => 'Takes down your card and stops the heartbeat; your journal stays';
 
   @override
+  String get porchMailPaused => 'Mailbox service is paused. Pairing and visits are unavailable. Cards still work.';
+
+  @override
   String get porchFailOffline => 'Can\'t reach the surface — try again later';
 
   @override

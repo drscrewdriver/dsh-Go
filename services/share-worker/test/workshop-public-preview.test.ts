@@ -3,13 +3,13 @@ import { workshop } from '../src/workshop';
 import { WorkshopArchive } from '../src/workshop-archive';
 import { assetUrl, metadata, PREVIEW_CONTRACT, previewKey, previewUrl, type SubmissionMeta } from '../src/workshop-common';
 import { STATE_KEY } from '../src/workshop-state';
-import { makeCtx, makeEnv } from './fakes';
+import { FakeCache, makeCtx, makeEnv } from './fakes';
 import { PetBucket } from './pet-market-fakes';
 import { companion, metaFor, pet, petManifest, png, zip } from './workshop-fixtures';
 
 const API = '/api/workshop/v1';
 beforeEach(() => { vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ id: 42, login: 'synthetic-preview-author' }))); });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function setup() {
   const bucket = new PetBucket(), f = makeEnv({ BUCKET: bucket as unknown as R2Bucket });
   const call = (path: string, method = 'GET', body?: object | Uint8Array, admin = false, headers: Record<string, string> = {}) => workshop(new Request('https://example.org' + path, {
@@ -97,6 +97,52 @@ it('returns authorized full PNG and HEAD despite Range/conditional headers and r
   expect(head.status).toBe(200); expect(head.headers.get('Content-Length')).toBe(String(p.size)); expect(await head.text()).toBe('');
   expect((await f.call(p.path, 'POST')).status).toBe(405);
 });
+it('revalidates the public catalog before reusing verified PNGs and never serves stale on failure', async () => {
+  const f = setup(), item = await f.publish(), p = item.submission.preview;
+  const cache = new FakeCache();
+  vi.stubGlobal('caches', { open: async () => cache });
+  const get = vi.spyOn(f.bucket, 'get');
+  const first = await f.call(p.path), second = await f.call(p.path);
+  expect(first.status).toBe(200); expect(second.status).toBe(200);
+  expect(await second.arrayBuffer()).toEqual(await first.arrayBuffer());
+  expect(get.mock.calls.map(([key]) => key)).toEqual([STATE_KEY, previewKey(p.sha256), STATE_KEY]);
+  expect(get.mock.calls[2][1].onlyIf.get('If-None-Match')).toBe((await f.bucket.head(STATE_KEY))!.httpEtag);
+  get.mockRejectedValueOnce(new Error('synthetic outage'));
+  expect((await f.call(p.path)).status).toBe(503);
+  expect((await f.call(privatePath(item.sid), 'GET', undefined, true)).status).toBe(200);
+  expect(get.mock.calls.filter(([key]) => key === previewKey(p.sha256))).toHaveLength(2);
+  expect((await f.withdraw(item.sid)).status).toBe(200);
+  expect((await f.call(p.path)).status).toBe(404);
+  f.bucket.objects.delete(STATE_KEY);
+  expect((await f.call(p.path)).status).toBe(404);
+});
+
+it('shares only public data across cold starts and treats a corrupt PNG as a miss', async () => {
+  const f = setup(), item = await f.publish(), p = item.submission.preview;
+  const cache = new FakeCache();
+  vi.stubGlobal('caches', { open: async () => cache });
+  const cold = async () => {
+    const context = makeCtx(), bucket = new Proxy(f.bucket, {});
+    const r = await workshop(new Request('https://example.org' + p.path), { ...f.env, BUCKET: bucket as unknown as R2Bucket }, context.ctx);
+    await context.settle();
+    return r;
+  };
+  const first = await cold();
+  expect(first.status).toBe(200);
+  const before = f.bucket.gets.length;
+  expect(await (await cold()).arrayBuffer()).toEqual(await first.arrayBuffer());
+  expect(f.bucket.gets.slice(before).map(g => g.key)).toEqual([STATE_KEY]);
+  expect(cache.puts).toBe(2);
+  for (const [key, row] of cache.entries) {
+    if (key.endsWith(p.sha256)) row.bytes[0] ^= 1;
+    else expect(new TextDecoder().decode(row.bytes)).not.toContain('synthetic-preview-author');
+  }
+  expect((await cold()).status).toBe(200);
+  expect(cache.puts).toBe(3);
+  expect((await f.withdraw(item.sid)).status).toBe(200);
+  expect((await cold()).status).toBe(404);
+});
+
 it('requires the current descriptor and both archive/version path identities before reading the image', async () => {
   const f = setup(), item = await f.publish(), p = item.submission.preview, before = f.bucket.gets.length;
   for (const path of [p.path.replace(item.meta.sha256, 'a'.repeat(64)), p.path.replace('/1.0.0/', '/1.0.1/'), p.path.replace('/sample/', '/another/'), p.path.replace(p.sha256 + '.png', 'b'.repeat(64) + '.png')]) {

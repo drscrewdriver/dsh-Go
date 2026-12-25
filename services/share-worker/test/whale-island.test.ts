@@ -470,6 +470,25 @@ describe('POST /api/island/claim and GET /api/island/stats', () => {
     expect(registryNs.getInstance().storage.sql.exec('SELECT * FROM islands').toArray()).toHaveLength(1);
   });
 
+  it('reuses public totals only for their remaining lifetime and within one registry', async () => {
+    const { env, registryNs } = makeRegistryEnv(), get = vi.spyOn(registryNs, 'get');
+    const stats = () => whaleIslandStats(new Request(`${ORIGIN}/api/island/stats`), env);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(T0);
+    try {
+      expect((await stats()).status).toBe(200);
+      now.mockReturnValue(T0 + 20_000);
+      expect((await stats()).headers.get('Cache-Control')).toBe('public, max-age=10');
+      expect(get).toHaveBeenCalledTimes(1);
+      const other = makeRegistryEnv();
+      const fetchOther = vi.spyOn(other.registryNs, 'get');
+      await whaleIslandStats(new Request(`${ORIGIN}/api/island/stats`), other.env);
+      expect(fetchOther).toHaveBeenCalledOnce();
+      now.mockReturnValue(T0 + 30_000);
+      await stats();
+      expect(get).toHaveBeenCalledTimes(2);
+    } finally { now.mockRestore(); }
+  });
+
   it('assigns sequential serial numbers, enforces idempotency on repeat claims, and refreshes renamed handles', async () => {
     const { env, registryNs } = makeRegistryEnv();
     let now = T0;

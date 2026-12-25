@@ -454,6 +454,7 @@ export async function claimWhaleIsland(
     stage = 'decode';
     const payload = await res.json<RegistryClaim>();
     if (!res.ok) return json(res.status, payload);
+    islandTotals.delete(ns);
     if (typeof fishId !== 'string') return json(res.status, payload);
     const claim: WhaleIslandClaimResponse = { ...payload, fishId };
     if (env.ISLAND_ATTEST_KEY) {
@@ -472,6 +473,8 @@ export async function claimWhaleIsland(
   }
 }
 
+// Share only the public count, within its existing 30-second freshness window.
+const islandTotals = new WeakMap<DurableObjectNamespace, { payload: WhaleIslandStatsResponse; expires: number }>();
 export async function whaleIslandStats(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'GET') {
     return json(405, { error: 'method_not_allowed' }, { Allow: 'GET' });
@@ -480,6 +483,11 @@ export async function whaleIslandStats(request: Request, env: Env): Promise<Resp
   if (!ns) return json(503, { error: 'registry_unavailable' });
 
   try {
+    const cached = islandTotals.get(ns), now = Date.now();
+    if (cached && now < cached.expires) {
+      const ttl = Math.floor((cached.expires - now) / 1000);
+      return json(200, cached.payload, { 'Cache-Control': `public, max-age=${ttl}` });
+    }
     const stub = ns.get(ns.idFromName(REGISTRY_OBJECT_NAME));
     const res = await stub.fetch('https://whale-island-registry/stats', { method: 'GET' });
     if (!res.ok) {
@@ -487,6 +495,7 @@ export async function whaleIslandStats(request: Request, env: Env): Promise<Resp
       return json(503, { error: 'registry_unavailable' });
     }
     const payload = (await res.json()) as WhaleIslandStatsResponse;
+    islandTotals.set(ns, { payload, expires: now + 30_000 });
     return json(200, payload, { 'Cache-Control': 'public, max-age=30' });
   } catch (e) {
     console.error('whale-island stats failed', e instanceof Error ? e.name : 'error');

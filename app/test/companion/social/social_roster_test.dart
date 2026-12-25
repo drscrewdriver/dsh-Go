@@ -247,10 +247,9 @@ void main() {
       final totals = [phone.replies.calls.length];
       final pollErrors = <Object?>[];
       for (var poll = 0; poll < 2; poll++) {
-        final gets = phone.inboxGets;
         pollErrors.add(await phone.actions.sync().then<Object?>((_) => null, onError: (Object error) => error));
         totals.add(phone.replies.calls.length);
-        expect(phone.inboxGets, gets + 1);
+        expect(phone.inboxGets, 0, reason: 'an unpublished draft has no mail to collect');
       }
       expect(
         totals,
@@ -304,10 +303,9 @@ void main() {
     final totals = [phone.replies.calls.length];
     final pollErrors = <Object?>[];
     for (var poll = 0; poll < 2; poll++) {
-      final gets = phone.inboxGets;
       pollErrors.add(await phone.actions.sync().then<Object?>((_) => null, onError: (Object error) => error));
       totals.add(phone.replies.calls.length);
-      expect(phone.inboxGets, gets + 1);
+      expect(phone.inboxGets, 0, reason: 'an unpublished draft has no mail to collect');
     }
     expect(
       totals,

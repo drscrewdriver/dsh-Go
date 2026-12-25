@@ -3225,8 +3225,11 @@ void main() {
         expect(secrets.identityReads, greaterThan(0));
         expect(storeOpens, 1);
         expect(modelCallbacks, 0);
-        expect(inboxGets, greaterThan(0));
+        expect(inboxGets, 0, reason: 'a fresh room stays local until its first publication');
         expect(phone.state.ready, isTrue);
+        await phone.publish();
+        await actions.sync();
+        expect(inboxGets, 1);
       }
     });
   }

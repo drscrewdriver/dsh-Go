@@ -115,7 +115,7 @@ void main() {
 
       await controller.sync().timeout(const Duration(seconds: 5));
       expect(container.read(companionSocialProvider).ready, isTrue);
-      expect(inboxGets, 1);
+      expect(inboxGets, 0, reason: 'opening an unused journal requires no network');
     } finally {
       container.dispose();
       client.close();

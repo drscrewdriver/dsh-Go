@@ -284,6 +284,7 @@ class CompanionSocialState {
 
 /// Why an action could not be done; the pages turn each into a sentence.
 enum SocialFailure {
+  mailPaused,
   offline,
   inviteInvalid,
   inviteExpired,

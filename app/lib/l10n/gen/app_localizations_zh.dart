@@ -29437,6 +29437,9 @@ class L10nZh extends L10n {
   String get porchHiddenHint => '撤下名片、停掉心跳，手账本照旧留着';
 
   @override
+  String get porchMailPaused => '信箱暂时停用，结契和串门暂停，名片仍可使用。';
+
+  @override
   String get porchFailOffline => '连不上海面，稍后再试';
 
   @override

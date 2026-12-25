@@ -260,6 +260,7 @@ class _PairSheetState extends ConsumerState<_PairSheet> {
   String? _sentTo;
 
   late final Timer _answer;
+  DateTime? _codeExpiresAt;
 
   @override
   void initState() {
@@ -268,7 +269,12 @@ class _PairSheetState extends ConsumerState<_PairSheet> {
     // and once we've scanned theirs their answer is on its way: fetch either
     // within seconds instead of on the next pulse.
     _answer = Timer.periodic(const Duration(seconds: 5), (_) {
-      final showingCode = !_scan && widget.incoming == null && _sentTo == null;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          !TickerMode.getValuesNotifier(context).value.enabled) {
+        return;
+      }
+      final showingCode =
+          !_scan && widget.incoming == null && _sentTo == null && (_codeExpiresAt?.isAfter(DateTime.now()) ?? false);
       final sent = _pending(ref.read(companionSocialProvider));
       if (!showingCode && (sent == null || sent.refused != null)) return;
       unawaited(ref.read(companionSocialProvider.notifier).sync().catchError((Object _) {}));
@@ -285,10 +291,11 @@ class _PairSheetState extends ConsumerState<_PairSheet> {
     super.dispose();
   }
 
-  Future<SocialInvite?> _inviteOnce() => _invite ??= runPorchAction<SocialInvite?>(
-    context,
-    () => ref.read(companionSocialProvider.notifier).createInvite(),
-  );
+  Future<SocialInvite?> _inviteOnce() => _invite ??= runPorchAction<SocialInvite?>(context, () async {
+    final invite = await ref.read(companionSocialProvider.notifier).createInvite();
+    _codeExpiresAt = invite?.expiresAt;
+    return invite;
+  });
 
   Future<void> _accept(String text) async {
     if (_busy || text.trim().isEmpty) return;

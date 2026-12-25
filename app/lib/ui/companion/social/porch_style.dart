@@ -236,6 +236,7 @@ String visitGiftLabel(L10n l10n, VisitGift gift) => switch (gift) {
 };
 
 String socialFailureText(L10n l10n, SocialFailure failure) => switch (failure) {
+  SocialFailure.mailPaused => l10n.porchMailPaused,
   SocialFailure.offline => l10n.porchFailOffline,
   SocialFailure.inviteInvalid => l10n.porchFailInviteInvalid,
   SocialFailure.inviteExpired => l10n.porchFailInviteExpired,

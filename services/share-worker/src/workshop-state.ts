@@ -36,7 +36,7 @@ export interface State {
   schema: 1; revision: number; updatedAt: string; submissions: Submission[]; releases: Release[];
   current: string[]; withdrawn: Withdrawal[]; reports: Report[]; audit: Audit[];
 }
-export interface Snapshot { etag: string | null; state: State }
+export interface Snapshot { etag: string | null; size: number; state: State }
 const timestamp = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === v;
 const token = (v: unknown): v is string => typeof v === 'string' && v.length === 32 && /^[a-f0-9]{32}$/.test(v);
 export const sameOwner = (a: Owner, b: Owner) => a.accountOrigin === b.accountOrigin && a.accountId === b.accountId;
@@ -114,15 +114,24 @@ function validateState(v: unknown): asserts v is State {
   }
 }
 function empty(): State { return { schema: 1, revision: 0, updatedAt: '1970-01-01T00:00:00.000Z', submissions: [], releases: [], current: [], withdrawn: [], reports: [], audit: [] }; }
-export async function loadState(env: Env): Promise<Snapshot> {
+export function loadState(env: Env): Promise<Snapshot>;
+export function loadState(env: Env, known: Pick<Snapshot, 'etag' | 'size'> | undefined): Promise<Snapshot | null>;
+export async function loadState(env: Env, known?: Pick<Snapshot, 'etag' | 'size'>): Promise<Snapshot | null> {
   try {
-    const object = await env.BUCKET.get(STATE_KEY);
-    if (!object) return { etag: null, state: empty() };
-    if (object.size > STATE_CAP || !object.body) { void object.body?.cancel().catch(() => {}); throw new WorkshopError('state_invalid', 503); }
-    const bytes = await readBounded(object.body, STATE_CAP); need(bytes.length === object.size && !!object.httpEtag, 'state_invalid', 503);
+    const object = known?.etag
+      ? await env.BUCKET.get(STATE_KEY, { onlyIf: new Headers({ 'If-None-Match': known.etag }) })
+      : await env.BUCKET.get(STATE_KEY);
+    if (!object) return { etag: null, size: 0, state: empty() };
+    const body = (object as R2ObjectBody).body;
+    if (!body) {
+      need(known?.etag && object.httpEtag === known.etag && object.size === known.size, 'state_invalid', 503);
+      return null;
+    }
+    if (object.size > STATE_CAP) { void body.cancel().catch(() => {}); throw new WorkshopError('state_invalid', 503); }
+    const bytes = await readBounded(body, STATE_CAP); need(bytes.length === object.size && !!object.httpEtag, 'state_invalid', 503);
     let value: unknown;
     try { value = strictJson(bytes, STATE_CAP, 64); validateState(value); } catch { throw new WorkshopError('state_invalid', 503); }
-    return { etag: object.httpEtag, state: value as State };
+    return { etag: object.httpEtag, size: object.size, state: value as State };
   } catch (error) { if (error instanceof WorkshopError) throw error; throw new WorkshopError('storage_unavailable', 503); }
 }
 export async function commitState(env: Env, previous: Snapshot, state: State, now: string): Promise<void> {

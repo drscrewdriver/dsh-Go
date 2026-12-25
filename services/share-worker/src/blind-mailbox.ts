@@ -12,6 +12,8 @@ const SOURCE_FRAMES = 8;
 const SOURCE_BYTES = 16 * 1024;
 const WEEK = 7 * 86_400_000;
 const WINDOW = 5 * 60_000;
+// A replay marker can be swept on the next access. Mail itself still expires on time.
+const SWEEP_DELAY = 60 * 60_000;
 const PUBLIC = { 'Cache-Control': 'public, max-age=60' };
 const METHODS: Record<string, string[]> = { card: ['GET', 'PUT', 'DELETE'], mail: ['GET', 'POST'], 'mail/ack': ['POST'] };
 const encoder = new TextEncoder();
@@ -83,6 +85,11 @@ export async function fishMailbox(request: Request, env: Env): Promise<Response>
     const signed = await signedBody(request, fishId, limit);
     if (signed instanceof Response) return signed;
     const { headers, bytes } = signed;
+    // Only the verified owner can consume this mailbox's read budget. The
+    // pairing sheet polls every five seconds; anonymous sends use a separate key.
+    if (method === 'GET' && !await burstAllowed(env.FISH_MAIL_LIMIT, await sha256('dsh.fish.read.v1\n' + fishId))) {
+      return error(429, 'rate_limited', { 'Retry-After': '60' });
+    }
     let body: string | undefined;
     if (method === 'PUT') {
       const card = parse(bytes);
@@ -113,7 +120,7 @@ export class BlindMailbox {
   now = () => Date.now();
   private initialized = false;
   private frameBytes?: number;
-  private scheduledAlarm?: number;
+  private nextExpiry?: number;
 
   constructor(private readonly state: DurableObjectState) {}
 
@@ -127,7 +134,9 @@ export class BlindMailbox {
     sql.exec('CREATE TABLE IF NOT EXISTS frame_sources (id TEXT PRIMARY KEY REFERENCES frames(id) ON DELETE CASCADE, source TEXT NOT NULL) WITHOUT ROWID');
     sql.exec('CREATE INDEX IF NOT EXISTS frame_sources_source ON frame_sources(source)');
     sql.exec('CREATE TABLE IF NOT EXISTS seen (sig TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID');
-    sql.exec('CREATE INDEX IF NOT EXISTS seen_until ON seen(until)');
+    // Usually just one or two live signatures per fish. Scanning those costs
+    // less than maintaining a second index on every insert and expiry.
+    sql.exec('DROP INDEX IF EXISTS seen_until');
     this.initialized = true;
   }
 
@@ -153,7 +162,7 @@ export class BlindMailbox {
     let removed = false;
     for (const { bytes, at } of sql.exec<{ bytes: number; at: number }>('DELETE FROM frames WHERE ' + where + ' RETURNING bytes, at', value)) {
       freed += bytes;
-      removed ||= at + WEEK === this.scheduledAlarm;
+      removed ||= at + WEEK === this.nextExpiry;
     }
     if (this.frameBytes !== undefined) this.frameBytes -= freed;
     return removed;
@@ -161,40 +170,52 @@ export class BlindMailbox {
 
   private expire(now: number): void {
     // A known future minimum leaves no expired rows in either table.
-    if (this.scheduledAlarm !== undefined && this.scheduledAlarm > now) return;
+    if (this.nextExpiry !== undefined && this.nextExpiry > now) return;
     const sql = this.state.storage.sql;
     this.removeFrames('at <= ?', now - WEEK);
     sql.exec('DELETE FROM seen WHERE until <= ?', now);
   }
 
-  private async schedule(now?: number, minLifetime = WINDOW + 1): Promise<void> {
-    const previous = this.scheduledAlarm;
+  private async schedule(now?: number, minLifetime = WINDOW + 1, deferSweep = false): Promise<void> {
+    const previous = this.nextExpiry;
     // A future minimum survives when this request cannot add an earlier deadline.
     if (now !== undefined && previous !== undefined && now < previous && previous <= now + minLifetime) return;
-    this.scheduledAlarm = undefined;
+    this.nextExpiry = undefined;
     const { next } = this.state.storage.sql.exec<{ next: number | null }>(
       'SELECT MIN(deadline) AS next FROM (SELECT MIN(at) + ? AS deadline FROM frames UNION ALL SELECT MIN(until) FROM seen)', WEEK,
     ).one();
     if (next !== null) {
       if (next !== previous) {
-        await this.state.storage.setAlarm(next);
+        if (deferSweep) {
+          // Reuse the persisted wakeup even across evictions. The logical
+          // deadline stays exact so expire() still runs on the next access.
+          const alarm = await this.state.storage.getAlarm();
+          if (alarm === null || alarm <= this.now() || alarm > next + SWEEP_DELAY) {
+            await this.state.storage.setAlarm(next + SWEEP_DELAY);
+          }
+        } else {
+          await this.state.storage.setAlarm(next);
+        }
       }
-      this.scheduledAlarm = next;
+      this.nextExpiry = next;
     } else if (this.state.storage.kv.get('card') === undefined) {
       // Dropping individual rows leaves billable SQLite metadata behind.
       this.initialized = false;
       this.frameBytes = undefined;
-      this.scheduledAlarm = undefined;
+      this.nextExpiry = undefined;
       await this.state.storage.deleteAll();
     }
   }
 
   async alarm(): Promise<void> {
     // Delivery consumes the persisted alarm, even if the clock moved backward.
-    this.scheduledAlarm = undefined;
+    this.nextExpiry = undefined;
     this.schema();
     this.transaction(() => this.expire(this.now()));
-    await this.schedule();
+    // A continuously polled mailbox can still have fresh markers at sweep
+    // time. Batch the next sweep too, unless a frame has its own deadline.
+    const empty = !this.state.storage.sql.exec('SELECT 1 FROM frames LIMIT 1').toArray().length;
+    await this.schedule(undefined, WINDOW + 1, empty);
   }
 
   // Only fishMailbox can send requests to the binding. Its internal headers
@@ -212,6 +233,7 @@ export class BlindMailbox {
     this.schema();
     const now = this.now();
     let removedMinimum = false;
+    let emptyRead = false;
     let minLifetime = body ? WEEK : WINDOW + 1;
     const result = this.transaction(() => {
       this.expire(now);
@@ -252,11 +274,12 @@ export class BlindMailbox {
         }
       } else {
         const frames = sql.exec('SELECT id, at, body FROM frames ORDER BY at, rowid').toArray();
+        emptyRead = frames.length === 0;
         return json(200, { frames });
       }
       return done();
     });
-    await this.schedule(removedMinimum ? undefined : now, result.ok ? minLifetime : Infinity);
+    await this.schedule(removedMinimum ? undefined : now, result.ok ? minLifetime : Infinity, emptyRead);
     return result;
   }
 }
