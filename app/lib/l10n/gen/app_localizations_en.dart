@@ -30092,6 +30092,14 @@ class L10nEn extends L10n {
   }
 
   @override
+  String shellTaskboardShowLess(int count) {
+    return 'Show $count fewer';
+  }
+
+  @override
+  String get shellTaskboardStalled => 'Stalled';
+
+  @override
   String get shellTaskboardLoading => 'Loading task board…';
 
   @override

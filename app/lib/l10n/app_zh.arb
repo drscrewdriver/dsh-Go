@@ -17629,6 +17629,15 @@
       }
     }
   },
+  "shellTaskboardShowLess": "收起 {count} 项",
+  "@shellTaskboardShowLess": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellTaskboardStalled": "停滞",
   "shellTaskboardLoading": "正在读取任务看板…",
   "shellTaskboardUnavailable": "任务看板暂时不可用",
   "skydiveTitle": "Skydive",

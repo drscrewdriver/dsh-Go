@@ -206,6 +206,25 @@ void main() {
     expect(cached.stale, isTrue);
     expect(cached.refreshing, isTrue);
     expect(store.read('other:host'), isNull);
+    await store.write('local:lanes', const [
+      TaskboardPanelCard(
+        id: 's1',
+        sessionId: 's1',
+        title: 'Stalled A',
+        stage: 'parked',
+        percent: 55,
+        laneState: 'offline',
+        staleMin: 12,
+        planTitle: 'Plan Y',
+      ),
+    ]);
+    final lane = store.read('local:lanes')!.cards.single;
+    expect(lane.isLaneRow, isTrue);
+    expect(lane.sessionId, 's1');
+    expect(lane.percent, 55);
+    expect(lane.laneState, 'offline');
+    expect(lane.staleMin, 12);
+    expect(lane.planTitle, 'Plan Y');
     await prefs.setString(taskboardSnapshotKey, '{corrupt');
     expect(store.read('local:local'), isNull);
   });
@@ -334,5 +353,162 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(TaskboardPage), findsOneWidget);
     expect(find.text('Host card'), findsOneWidget);
+  });
+
+  test('host execution and stalled lane rows stay visible and host buckets relocate parked cards', () {
+    final cards = parseTaskboardState({
+      'ok': true,
+      'tasks': [
+        {'id': 'p1', 'title': 'Parked card running', 'stage': 'parked'},
+        {'id': 'p2', 'title': 'Plan card', 'stage': 'plan'},
+      ],
+      'stages': {
+        'byStage': {
+          'requirements': [],
+          'plan': [{'id': 'p2', 'title': 'Plan card', 'stage': 'plan'}],
+          'execution': [{'id': 'p1', 'title': 'Parked card running', 'stage': 'parked'}],
+          'parked': [],
+          'done': [],
+        },
+        'relocated': ['p1'],
+      },
+      'execution': {
+        'sessions': [
+          {
+            'sessionId': 'sess-run',
+            'percent': 42,
+            'state': 'running',
+            'objective': 'Live objective',
+            'planTitle': 'Plan card',
+          },
+        ],
+        'stalled': [],
+      },
+      'parked': {
+        'stalled': [
+          {
+            'sessionId': 'sess-dead-1',
+            'percent': 10,
+            'state': 'offline',
+            'objective': 'Stalled A',
+            'planTitle': 'Old plan',
+            'staleMin': 30,
+          },
+          {
+            'sessionId': 'sess-dead-2',
+            'percent': 55,
+            'state': 'stale',
+            'objective': 'Stalled B',
+            'planTitle': 'Older plan',
+            'staleMin': 12,
+          },
+        ],
+      },
+    });
+    expect(cards.where((c) => c.isLaneRow), hasLength(3));
+    expect(cards.firstWhere((c) => c.id == 'sess-run').stage, 'execution');
+    expect(cards.firstWhere((c) => c.id == 'sess-run').percent, 42);
+    expect(
+      cards.where((c) => c.stage == 'parked' && c.isLaneRow).map((c) => c.title),
+      ['Stalled A', 'Stalled B'],
+    );
+    expect(cards.firstWhere((c) => c.id == 'p1').stage, 'execution');
+    expect(cards.firstWhere((c) => c.id == 'p2').stage, 'plan');
+  });
+
+  testWidgets('taskboard page renders running lane rows and many stalled rows', (tester) async {
+    tester.view.physicalSize = const Size(900, 4200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final cards = <TaskboardPanelCard>[
+      const TaskboardPanelCard(
+        id: 'sess-run',
+        sessionId: 'sess-run',
+        title: 'Running objective',
+        stage: 'execution',
+        percent: 42,
+        laneState: 'running',
+        planTitle: 'Plan X',
+      ),
+      for (var i = 1; i <= 40; i++)
+        TaskboardPanelCard(
+          id: 'sess-$i',
+          sessionId: 'sess-$i',
+          title: 'Stalled $i',
+          stage: 'parked',
+          percent: 10,
+          laneState: 'offline',
+          planTitle: 'Plan Y',
+          staleMin: 20,
+        ),
+    ];
+    await tester.pumpWidget(
+      goldenApp(
+        brightness: Brightness.light,
+        home: const TaskboardPage(),
+        overrides: [
+          taskboardHostProvider.overrideWith(
+            (ref) => Stream.value(
+              TaskboardHostState(status: TaskboardHostStatus.available, cards: cards),
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Running objective'), findsOneWidget);
+    expect(find.textContaining('Plan X'), findsOneWidget);
+    expect(find.text('Stalled 1'), findsOneWidget);
+    expect(find.text('Stalled 40'), findsOneWidget);
+    expect(find.textContaining('停滞'), findsNWidgets(40));
+    expect(find.byKey(const ValueKey('taskboard-more-parked')), findsNothing);
+    expect(find.byKey(const ValueKey('taskboard-less-parked')), findsNothing);
+    expect(find.byKey(const ValueKey('taskboard-more-execution')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('taskboard long queues expand and collapse in steps of twenty five', (tester) async {
+    tester.view.physicalSize = const Size(900, 6200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final cards = [
+      for (var i = 1; i <= 60; i++)
+        TaskboardPanelCard(id: 'p$i', title: 'Plan $i', stage: 'plan'),
+    ];
+    await tester.pumpWidget(
+      goldenApp(
+        brightness: Brightness.light,
+        home: const TaskboardPage(),
+        overrides: [
+          taskboardHostProvider.overrideWith(
+            (ref) => Stream.value(
+              TaskboardHostState(status: TaskboardHostStatus.available, cards: cards),
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Plan 5'), findsOneWidget);
+    expect(find.text('Plan 6'), findsNothing);
+    expect(find.byKey(const ValueKey('taskboard-less-plan')), findsNothing);
+    expect(find.text('再显示 25 项'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('taskboard-more-plan')));
+    await tester.pump();
+    expect(find.text('Plan 30'), findsOneWidget);
+    expect(find.text('Plan 31'), findsNothing);
+    expect(find.text('再显示 25 项'), findsOneWidget);
+    expect(find.text('收起 25 项'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('taskboard-less-plan')));
+    await tester.pump();
+    expect(find.text('Plan 5'), findsOneWidget);
+    expect(find.text('Plan 6'), findsNothing);
+    expect(find.byKey(const ValueKey('taskboard-less-plan')), findsNothing);
+    expect(find.text('再显示 25 项'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

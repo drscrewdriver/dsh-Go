@@ -367,7 +367,10 @@
   "shellTaskboardStageParked": "Parked",
   "shellTaskboardStageDone": "Done",
   "shellTaskboardShowMore": "Show {count} more",
+  "shellTaskboardShowLess": "Show {count} fewer",
+  "shellTaskboardStalled": "Stalled",
   "shellTaskboardLoading": "Loading task board…",
   "@shellTaskboardShowMore": {"placeholders": {"count": {"type": "int"}}},
+  "@shellTaskboardShowLess": {"placeholders": {"count": {"type": "int"}}},
   "shellTaskboardUnavailable": "Task board is unavailable"
 }

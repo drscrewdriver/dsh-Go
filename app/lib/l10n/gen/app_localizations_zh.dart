@@ -28665,6 +28665,14 @@ class L10nZh extends L10n {
   }
 
   @override
+  String shellTaskboardShowLess(int count) {
+    return '收起 $count 项';
+  }
+
+  @override
+  String get shellTaskboardStalled => '停滞';
+
+  @override
   String get shellTaskboardLoading => '正在读取任务看板…';
 
   @override

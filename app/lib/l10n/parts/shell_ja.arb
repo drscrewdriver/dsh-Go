@@ -322,7 +322,10 @@
   "shellTaskboardStageParked": "保留",
   "shellTaskboardStageDone": "完了",
   "shellTaskboardShowMore": "あと {count} 件表示",
+  "shellTaskboardShowLess": "{count} 件たたむ",
+  "shellTaskboardStalled": "停滞",
   "shellTaskboardLoading": "タスクボードを読み込み中…",
   "@shellTaskboardShowMore": {"placeholders": {"count": {"type": "int"}}},
+  "@shellTaskboardShowLess": {"placeholders": {"count": {"type": "int"}}},
   "shellTaskboardUnavailable": "タスクボードは一時的に利用できません"
 }

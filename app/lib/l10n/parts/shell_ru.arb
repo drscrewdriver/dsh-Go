@@ -322,7 +322,10 @@
   "shellTaskboardStageParked": "Отложено",
   "shellTaskboardStageDone": "Готово",
   "shellTaskboardShowMore": "Показать ещё {count}",
+  "shellTaskboardShowLess": "Скрыть {count}",
+  "shellTaskboardStalled": "Остановлено",
   "shellTaskboardLoading": "Загрузка доски задач…",
   "@shellTaskboardShowMore": {"placeholders": {"count": {"type": "int"}}},
+  "@shellTaskboardShowLess": {"placeholders": {"count": {"type": "int"}}},
   "shellTaskboardUnavailable": "Доска задач недоступна"
 }

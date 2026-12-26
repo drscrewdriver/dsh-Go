@@ -14,7 +14,7 @@ import '../theme/theme.dart';
 /// Cards initially shown for the long queues; running/parked zones are never
 /// truncated because an active or interrupted card must stay easy to find.
 const int taskboardFirstScreenCards = 5;
-const int taskboardNextPageCards = 8;
+const int taskboardNextPageCards = 25;
 
 /// Host-instance taskboard's fixed place in the drawer, beside 伙伴小屋: it opens
 /// the same way whichever conversation, workspace or host list is in front.
@@ -114,6 +114,21 @@ IconData _stageIcon(TaskboardStage stage) => switch (stage) {
 
 bool _stageNeverTruncates(TaskboardStage stage) => stage == TaskboardStage.execution || stage == TaskboardStage.parked;
 
+/// Card rows show their objective; host lane rows show their plan/percent and
+/// a stalled marker. The host decides which sessions belong to each lane.
+String? _rowSubtitle(L10n l10n, TaskboardPanelCard card) {
+  if (!card.isLaneRow) {
+    final objective = card.objective?.trim() ?? '';
+    return objective.isEmpty ? null : objective;
+  }
+  final parts = <String>[];
+  if (card.stage == 'parked') parts.add(l10n.shellTaskboardStalled);
+  final planTitle = card.planTitle?.trim() ?? '';
+  if (planTitle.isNotEmpty) parts.add(planTitle);
+  if (card.percent != null) parts.add('${card.percent}%');
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
 /// The host-level taskboard page. Five stage slots stay visible; long Plan/
 /// Preparation and Done queues grow a first screen at a time, while running
 /// and parked cards are always shown in full.
@@ -197,17 +212,49 @@ class _TaskboardPageState extends ConsumerState<TaskboardPage> {
                   key: ValueKey('taskboard-card-${card.id ?? card.title}'),
                   icon: _stageIcon(stage),
                   title: card.title,
-                  subtitle: card.objective?.trim().isNotEmpty == true ? card.objective!.trim() : null,
+                  subtitle: _rowSubtitle(l10n, card),
                 ),
-              if (shown < stageCards.length)
+              if (!_stageNeverTruncates(stage) &&
+                  (shown < stageCards.length || shown > taskboardFirstScreenCards))
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  child: TextButton(
-                    key: ValueKey('taskboard-more-${stage.name}'),
-                    onPressed: () => setState(() {
-                      _visible[stage] = (shown + taskboardNextPageCards).clamp(0, stageCards.length);
-                    }),
-                    child: Text(l10n.shellTaskboardShowMore(stageCards.length - shown)),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (shown < stageCards.length)
+                        TextButton(
+                          key: ValueKey('taskboard-more-${stage.name}'),
+                          onPressed: () => setState(() {
+                            final step = (stageCards.length - shown).clamp(1, taskboardNextPageCards);
+                            _visible[stage] = (shown + step).clamp(0, stageCards.length);
+                          }),
+                          child: Text(
+                            l10n.shellTaskboardShowMore(
+                              (stageCards.length - shown).clamp(1, taskboardNextPageCards),
+                            ),
+                          ),
+                        ),
+                      if (shown > taskboardFirstScreenCards)
+                        TextButton(
+                          key: ValueKey('taskboard-less-${stage.name}'),
+                          onPressed: () => setState(() {
+                            final target = (shown - taskboardNextPageCards).clamp(
+                              taskboardFirstScreenCards,
+                              shown,
+                            );
+                            if (target <= taskboardFirstScreenCards) {
+                              _visible.remove(stage);
+                            } else {
+                              _visible[stage] = target;
+                            }
+                          }),
+                          child: Text(
+                            l10n.shellTaskboardShowLess(
+                              shown - (shown - taskboardNextPageCards).clamp(taskboardFirstScreenCards, shown),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
             ],

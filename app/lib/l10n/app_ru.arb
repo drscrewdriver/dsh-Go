@@ -8715,6 +8715,8 @@
   "shellTaskboardStageParked": "Отложено",
   "shellTaskboardStageDone": "Готово",
   "shellTaskboardShowMore": "Показать ещё {count}",
+  "shellTaskboardShowLess": "Скрыть {count}",
+  "shellTaskboardStalled": "Остановлено",
   "shellTaskboardLoading": "Загрузка доски задач…",
   "shellTaskboardUnavailable": "Доска задач недоступна",
   "skydiveTitle": "Skydive",

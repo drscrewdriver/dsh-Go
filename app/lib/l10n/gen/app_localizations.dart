@@ -52415,6 +52415,18 @@ abstract class L10n {
   /// **'再显示 {count} 项'**
   String shellTaskboardShowMore(int count);
 
+  /// No description provided for @shellTaskboardShowLess.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起 {count} 项'**
+  String shellTaskboardShowLess(int count);
+
+  /// No description provided for @shellTaskboardStalled.
+  ///
+  /// In zh, this message translates to:
+  /// **'停滞'**
+  String get shellTaskboardStalled;
+
   /// No description provided for @shellTaskboardLoading.
   ///
   /// In zh, this message translates to:

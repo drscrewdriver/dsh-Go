@@ -28811,6 +28811,14 @@ class L10nKo extends L10n {
   }
 
   @override
+  String shellTaskboardShowLess(int count) {
+    return '$count개 접기';
+  }
+
+  @override
+  String get shellTaskboardStalled => '정체';
+
+  @override
   String get shellTaskboardLoading => '작업 보드를 불러오는 중…';
 
   @override

@@ -30466,6 +30466,14 @@ class L10nEs extends L10n {
   }
 
   @override
+  String shellTaskboardShowLess(int count) {
+    return 'Mostrar $count menos';
+  }
+
+  @override
+  String get shellTaskboardStalled => 'Estancadas';
+
+  @override
   String get shellTaskboardLoading => 'Cargando tablero de tareas…';
 
   @override

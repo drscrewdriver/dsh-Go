@@ -31353,6 +31353,14 @@ class L10nRu extends L10n {
   }
 
   @override
+  String shellTaskboardShowLess(int count) {
+    return 'Скрыть $count';
+  }
+
+  @override
+  String get shellTaskboardStalled => 'Остановлено';
+
+  @override
   String get shellTaskboardLoading => 'Загрузка доски задач…';
 
   @override

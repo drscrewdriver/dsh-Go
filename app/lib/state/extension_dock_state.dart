@@ -16,13 +16,47 @@ final class ProgressPanelRow {
   final String status;
 }
 
-/// One union-taskboard card rendered by the host-level taskboard entry.
+/// One union-taskboard card, or one live/stalled lane row, rendered by the
+/// host-level taskboard entry.
 final class TaskboardPanelCard {
-  const TaskboardPanelCard({required this.title, required this.stage, this.id, this.objective});
+  const TaskboardPanelCard({
+    required this.title,
+    required this.stage,
+    this.id,
+    this.objective,
+    this.sessionId,
+    this.percent,
+    this.laneState,
+    this.staleMin = 0,
+    this.planTitle,
+  });
+
   final String title;
   final String stage;
   final String? id;
   final String? objective;
+
+  /// Set only for a lane row (`execution.sessions` / `parked.stalled`); a
+  /// ledger card has no session id and must not be confused with a session.
+  final String? sessionId;
+  final int? percent;
+  final String? laneState;
+  final int staleMin;
+  final String? planTitle;
+
+  bool get isLaneRow => sessionId != null && sessionId!.isNotEmpty;
+
+  TaskboardPanelCard copyWithStage(String nextStage) => TaskboardPanelCard(
+    title: title,
+    stage: nextStage,
+    id: id,
+    objective: objective,
+    sessionId: sessionId,
+    percent: percent,
+    laneState: laneState,
+    staleMin: staleMin,
+    planTitle: planTitle,
+  );
 }
 
 /// The five union-taskboard zones, in their desktop order.
@@ -89,24 +123,133 @@ ExtensionDockSnapshot parseProgressSnapshot(String sessionId, Object? json) {
 /// Upper bound protects the mobile process from a malformed unbounded reply.
 const int maxTaskboardCards = 500;
 
+TaskboardPanelCard? _parseTaskboardCard(Object? raw, {String? stageOverride}) {
+  if (raw is! Map) return null;
+  final title = '${raw['title'] ?? raw['name'] ?? raw['objective'] ?? ''}'.trim();
+  if (title.isEmpty) return null;
+  final stage = (stageOverride ?? '${raw['stage'] ?? raw['status'] ?? raw['column'] ?? ''}').trim();
+  final id = raw['id'] is String ? raw['id'] as String : null;
+  final objective = raw['objective'] is String ? raw['objective'] as String : null;
+  return TaskboardPanelCard(
+    id: id,
+    title: title,
+    stage: stage.isEmpty ? 'requirements' : stage,
+    objective: objective,
+  );
+}
+
+/// Live sessions (execution) and non-running unfinished sessions (parked).
+/// The host already partitions them; mobile only mirrors those projections,
+/// so a stalled or running session never has to own a ledger card first.
+void _appendLaneRows(
+  List<TaskboardPanelCard> out,
+  Set<String> seenSessions,
+  List<dynamic> rows,
+  String stage,
+) {
+  for (final raw in rows) {
+    if (out.length >= maxTaskboardCards) break;
+    if (raw is! Map) continue;
+    final sessionId = '${raw['sessionId'] ?? ''}'.trim();
+    if (sessionId.isEmpty || !seenSessions.add(sessionId)) continue;
+    final objective = '${raw['objective'] ?? ''}'.trim();
+    final planTitle = '${raw['planTitle'] ?? ''}'.trim();
+    final step = '${raw['step'] ?? ''}'.trim();
+    final title = objective.isNotEmpty
+        ? objective
+        : planTitle.isNotEmpty
+        ? planTitle
+        : step.isNotEmpty
+        ? step
+        : sessionId.length > 8
+        ? sessionId.substring(0, 8)
+        : sessionId;
+    out.add(
+      TaskboardPanelCard(
+        id: sessionId,
+        sessionId: sessionId,
+        title: title,
+        stage: stage,
+        objective: objective.isEmpty ? null : objective,
+        percent: _intOf(raw['percent']).clamp(0, 100),
+        laneState: '${raw['state'] ?? ''}'.trim(),
+        staleMin: _intOf(raw['staleMin']),
+        planTitle: planTitle.isEmpty ? null : planTitle,
+      ),
+    );
+  }
+}
+
 List<TaskboardPanelCard> parseTaskboardState(Object? json) {
   final root = json is Map ? Map<String, Object?>.from(json) : const <String, Object?>{};
   final tasks = root['tasks'] is List ? root['tasks'] as List : const [];
-  final cards = <TaskboardPanelCard>[];
-  for (final raw in tasks) {
-    if (raw is! Map) continue;
-    final title = '${raw['title'] ?? raw['name'] ?? raw['objective'] ?? ''}'.trim();
-    if (title.isEmpty) continue;
-    final stage = '${raw['stage'] ?? raw['status'] ?? raw['column'] ?? ''}'.trim();
-    final id = raw['id'] is String ? raw['id'] as String : null;
-    final objective = raw['objective'] is String ? raw['objective'] as String : null;
-    cards.add(
-      TaskboardPanelCard(id: id, title: title, stage: stage.isEmpty ? 'requirements' : stage, objective: objective),
-    );
-    if (cards.length >= maxTaskboardCards) break;
+
+  // The host's `stages.byStage` is authoritative: it already relocated a
+  // parked card whose bound session is running back into execution.
+  final stages = root['stages'];
+  final byStage = stages is Map && stages['byStage'] is Map ? stages['byStage'] as Map : null;
+  final moved = <String, String>{};
+  const stageOrder = ['requirements', 'plan', 'execution', 'parked', 'done'];
+  if (byStage != null) {
+    for (final stage in stageOrder) {
+      final list = byStage[stage];
+      if (list is! List) continue;
+      for (final raw in list) {
+        if (raw is! Map) continue;
+        final id = raw['id'];
+        if (id is String && id.isNotEmpty) moved[id] = stage;
+      }
+    }
   }
-  return cards;
+
+  final cards = <TaskboardPanelCard>[];
+  final emitted = <String>{};
+  for (final raw in tasks) {
+    if (cards.length >= maxTaskboardCards) break;
+    final card = _parseTaskboardCard(raw);
+    if (card == null) continue;
+    final id = card.id;
+    final relocated = id != null && moved.containsKey(id) && moved[id] != card.stage;
+    final resolved = relocated ? card.copyWithStage(moved[id]!) : card;
+    cards.add(resolved);
+    if (id != null) emitted.add(id);
+  }
+  if (byStage != null && cards.length < maxTaskboardCards) {
+    for (final stage in stageOrder) {
+      final list = byStage[stage];
+      if (list is! List) continue;
+      for (final raw in list) {
+        if (cards.length >= maxTaskboardCards) break;
+        if (raw is! Map) continue;
+        final id = raw['id'];
+        if (id is String && id.isNotEmpty && emitted.contains(id)) continue;
+        final extra = _parseTaskboardCard(raw, stageOverride: stage);
+        if (extra == null) continue;
+        cards.add(extra);
+        if (id is String && id.isNotEmpty) emitted.add(id);
+      }
+    }
+  }
+
+  final laneRows = <TaskboardPanelCard>[];
+  final seenSessions = <String>{};
+  final execution = root['execution'];
+  if (execution is Map && execution['sessions'] is List) {
+    _appendLaneRows(laneRows, seenSessions, execution['sessions'] as List, 'execution');
+  }
+  final parked = root['parked'];
+  if (parked is Map && parked['stalled'] is List) {
+    _appendLaneRows(laneRows, seenSessions, parked['stalled'] as List, 'parked');
+  }
+  // Alternate host shape: stalled rows beside the execution lane.
+  if (execution is Map && execution['stalled'] is List) {
+    _appendLaneRows(laneRows, seenSessions, execution['stalled'] as List, 'parked');
+  }
+  if (laneRows.isEmpty) return cards;
+  final combined = <TaskboardPanelCard>[...laneRows, ...cards];
+  return combined.length > maxTaskboardCards ? combined.sublist(0, maxTaskboardCards) : combined;
 }
+
 
 typedef ExtensionDockFetch = Future<Object?> Function(String extension, String endpoint, Map<String, Object?> query);
 
@@ -308,12 +451,22 @@ List<TaskboardPanelCard> _decodeCachedCards(Object? raw) {
     if (stage is! String || stage.length > 32) continue;
     final id = item['id'];
     final objective = item['objective'];
+    final sessionId = item['sessionId'];
+    final percent = item['percent'];
+    final laneState = item['laneState'];
+    final staleMin = item['staleMin'];
+    final planTitle = item['planTitle'];
     cards.add(
       TaskboardPanelCard(
         id: id is String && id.length <= 256 ? id : null,
+        sessionId: sessionId is String && sessionId.isNotEmpty && sessionId.length <= 256 ? sessionId : null,
         title: title.trim(),
         stage: stage,
         objective: objective is String && objective.length <= 2000 ? objective : null,
+        percent: percent is num ? percent.toInt().clamp(0, 100) : null,
+        laneState: laneState is String && laneState.length <= 32 ? laneState : null,
+        staleMin: staleMin is num ? staleMin.toInt().clamp(0, 100000) : 0,
+        planTitle: planTitle is String && planTitle.isNotEmpty && planTitle.length <= 512 ? planTitle : null,
       ),
     );
   }
@@ -328,6 +481,12 @@ List<Map<String, Object?>> _encodeCachedCards(List<TaskboardPanelCard> cards) =>
       'stage': card.stage,
       if (card.objective != null)
         'objective': card.objective!.length > 2000 ? card.objective!.substring(0, 2000) : card.objective,
+      if (card.sessionId != null) 'sessionId': card.sessionId,
+      if (card.percent != null) 'percent': card.percent,
+      if (card.laneState != null && card.laneState!.isNotEmpty) 'laneState': card.laneState,
+      if (card.staleMin > 0) 'staleMin': card.staleMin,
+      if (card.planTitle != null && card.planTitle!.isNotEmpty)
+        'planTitle': card.planTitle!.length > 512 ? card.planTitle!.substring(0, 512) : card.planTitle,
     },
 ];
 

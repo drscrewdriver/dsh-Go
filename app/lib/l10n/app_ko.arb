@@ -8715,6 +8715,8 @@
   "shellTaskboardStageParked": "보류",
   "shellTaskboardStageDone": "완료",
   "shellTaskboardShowMore": "{count}개 더 보기",
+  "shellTaskboardShowLess": "{count}개 접기",
+  "shellTaskboardStalled": "정체",
   "shellTaskboardLoading": "작업 보드를 불러오는 중…",
   "shellTaskboardUnavailable": "작업 보드를 사용할 수 없어요",
   "skydiveTitle": "Skydive",

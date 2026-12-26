@@ -723,8 +723,11 @@
   "shellTaskboardStageParked": "搁置",
   "shellTaskboardStageDone": "已完成",
   "shellTaskboardShowMore": "再显示 {count} 项",
+  "shellTaskboardShowLess": "收起 {count} 项",
+  "shellTaskboardStalled": "停滞",
   "shellTaskboardLoading": "正在读取任务看板…",
   "@shellTaskboardShowMore": {"placeholders": {"count": {"type": "int"}}},
+  "@shellTaskboardShowLess": {"placeholders": {"count": {"type": "int"}}},
   "shellTaskboardUnavailable": "任务看板暂时不可用",
   "@shellTaskboardCount": {"placeholders": {"count": {"type": "int"}}}
 }

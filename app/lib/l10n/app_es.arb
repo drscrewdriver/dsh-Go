@@ -8715,6 +8715,8 @@
   "shellTaskboardStageParked": "En pausa",
   "shellTaskboardStageDone": "Hechas",
   "shellTaskboardShowMore": "Mostrar {count} más",
+  "shellTaskboardShowLess": "Mostrar {count} menos",
+  "shellTaskboardStalled": "Estancadas",
   "shellTaskboardLoading": "Cargando tablero de tareas…",
   "shellTaskboardUnavailable": "El tablero de tareas no está disponible",
   "skydiveTitle": "Skydive",

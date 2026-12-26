@@ -28760,6 +28760,14 @@ class L10nJa extends L10n {
   }
 
   @override
+  String shellTaskboardShowLess(int count) {
+    return '$count 件たたむ';
+  }
+
+  @override
+  String get shellTaskboardStalled => '停滞';
+
+  @override
   String get shellTaskboardLoading => 'タスクボードを読み込み中…';
 
   @override
