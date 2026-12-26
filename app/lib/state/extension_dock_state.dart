@@ -123,6 +123,31 @@ ExtensionDockSnapshot parseProgressSnapshot(String sessionId, Object? json) {
 /// Upper bound protects the mobile process from a malformed unbounded reply.
 const int maxTaskboardCards = 500;
 
+int? _intOrNull(Object? value) {
+  if (value is num) return value.round();
+  if (value is String) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+    return int.tryParse(trimmed) ?? double.tryParse(trimmed)?.round();
+  }
+  return null;
+}
+
+/// Progress carried by a ledger card: the host's live session aggregate first
+/// (what a running/parked task is currently at), then its parsed plan cache
+/// (`tasks.md` done/total), then a direct numeric `percent` field.
+int? _taskboardPercent(Map raw) {
+  final sessionPercent = _intOrNull(raw['sessionPercent']);
+  if (sessionPercent != null) return sessionPercent.clamp(0, 100);
+  final plan = raw['plan'];
+  if (plan is Map) {
+    final total = _intOrNull(plan['tasksTotal']) ?? 0;
+    final done = _intOrNull(plan['tasksDone']) ?? 0;
+    if (total > 0) return (done * 100 / total).round().clamp(0, 100);
+  }
+  return _intOrNull(raw['percent'])?.clamp(0, 100);
+}
+
 TaskboardPanelCard? _parseTaskboardCard(Object? raw, {String? stageOverride}) {
   if (raw is! Map) return null;
   final title = '${raw['title'] ?? raw['name'] ?? raw['objective'] ?? ''}'.trim();
@@ -135,6 +160,7 @@ TaskboardPanelCard? _parseTaskboardCard(Object? raw, {String? stageOverride}) {
     title: title,
     stage: stage.isEmpty ? 'requirements' : stage,
     objective: objective,
+    percent: _taskboardPercent(raw),
   );
 }
 
@@ -171,7 +197,7 @@ void _appendLaneRows(
         title: title,
         stage: stage,
         objective: objective.isEmpty ? null : objective,
-        percent: _intOf(raw['percent']).clamp(0, 100),
+        percent: _intOrNull(raw['percent'])?.clamp(0, 100),
         laneState: '${raw['state'] ?? ''}'.trim(),
         staleMin: _intOf(raw['staleMin']),
         planTitle: planTitle.isEmpty ? null : planTitle,

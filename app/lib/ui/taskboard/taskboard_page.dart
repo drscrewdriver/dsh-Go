@@ -115,17 +115,20 @@ IconData _stageIcon(TaskboardStage stage) => switch (stage) {
 bool _stageNeverTruncates(TaskboardStage stage) => stage == TaskboardStage.execution || stage == TaskboardStage.parked;
 
 /// Card rows show their objective; host lane rows show their plan/percent and
-/// a stalled marker. The host decides which sessions belong to each lane.
+/// a stalled marker. Running and parked ledger cards also carry the host's
+/// progress, so both sources read the same way in those two lanes.
 String? _rowSubtitle(L10n l10n, TaskboardPanelCard card) {
-  if (!card.isLaneRow) {
-    final objective = card.objective?.trim() ?? '';
-    return objective.isEmpty ? null : objective;
-  }
   final parts = <String>[];
-  if (card.stage == 'parked') parts.add(l10n.shellTaskboardStalled);
-  final planTitle = card.planTitle?.trim() ?? '';
-  if (planTitle.isNotEmpty) parts.add(planTitle);
-  if (card.percent != null) parts.add('${card.percent}%');
+  if (card.isLaneRow) {
+    if (card.stage == 'parked') parts.add(l10n.shellTaskboardStalled);
+    final planTitle = card.planTitle?.trim() ?? '';
+    if (planTitle.isNotEmpty) parts.add(planTitle);
+  } else {
+    final objective = card.objective?.trim() ?? '';
+    if (objective.isNotEmpty) parts.add(objective);
+  }
+  final showProgress = card.isLaneRow || card.stage == 'execution' || card.stage == 'parked';
+  if (showProgress && card.percent != null) parts.add('${card.percent}%');
   return parts.isEmpty ? null : parts.join(' · ');
 }
 

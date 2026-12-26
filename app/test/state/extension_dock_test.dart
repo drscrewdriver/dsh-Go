@@ -193,16 +193,111 @@ void main() {
     expect(cards.firstWhere((c) => c.title == 'Run A').stage, 'execution');
   });
 
+  test('taskboard ledger cards carry the host progress for parked and running work', () {
+    final cards = parseTaskboardState({
+      'ok': true,
+      'tasks': [
+        {
+          'id': 'run',
+          'title': 'Running card',
+          'stage': 'execution',
+          'sessionPercent': 73,
+          'plan': {'tasksDone': 3, 'tasksTotal': 10},
+        },
+        {
+          'id': 'park',
+          'title': 'Parked card',
+          'stage': 'parked',
+          'sessionPercent': null,
+          'plan': {'tasksDone': 4, 'tasksTotal': 10},
+        },
+        {
+          'id': 'noplan',
+          'title': 'No progress',
+          'stage': 'parked',
+          'plan': {'tasksDone': 0, 'tasksTotal': 0},
+        },
+      ],
+    });
+    expect(cards.firstWhere((c) => c.id == 'run').percent, 73);
+    expect(cards.firstWhere((c) => c.id == 'park').percent, 40);
+    expect(cards.firstWhere((c) => c.id == 'noplan').percent, isNull);
+  });
+
+  test('lane rows without a host percent stay unknown instead of zero', () {
+    final cards = parseTaskboardState({
+      'ok': true,
+      'tasks': [],
+      'parked': {
+        'stalled': [
+          {'sessionId': 's-none', 'state': 'offline', 'objective': 'No reading'},
+        ],
+      },
+    });
+    expect(cards.single.percent, isNull);
+  });
+
+  testWidgets('taskboard rows show progress on parked and running ledger cards', (tester) async {
+    tester.view.physicalSize = const Size(900, 4200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const cards = [
+      TaskboardPanelCard(
+        id: 'run',
+        title: 'Running ledger',
+        stage: 'execution',
+        objective: 'Live work',
+        percent: 73,
+      ),
+      TaskboardPanelCard(
+        id: 'park',
+        title: 'Parked ledger',
+        stage: 'parked',
+        objective: 'Paused work',
+        percent: 40,
+      ),
+      TaskboardPanelCard(
+        id: 'plan',
+        title: 'Planned ledger',
+        stage: 'plan',
+        objective: 'Later',
+        percent: 15,
+      ),
+    ];
+    await tester.pumpWidget(
+      goldenApp(
+        brightness: Brightness.light,
+        home: const TaskboardPage(),
+        overrides: [
+          taskboardHostProvider.overrideWith(
+            (ref) => Stream.value(
+              TaskboardHostState(status: TaskboardHostStatus.available, cards: cards),
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Live work · 73%'), findsOneWidget);
+    expect(find.text('Paused work · 40%'), findsOneWidget);
+    expect(find.text('Later'), findsOneWidget);
+    expect(find.text('Later · 15%'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   test('taskboard snapshot cache stores only display fields per host', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final store = TaskboardSnapshotStore(prefs, now: () => DateTime(2026, 12, 25, 10));
     await store.write('local:local', const [
-      TaskboardPanelCard(id: 'p1', title: 'Plan A', stage: 'plan', objective: 'Ship it'),
+      TaskboardPanelCard(id: 'p1', title: 'Plan A', stage: 'plan', objective: 'Ship it', percent: 65),
     ]);
     final cached = store.read('local:local');
     expect(cached!.status, TaskboardHostStatus.available);
     expect(cached.cards.single.title, 'Plan A');
+    expect(cached.cards.single.percent, 65);
     expect(cached.stale, isTrue);
     expect(cached.refreshing, isTrue);
     expect(store.read('other:host'), isNull);
