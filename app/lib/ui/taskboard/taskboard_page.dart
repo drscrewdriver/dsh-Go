@@ -121,8 +121,6 @@ String? _rowSubtitle(L10n l10n, TaskboardPanelCard card) {
   final parts = <String>[];
   if (card.isLaneRow) {
     if (card.stage == 'parked') parts.add(l10n.shellTaskboardStalled);
-    final planTitle = card.planTitle?.trim() ?? '';
-    if (planTitle.isNotEmpty) parts.add(planTitle);
   } else {
     final objective = card.objective?.trim() ?? '';
     if (objective.isNotEmpty) parts.add(objective);

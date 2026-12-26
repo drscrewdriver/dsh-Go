@@ -29,6 +29,7 @@ final class TaskboardPanelCard {
     this.laneState,
     this.staleMin = 0,
     this.planTitle,
+    this.planSlug,
   });
 
   final String title;
@@ -43,6 +44,7 @@ final class TaskboardPanelCard {
   final String? laneState;
   final int staleMin;
   final String? planTitle;
+  final String? planSlug;
 
   bool get isLaneRow => sessionId != null && sessionId!.isNotEmpty;
 
@@ -56,6 +58,7 @@ final class TaskboardPanelCard {
     laneState: laneState,
     staleMin: staleMin,
     planTitle: planTitle,
+    planSlug: planSlug,
   );
 }
 
@@ -180,11 +183,16 @@ void _appendLaneRows(
     if (sessionId.isEmpty || !seenSessions.add(sessionId)) continue;
     final objective = '${raw['objective'] ?? ''}'.trim();
     final planTitle = '${raw['planTitle'] ?? ''}'.trim();
+    final planSlug = '${raw['planSlug'] ?? ''}'.trim();
     final step = '${raw['step'] ?? ''}'.trim();
-    final title = objective.isNotEmpty
-        ? objective
-        : planTitle.isNotEmpty
+    // The plan name is the row's identity; the initial goal objective is
+    // only a fallback for sessions that have no plan at all.
+    final title = planTitle.isNotEmpty
         ? planTitle
+        : planSlug.isNotEmpty
+        ? planSlug
+        : objective.isNotEmpty
+        ? objective
         : step.isNotEmpty
         ? step
         : sessionId.length > 8
@@ -201,6 +209,7 @@ void _appendLaneRows(
         laneState: '${raw['state'] ?? ''}'.trim(),
         staleMin: _intOf(raw['staleMin']),
         planTitle: planTitle.isEmpty ? null : planTitle,
+        planSlug: planSlug.isEmpty ? null : planSlug,
       ),
     );
   }
@@ -482,6 +491,7 @@ List<TaskboardPanelCard> _decodeCachedCards(Object? raw) {
     final laneState = item['laneState'];
     final staleMin = item['staleMin'];
     final planTitle = item['planTitle'];
+    final planSlug = item['planSlug'];
     cards.add(
       TaskboardPanelCard(
         id: id is String && id.length <= 256 ? id : null,
@@ -493,6 +503,7 @@ List<TaskboardPanelCard> _decodeCachedCards(Object? raw) {
         laneState: laneState is String && laneState.length <= 32 ? laneState : null,
         staleMin: staleMin is num ? staleMin.toInt().clamp(0, 100000) : 0,
         planTitle: planTitle is String && planTitle.isNotEmpty && planTitle.length <= 512 ? planTitle : null,
+        planSlug: planSlug is String && planSlug.isNotEmpty && planSlug.length <= 512 ? planSlug : null,
       ),
     );
   }
@@ -513,6 +524,8 @@ List<Map<String, Object?>> _encodeCachedCards(List<TaskboardPanelCard> cards) =>
       if (card.staleMin > 0) 'staleMin': card.staleMin,
       if (card.planTitle != null && card.planTitle!.isNotEmpty)
         'planTitle': card.planTitle!.length > 512 ? card.planTitle!.substring(0, 512) : card.planTitle,
+      if (card.planSlug != null && card.planSlug!.isNotEmpty)
+        'planSlug': card.planSlug!.length > 512 ? card.planSlug!.substring(0, 512) : card.planSlug,
     },
 ];
 

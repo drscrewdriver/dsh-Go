@@ -311,6 +311,7 @@ void main() {
         laneState: 'offline',
         staleMin: 12,
         planTitle: 'Plan Y',
+        planSlug: 'plan-y',
       ),
     ]);
     final lane = store.read('local:lanes')!.cards.single;
@@ -320,6 +321,7 @@ void main() {
     expect(lane.laneState, 'offline');
     expect(lane.staleMin, 12);
     expect(lane.planTitle, 'Plan Y');
+    expect(lane.planSlug, 'plan-y');
     await prefs.setString(taskboardSnapshotKey, '{corrupt');
     expect(store.read('local:local'), isNull);
   });
@@ -475,6 +477,7 @@ void main() {
             'state': 'running',
             'objective': 'Live objective',
             'planTitle': 'Plan card',
+            'planSlug': 'plan-card-slug',
           },
         ],
         'stalled': [],
@@ -487,6 +490,7 @@ void main() {
             'state': 'offline',
             'objective': 'Stalled A',
             'planTitle': 'Old plan',
+            'planSlug': 'old-plan-slug',
             'staleMin': 30,
           },
           {
@@ -494,19 +498,32 @@ void main() {
             'percent': 55,
             'state': 'stale',
             'objective': 'Stalled B',
-            'planTitle': 'Older plan',
+            'planTitle': '',
+            'planSlug': 'older-plan-slug',
             'staleMin': 12,
+          },
+          {
+            'sessionId': 'sess-dead-3',
+            'percent': 0,
+            'state': 'offline',
+            'objective': 'Goal-only fallback',
+            'planTitle': '',
+            'planSlug': '',
+            'staleMin': 20,
           },
         ],
       },
     });
-    expect(cards.where((c) => c.isLaneRow), hasLength(3));
-    expect(cards.firstWhere((c) => c.id == 'sess-run').stage, 'execution');
-    expect(cards.firstWhere((c) => c.id == 'sess-run').percent, 42);
-    expect(
-      cards.where((c) => c.stage == 'parked' && c.isLaneRow).map((c) => c.title),
-      ['Stalled A', 'Stalled B'],
-    );
+    expect(cards.where((c) => c.isLaneRow), hasLength(4));
+    final runningRow = cards.firstWhere((c) => c.id == 'sess-run');
+    expect(runningRow.stage, 'execution');
+    expect(runningRow.percent, 42);
+    expect(runningRow.title, 'Plan card');
+    expect(runningRow.planTitle, 'Plan card');
+    expect(runningRow.planSlug, 'plan-card-slug');
+    final stalledRows = cards.where((c) => c.stage == 'parked' && c.isLaneRow).toList();
+    expect(stalledRows.map((c) => c.title), ['Old plan', 'older-plan-slug', 'Goal-only fallback']);
+    expect(stalledRows.first.percent, 10);
     expect(cards.firstWhere((c) => c.id == 'p1').stage, 'execution');
     expect(cards.firstWhere((c) => c.id == 'p2').stage, 'plan');
   });
@@ -516,28 +533,36 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final cards = <TaskboardPanelCard>[
-      const TaskboardPanelCard(
-        id: 'sess-run',
-        sessionId: 'sess-run',
-        title: 'Running objective',
-        stage: 'execution',
-        percent: 42,
-        laneState: 'running',
-        planTitle: 'Plan X',
-      ),
-      for (var i = 1; i <= 40; i++)
-        TaskboardPanelCard(
-          id: 'sess-$i',
-          sessionId: 'sess-$i',
-          title: 'Stalled $i',
-          stage: 'parked',
-          percent: 10,
-          laneState: 'offline',
-          planTitle: 'Plan Y',
-          staleMin: 20,
-        ),
-    ];
+    final cards = parseTaskboardState({
+      'ok': true,
+      'tasks': [],
+      'execution': {
+        'sessions': [
+          {
+            'sessionId': 'sess-run',
+            'percent': 42,
+            'state': 'running',
+            'objective': 'Running objective',
+            'planTitle': 'Plan X',
+            'planSlug': 'plan-x-slug',
+          },
+        ],
+      },
+      'parked': {
+        'stalled': [
+          for (var i = 1; i <= 40; i++)
+            {
+              'sessionId': 'sess-$i',
+              'percent': 10,
+              'state': 'offline',
+              'objective': 'Stalled $i',
+              'planTitle': 'Plan Y',
+              'planSlug': 'plan-y-slug',
+              'staleMin': 20,
+            },
+        ],
+      },
+    });
     await tester.pumpWidget(
       goldenApp(
         brightness: Brightness.light,
@@ -553,10 +578,11 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('Running objective'), findsOneWidget);
-    expect(find.textContaining('Plan X'), findsOneWidget);
-    expect(find.text('Stalled 1'), findsOneWidget);
-    expect(find.text('Stalled 40'), findsOneWidget);
+    expect(find.text('Plan X'), findsOneWidget);
+    expect(find.text('Running objective'), findsNothing);
+    expect(find.text('Plan Y'), findsNWidgets(40));
+    expect(find.text('Stalled 1'), findsNothing);
+    expect(find.textContaining('Objective'), findsNothing);
     expect(find.textContaining('停滞'), findsNWidgets(40));
     expect(find.byKey(const ValueKey('taskboard-more-parked')), findsNothing);
     expect(find.byKey(const ValueKey('taskboard-less-parked')), findsNothing);
