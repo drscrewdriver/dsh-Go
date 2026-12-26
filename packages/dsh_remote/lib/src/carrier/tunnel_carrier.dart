@@ -23,7 +23,12 @@ part 'remote_endpoints.dart';
 part 'workspace_download.dart';
 
 /// Omit binary results from diagnostics, including base64 on older Hosts.
-const Set<String> base64ResultEndpoints = {'workspaceFiles/readBytes', 'officeToPdf/render', 'officeKit/render', agentBackendsImageEndpoint};
+const Set<String> base64ResultEndpoints = {
+  'workspaceFiles/readBytes',
+  'officeToPdf/render',
+  'officeKit/render',
+  agentBackendsImageEndpoint,
+};
 
 String _hostEndpoint(String endpoint, String? version) {
   final relocation = switch (endpoint) {
@@ -47,6 +52,16 @@ const int remoteTransferChunkBytes = 512 * 1024;
 
 /// Largest transferred request or response.
 const int maxRemoteTransferBytes = 288 * 1024 * 1024;
+
+/// One unary plugin route forwarded by ds-harness-remote's allowlisted
+/// `plugin.route.call` bridge. The Host decides which routes and request
+/// shapes are permitted; this is not a generic proxy for arbitrary endpoints.
+final class RemotePluginRouteResult {
+  const RemotePluginRouteResult({required this.status, required this.json});
+
+  final int status;
+  final Object? json;
+}
 
 /// One live, authenticated connection to a Host, after
 /// `harness.transport.describe`.
@@ -174,7 +189,10 @@ class RemoteTunnelCarrier extends DshCarrier
   @override
   bool canSendInlineFile(Map<String, Object?> args, int encodedDataBytes) {
     final live = _session;
-    if (live != null && !live.isClosed && live.supportsTransfer && (!supportsWorkspaceUpload || live._hasIssuedReceipt)) {
+    if (live != null &&
+        !live.isClosed &&
+        live.supportsTransfer &&
+        (!supportsWorkspaceUpload || live._hasIssuedReceipt)) {
       return true;
     }
     final overhead = utf8ByteLength(jsonEncode(_request('fileUploads/upload', args)));
@@ -397,6 +415,29 @@ class RemoteTunnelCarrier extends DshCarrier
   Future<RpcResult> callSessionList(SessionArchiveFilter archivedFilter) =>
       _call('session/list', const {'_request': <String, Object?>{}}, archivedFilter: archivedFilter);
 
+  /// Calls a plugin HTTP route through the Host's `plugin.route.call` bridge.
+  ///
+  /// The remote plugin owns the allowlist, request schema and timeouts. A
+  /// non-2xx route response is returned as-is for the caller to decode; RPC
+  /// transport failures are folded like ordinary remote calls.
+  Future<RemotePluginRouteResult> callPluginRoute(String route, Map<String, Object?> body, {Duration? timeout}) async {
+    final session = await _ensureSession();
+    final request = <String, Object?>{'route': route, 'body': body};
+    _tracer?.call(DshTraceEntry('out', 'rpc', {'endpoint': 'plugin.route.call', 'route': route}));
+    try {
+      final response = await session.rpc.call('plugin.route.call', request, timeout: timeout ?? callTimeout);
+      final map = asMap(response);
+      final status = map?['status'];
+      if (map == null || status is! int || status < 100 || status > 599) {
+        throw DshProtocolException('$route: invalid remote plugin route result');
+      }
+      _tracer?.call(DshTraceEntry('in', 'rpc', {'endpoint': 'plugin.route.call', 'route': route, 'status': status}));
+      return RemotePluginRouteResult(status: status, json: map['json']);
+    } on RemoteRpcException catch (error) {
+      throw _foldRpcFailure('plugin.route.call', error, direct: true).error;
+    }
+  }
+
   static Map<String, Object?> _request(String endpoint, Map<String, Object?> args) => {
     'endpoint': endpoint,
     'payload': {'args': args},
@@ -442,7 +483,9 @@ class RemoteTunnelCarrier extends DshCarrier
         response = await _callTransferred(session, endpoint, encoded!, timeout, clock: clock);
       } else {
         try {
-          final budget = clock != null ? _remaining(timeout!, clock) : timeout ?? (speech ? _speechTimeout : callTimeout);
+          final budget = clock != null
+              ? _remaining(timeout!, clock)
+              : timeout ?? (speech ? _speechTimeout : callTimeout);
           response = await session.rpc.call('harness.remote.call', request, timeout: budget);
         } on RemoteRpcException catch (error) {
           if (!error.isLocal && _dispatchRefusals.contains(error.code)) {
@@ -467,10 +510,12 @@ class RemoteTunnelCarrier extends DshCarrier
       final receipt = asString(asMap(result.value)?['receiptId']);
       if (receipt != null && receipt.trim().isNotEmpty) session._hasIssuedReceipt = true;
     }
-    _tracer?.call(DshTraceEntry('in', 'rpc', {
-      'endpoint': endpoint,
-      if (!privatePayload && !base64ResultEndpoints.contains(endpoint)) 'body': response,
-    }));
+    _tracer?.call(
+      DshTraceEntry('in', 'rpc', {
+        'endpoint': endpoint,
+        if (!privatePayload && !base64ResultEndpoints.contains(endpoint)) 'body': response,
+      }),
+    );
     return result;
   }
 
@@ -737,7 +782,10 @@ class RemoteTunnelCarrier extends DshCarrier
   }
 
   static final RegExp _unsafeWorkspaceNameChars = RegExp(r'[\x00-\x1f\x7f/\\<>:"|?*]');
-  static final RegExp _reservedWorkspaceName = RegExp(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)', caseSensitive: false);
+  static final RegExp _reservedWorkspaceName = RegExp(
+    r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)',
+    caseSensitive: false,
+  );
 
   static bool _safeWorkspaceUploadName(String name, {int maxBytes = 220}) =>
       name.isNotEmpty &&
@@ -1018,8 +1066,10 @@ class _TunnelLink implements DshMuxLink {
                 'code': code,
                 'message': message,
                 'details': {
-                  if (error is RemoteRpcException && !error.isLocal && code == 'METHOD_NOT_ALLOWED')
-                    ...{'endpoint': endpoint, 'remote': true},
+                  if (error is RemoteRpcException && !error.isLocal && code == 'METHOD_NOT_ALLOWED') ...{
+                    'endpoint': endpoint,
+                    'remote': true,
+                  },
                   if (error is RemoteRpcException) ...asMapOrEmpty(error.details),
                 },
               },

@@ -17930,6 +17930,19 @@ class L10nRu extends L10n {
   String get hubAboutGithub => 'Профиль GitHub';
 
   @override
+  String get hubAboutFork => 'Уведомление о форке';
+
+  @override
+  String get hubAboutOriginalSource => 'Исходный проект (upstream)';
+
+  @override
+  String get hubAboutForkSource => 'Источник форка';
+
+  @override
+  String get hubAboutForkNote =>
+      'Это приложение — изменённый форк исходного проекта, а не официальный выпуск автора оригинала. В форке добавлены мобильная синхронизация, резервный механизм удаления, доска задач уровня хоста и другие изменения; указание авторства оригинала и лицензия AGPL-3.0 сохраняются.';
+
+  @override
   String get hubAboutNewVersion => 'Доступно обновление';
 
   @override
@@ -28102,6 +28115,15 @@ class L10nRu extends L10n {
   String get remoteWorkspaceErrUnsupported => 'Этот хост не поддерживает это действие';
 
   @override
+  String get remoteWorkspaceQuickViews => 'Быстрый доступ';
+
+  @override
+  String get remoteWorkspaceActiveChats => 'Активные чаты';
+
+  @override
+  String get remoteWorkspaceRecentAwaiting => 'Ждут ответа · последний час';
+
+  @override
   String get remoteWorkspaceAllChats => 'Все чаты';
 
   @override
@@ -31291,6 +31313,50 @@ class L10nRu extends L10n {
 
   @override
   String get autoResumeUntitled => 'Безымянная сессия';
+
+  @override
+  String get shellTaskboardTitle => 'Доска задач';
+
+  @override
+  String shellTaskboardCount(int count) {
+    return 'Задач: $count';
+  }
+
+  @override
+  String get shellTaskboardEmptyNote => 'Задач нет';
+
+  @override
+  String get shellTaskboardEmpty => 'Задач пока нет';
+
+  @override
+  String get shellTaskboardEmptyHint =>
+      'Задачи этого экземпляра хоста отображаются здесь независимо от открытого диалога.';
+
+  @override
+  String get shellTaskboardStageRequirements => 'Требования';
+
+  @override
+  String get shellTaskboardStagePlan => 'План';
+
+  @override
+  String get shellTaskboardStageExecution => 'В работе';
+
+  @override
+  String get shellTaskboardStageParked => 'Отложено';
+
+  @override
+  String get shellTaskboardStageDone => 'Готово';
+
+  @override
+  String shellTaskboardShowMore(int count) {
+    return 'Показать ещё $count';
+  }
+
+  @override
+  String get shellTaskboardLoading => 'Загрузка доски задач…';
+
+  @override
+  String get shellTaskboardUnavailable => 'Доска задач недоступна';
 
   @override
   String get skydiveTitle => 'Skydive';

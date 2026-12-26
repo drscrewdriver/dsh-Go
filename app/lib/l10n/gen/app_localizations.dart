@@ -30113,6 +30113,30 @@ abstract class L10n {
   /// **'GitHub 主页'**
   String get hubAboutGithub;
 
+  /// No description provided for @hubAboutFork.
+  ///
+  /// In zh, this message translates to:
+  /// **'Fork 改版声明'**
+  String get hubAboutFork;
+
+  /// No description provided for @hubAboutOriginalSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'原版来源（上游）'**
+  String get hubAboutOriginalSource;
+
+  /// No description provided for @hubAboutForkSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'Fork 改版来源'**
+  String get hubAboutForkSource;
+
+  /// No description provided for @hubAboutForkNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'本应用是基于上游原版的修改版（fork），并非原作者官方发布。本 fork 在原版基础上增加了移动端同步、删除能力回退、宿主级任务板等改造；原作者署名与 AGPL-3.0 许可继续适用。'**
+  String get hubAboutForkNote;
+
   /// No description provided for @hubAboutNewVersion.
   ///
   /// In zh, this message translates to:
@@ -47207,6 +47231,24 @@ abstract class L10n {
   /// **'这台主机不支持这个操作'**
   String get remoteWorkspaceErrUnsupported;
 
+  /// No description provided for @remoteWorkspaceQuickViews.
+  ///
+  /// In zh, this message translates to:
+  /// **'快捷视图'**
+  String get remoteWorkspaceQuickViews;
+
+  /// No description provided for @remoteWorkspaceActiveChats.
+  ///
+  /// In zh, this message translates to:
+  /// **'活跃会话'**
+  String get remoteWorkspaceActiveChats;
+
+  /// No description provided for @remoteWorkspaceRecentAwaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'最近 1 小时待回复'**
+  String get remoteWorkspaceRecentAwaiting;
+
   /// No description provided for @remoteWorkspaceAllChats.
   ///
   /// In zh, this message translates to:
@@ -52306,6 +52348,84 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'未命名会话'**
   String get autoResumeUntitled;
+
+  /// No description provided for @shellTaskboardTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务看板'**
+  String get shellTaskboardTitle;
+
+  /// No description provided for @shellTaskboardCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务 {count} 项'**
+  String shellTaskboardCount(int count);
+
+  /// No description provided for @shellTaskboardEmptyNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无任务'**
+  String get shellTaskboardEmptyNote;
+
+  /// No description provided for @shellTaskboardEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有任务'**
+  String get shellTaskboardEmpty;
+
+  /// No description provided for @shellTaskboardEmptyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台主机实例上的任务会出现在这里，与当前对话无关。'**
+  String get shellTaskboardEmptyHint;
+
+  /// No description provided for @shellTaskboardStageRequirements.
+  ///
+  /// In zh, this message translates to:
+  /// **'需求准备'**
+  String get shellTaskboardStageRequirements;
+
+  /// No description provided for @shellTaskboardStagePlan.
+  ///
+  /// In zh, this message translates to:
+  /// **'计划'**
+  String get shellTaskboardStagePlan;
+
+  /// No description provided for @shellTaskboardStageExecution.
+  ///
+  /// In zh, this message translates to:
+  /// **'进行中'**
+  String get shellTaskboardStageExecution;
+
+  /// No description provided for @shellTaskboardStageParked.
+  ///
+  /// In zh, this message translates to:
+  /// **'搁置'**
+  String get shellTaskboardStageParked;
+
+  /// No description provided for @shellTaskboardStageDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'已完成'**
+  String get shellTaskboardStageDone;
+
+  /// No description provided for @shellTaskboardShowMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'再显示 {count} 项'**
+  String shellTaskboardShowMore(int count);
+
+  /// No description provided for @shellTaskboardLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在读取任务看板…'**
+  String get shellTaskboardLoading;
+
+  /// No description provided for @shellTaskboardUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务看板暂时不可用'**
+  String get shellTaskboardUnavailable;
 
   /// No description provided for @skydiveTitle.
   ///

@@ -711,5 +711,20 @@
   "autoResumeResumed": "已接着做",
   "autoResumeUnflushed": "已恢复，最后一点输出可能没保存下来",
   "autoResumeFailedItem": "没能恢复",
-  "autoResumeUntitled": "未命名会话"
+  "autoResumeUntitled": "未命名会话",
+  "shellTaskboardTitle": "任务看板",
+  "shellTaskboardCount": "任务 {count} 项",
+  "shellTaskboardEmptyNote": "暂无任务",
+  "shellTaskboardEmpty": "还没有任务",
+  "shellTaskboardEmptyHint": "这台主机实例上的任务会出现在这里，与当前对话无关。",
+  "shellTaskboardStageRequirements": "需求准备",
+  "shellTaskboardStagePlan": "计划",
+  "shellTaskboardStageExecution": "进行中",
+  "shellTaskboardStageParked": "搁置",
+  "shellTaskboardStageDone": "已完成",
+  "shellTaskboardShowMore": "再显示 {count} 项",
+  "shellTaskboardLoading": "正在读取任务看板…",
+  "@shellTaskboardShowMore": {"placeholders": {"count": {"type": "int"}}},
+  "shellTaskboardUnavailable": "任务看板暂时不可用",
+  "@shellTaskboardCount": {"placeholders": {"count": {"type": "int"}}}
 }

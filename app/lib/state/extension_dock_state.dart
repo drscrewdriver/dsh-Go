@@ -2,27 +2,41 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:dsh_remote/dsh_remote.dart' show RemoteTunnelCarrier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'connection_state.dart';
+import 'hosts_state.dart';
 
-/// One progress-union board row rendered by the mobile extension panel.
+/// One progress-union board row rendered by the session extension panel.
 final class ProgressPanelRow {
   const ProgressPanelRow({required this.title, required this.status});
   final String title;
   final String status;
 }
 
-/// One union-taskboard card rendered by the mobile extension panel.
+/// One union-taskboard card rendered by the host-level taskboard entry.
 final class TaskboardPanelCard {
-  const TaskboardPanelCard({required this.title, required this.stage});
+  const TaskboardPanelCard({required this.title, required this.stage, this.id, this.objective});
   final String title;
   final String stage;
+  final String? id;
+  final String? objective;
 }
 
-/// Independent extension domains read by the chat dock. Neither field shares
-/// the message-stream cursor: progress is a session snapshot, taskboard is a
-/// host state read with its own events stream/cursor.
+/// The five union-taskboard zones, in their desktop order.
+enum TaskboardStage { requirements, plan, execution, parked, done }
+
+TaskboardStage taskboardStageOf(TaskboardPanelCard card) => switch (card.stage.trim().toLowerCase()) {
+  'plan' => TaskboardStage.plan,
+  'execution' || 'doing' || 'running' || 'in_progress' => TaskboardStage.execution,
+  'parked' || 'park' || 'interrupted' || 'paused' => TaskboardStage.parked,
+  'done' || 'completed' => TaskboardStage.done,
+  _ => TaskboardStage.requirements,
+};
+
+/// A session's progress snapshot. The message-stream cursor is untouched.
 final class ExtensionDockSnapshot {
   const ExtensionDockSnapshot({
     this.sessionId = '',
@@ -30,7 +44,6 @@ final class ExtensionDockSnapshot {
     this.progressTotal = 0,
     this.progressPercent = 0,
     this.progressRows = const [],
-    this.taskboardCards = const [],
   });
 
   final String sessionId;
@@ -38,15 +51,12 @@ final class ExtensionDockSnapshot {
   final int progressTotal;
   final double progressPercent;
   final List<ProgressPanelRow> progressRows;
-  final List<TaskboardPanelCard> taskboardCards;
 
-  bool get isEmpty =>
-      progressRows.isEmpty && progressTotal == 0 && taskboardCards.isEmpty;
+  bool get isEmpty => progressRows.isEmpty && progressTotal == 0;
 }
 
 int _intOf(Object? value) => value is num ? value.toInt() : int.tryParse('${value ?? ''}') ?? 0;
-double _doubleOf(Object? value) =>
-    value is num ? value.toDouble() : double.tryParse('${value ?? ''}') ?? 0;
+double _doubleOf(Object? value) => value is num ? value.toDouble() : double.tryParse('${value ?? ''}') ?? 0;
 
 ExtensionDockSnapshot parseProgressSnapshot(String sessionId, Object? json) {
   final root = json is Map ? Map<String, Object?>.from(json) : const <String, Object?>{};
@@ -76,91 +86,382 @@ ExtensionDockSnapshot parseProgressSnapshot(String sessionId, Object? json) {
   );
 }
 
+/// Upper bound protects the mobile process from a malformed unbounded reply.
+const int maxTaskboardCards = 500;
+
 List<TaskboardPanelCard> parseTaskboardState(Object? json) {
   final root = json is Map ? Map<String, Object?>.from(json) : const <String, Object?>{};
   final tasks = root['tasks'] is List ? root['tasks'] as List : const [];
   final cards = <TaskboardPanelCard>[];
   for (final raw in tasks) {
     if (raw is! Map) continue;
-    final title = '${raw['title'] ?? raw['name'] ?? ''}'.trim();
+    final title = '${raw['title'] ?? raw['name'] ?? raw['objective'] ?? ''}'.trim();
     if (title.isEmpty) continue;
     final stage = '${raw['stage'] ?? raw['status'] ?? raw['column'] ?? ''}'.trim();
-    cards.add(TaskboardPanelCard(title: title, stage: stage));
-    if (cards.length >= 4) break;
+    final id = raw['id'] is String ? raw['id'] as String : null;
+    final objective = raw['objective'] is String ? raw['objective'] as String : null;
+    cards.add(
+      TaskboardPanelCard(id: id, title: title, stage: stage.isEmpty ? 'requirements' : stage, objective: objective),
+    );
+    if (cards.length >= maxTaskboardCards) break;
   }
   return cards;
 }
 
-ExtensionDockSnapshot mergeExtensionSnapshots(
-  String sessionId, {
-  ExtensionDockSnapshot? progress,
-  List<TaskboardPanelCard>? cards,
-}) {
-  final p = progress ?? ExtensionDockSnapshot(sessionId: sessionId);
-  return ExtensionDockSnapshot(
-    sessionId: sessionId,
-    progressDone: p.progressDone,
-    progressTotal: p.progressTotal,
-    progressPercent: p.progressPercent,
-    progressRows: p.progressRows,
-    taskboardCards: cards ?? const [],
-  );
-}
+typedef ExtensionDockFetch = Future<Object?> Function(String extension, String endpoint, Map<String, Object?> query);
 
-Future<Object?> _getJson(DshClient client, String path, Map<String, String> query) async {
-  final response = await client.connection.get(
-    path,
-    query: query,
-    timeout: const Duration(seconds: 4),
-    maxResponseBytes: 256 * 1024,
-  );
-  if (response.statusCode != 200) return null;
-  try {
-    return jsonDecode(response.text);
-  } on FormatException {
-    return null;
+/// Reads the session-scoped progress snapshot. It never consumes or advances
+/// a taskboard cursor: the taskboard is host-instance state, not session state.
+class ExtensionDockReader {
+  ExtensionDockReader({required this.fetch});
+
+  final ExtensionDockFetch fetch;
+
+  Future<Object?> _safe(String extension, String endpoint, Map<String, Object?> query) async {
+    try {
+      return await fetch(extension, endpoint, query);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<ExtensionDockSnapshot?> read(String sessionId) async {
+    final progressJson = await _safe('progress', 'snapshot', {'sessionId': sessionId});
+    final progress = parseProgressSnapshot(sessionId, progressJson);
+    return progress.isEmpty ? null : progress;
   }
 }
+
+class _ExtensionRouteAbsent implements Exception {
+  const _ExtensionRouteAbsent();
+}
+
+/// Reads union-taskboard host state with its own event cursor. A successful
+/// state with no cards returns an empty list (the entry stays available); a
+/// missing route is marked [routeAbsent] so UI can hide an unsupported entry;
+/// a timeout/5xx is marked [failed] and keeps the last successful snapshot.
+class TaskboardReader {
+  TaskboardReader({required this.fetch});
+
+  final ExtensionDockFetch fetch;
+  int? cursor;
+  bool routeAbsent = false;
+  bool failed = false;
+
+  Future<List<TaskboardPanelCard>?> read() async {
+    routeAbsent = false;
+    failed = false;
+    Object? json;
+    try {
+      json = await fetch('taskboard', 'state', {'limit': 50, if (cursor != null) 'cursor': cursor});
+    } on _ExtensionRouteAbsent {
+      routeAbsent = true;
+      return null;
+    } catch (_) {
+      failed = true;
+      return null;
+    }
+    if (json is! Map) {
+      failed = true;
+      return null;
+    }
+    final root = Map<String, Object?>.from(json);
+    if (root['ok'] == false) {
+      failed = true;
+      return null;
+    }
+    final next = root['cursor'];
+    if (next is num && next >= 0) {
+      cursor = next.toInt();
+    } else if (next is String) {
+      cursor = int.tryParse(next) ?? cursor;
+    }
+    return parseTaskboardState(root);
+  }
+}
+
+const String _extensionRoutePrefix = 'api/dsh-go-mobile-sync/v1/extensions';
+
+Future<Object?> _extensionGetJson(
+  DshClient client,
+  String extension,
+  String endpoint,
+  Map<String, Object?> query,
+) async {
+  final route = '$_extensionRoutePrefix/$extension/$endpoint';
+  final carrier = client.carrier;
+  if (carrier is RemoteTunnelCarrier) {
+    final reply = await carrier.callPluginRoute(route, query, timeout: const Duration(seconds: 4));
+    if (reply.status == 404 || reply.status == 405 || reply.status == 501) throw const _ExtensionRouteAbsent();
+    if (reply.status != 200) throw StateError('extension HTTP ${reply.status}');
+    return reply.json;
+  }
+  if (carrier is DshHttpCarrier) {
+    final response = await client.connection.get(
+      '/$route',
+      query: {for (final entry in query.entries) entry.key: '${entry.value}'},
+      timeout: const Duration(seconds: 4),
+      maxResponseBytes: 512 * 1024,
+    );
+    if (response.statusCode == 404 || response.statusCode == 405 || response.statusCode == 501) {
+      throw const _ExtensionRouteAbsent();
+    }
+    if (response.statusCode != 200) throw StateError('extension HTTP ${response.statusCode}');
+    try {
+      return jsonDecode(response.text);
+    } on FormatException {
+      throw StateError('extension returned invalid JSON');
+    }
+  }
+  throw StateError('carrier does not support extension reads');
+}
+
+ExtensionDockReader extensionDockReaderFor(DshClient client) =>
+    ExtensionDockReader(fetch: (extension, endpoint, query) => _extensionGetJson(client, extension, endpoint, query));
+
+TaskboardReader taskboardReaderFor(DshClient client) =>
+    TaskboardReader(fetch: (extension, endpoint, query) => _extensionGetJson(client, extension, endpoint, query));
 
 Future<ExtensionDockSnapshot?> readExtensionDock(
   DshClient client,
-  String sessionId,
-) async {
+  String sessionId, {
+  ExtensionDockReader? reader,
+}) async {
   try {
-    final progressJson = await _getJson(
-      client,
-      '/api/mobile/v1/extensions/progress/snapshot',
-      {'sessionId': sessionId},
-    );
-    Object? boardJson;
-    try {
-      boardJson = await _getJson(
-        client,
-        '/api/mobile/v1/extensions/taskboard/state',
-        {'limit': '50'},
-      );
-    } catch (_) {
-      boardJson = null;
-    }
-    final progress = parseProgressSnapshot(sessionId, progressJson);
-    final cards = parseTaskboardState(boardJson);
-    final merged = mergeExtensionSnapshots(sessionId, progress: progress, cards: cards);
-    return merged.isEmpty ? null : merged;
+    return await (reader ?? extensionDockReaderFor(client)).read(sessionId);
   } catch (_) {
-    // Hosts without the adapter or HTTP carrier simply show no panel.
     return null;
   }
 }
 
-final extensionDockProvider =
-    StreamProvider.autoDispose.family<ExtensionDockSnapshot?, String>((ref, sessionId) async* {
-      final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
-      if (client == null) {
-        yield null;
-        return;
+Future<List<TaskboardPanelCard>?> readTaskboardHost(DshClient client, {TaskboardReader? reader}) async {
+  try {
+    return await (reader ?? taskboardReaderFor(client)).read();
+  } catch (_) {
+    return null;
+  }
+}
+
+Stream<T?> _polled<T>(Ref ref, Future<T?> Function() read) {
+  late final StreamController<T?> controller;
+  Timer? timer;
+  var stopped = false;
+  Future<void> tick() async {
+    if (stopped) return;
+    final value = await read();
+    if (stopped || controller.isClosed) return;
+    controller.add(value);
+  }
+
+  controller = StreamController<T?>(
+    onListen: () {
+      unawaited(tick());
+      timer = Timer.periodic(const Duration(seconds: 5), (_) => unawaited(tick()));
+    },
+    onCancel: () {
+      stopped = true;
+      timer?.cancel();
+    },
+  );
+  ref.onDispose(() {
+    stopped = true;
+    timer?.cancel();
+    if (!controller.isClosed) unawaited(controller.close());
+  });
+  return controller.stream;
+}
+
+final extensionDockProvider = StreamProvider.autoDispose.family<ExtensionDockSnapshot?, String>((ref, sessionId) {
+  final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
+  if (client == null) return Stream.value(null);
+  final reader = extensionDockReaderFor(client);
+  return _polled<ExtensionDockSnapshot?>(ref, () => readExtensionDock(client, sessionId, reader: reader));
+});
+
+/// What the host-level taskboard entry can show right now. Loading, a failed
+/// probe with a cached snapshot, an actually empty board, and an unsupported
+/// route are distinct: only [TaskboardHostStatus.unsupported] hides the entry.
+enum TaskboardHostStatus { loading, available, unavailable, unsupported }
+
+final class TaskboardHostState {
+  const TaskboardHostState({required this.status, this.cards = const [], this.stale = false, this.refreshing = false});
+
+  final TaskboardHostStatus status;
+  final List<TaskboardPanelCard> cards;
+  final bool stale;
+  final bool refreshing;
+}
+
+/// Persistent last successful host-level taskboard snapshot. It only keeps
+/// small display fields (never prompts, credentials or session content).
+const String taskboardSnapshotKey = 'taskboard_host_snapshot_v1';
+const int _maxTaskboardScopes = 16;
+
+List<TaskboardPanelCard> _decodeCachedCards(Object? raw) {
+  if (raw is! List || raw.length > maxTaskboardCards) return const [];
+  final cards = <TaskboardPanelCard>[];
+  for (final item in raw) {
+    if (item is! Map) continue;
+    final title = item['title'];
+    final stage = item['stage'];
+    if (title is! String || title.trim().isEmpty || title.length > 512) continue;
+    if (stage is! String || stage.length > 32) continue;
+    final id = item['id'];
+    final objective = item['objective'];
+    cards.add(
+      TaskboardPanelCard(
+        id: id is String && id.length <= 256 ? id : null,
+        title: title.trim(),
+        stage: stage,
+        objective: objective is String && objective.length <= 2000 ? objective : null,
+      ),
+    );
+  }
+  return cards;
+}
+
+List<Map<String, Object?>> _encodeCachedCards(List<TaskboardPanelCard> cards) => [
+  for (final card in cards.take(maxTaskboardCards))
+    {
+      if (card.id != null) 'id': card.id,
+      'title': card.title.length > 512 ? card.title.substring(0, 512) : card.title,
+      'stage': card.stage,
+      if (card.objective != null)
+        'objective': card.objective!.length > 2000 ? card.objective!.substring(0, 2000) : card.objective,
+    },
+];
+
+/// Last taskboard snapshot partitioned by stable host key.
+class TaskboardSnapshotStore {
+  TaskboardSnapshotStore(this._prefs, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+  final SharedPreferences _prefs;
+  final DateTime Function() _now;
+  Future<void> _tail = Future.value();
+
+  Map<String, Map<String, Object?>> _load() {
+    final raw = _prefs.getString(taskboardSnapshotKey);
+    if (raw == null) return {};
+    try {
+      final root = jsonDecode(raw);
+      if (root is! Map || root['version'] != 1 || root['hosts'] is! Map) return {};
+      final hosts = <String, Map<String, Object?>>{};
+      for (final entry in (root['hosts'] as Map).entries) {
+        if (entry.key is! String || entry.value is! Map) continue;
+        final body = Map<String, Object?>.from(entry.value as Map);
+        if (body['savedAt'] is! int || body['cards'] is! List) continue;
+        hosts[entry.key as String] = {
+          'savedAt': body['savedAt'],
+          'cards': _encodeCachedCards(_decodeCachedCards(body['cards'])),
+        };
       }
-      while (true) {
-        yield await readExtensionDock(client, sessionId);
-        await Future<void>.delayed(const Duration(seconds: 5));
+      return hosts;
+    } on FormatException {
+      return {};
+    }
+  }
+
+  TaskboardHostState? read(String hostKey) {
+    final body = _load()[hostKey];
+    if (body == null) return null;
+    if (body['savedAt'] is! int) return null;
+    final cards = _decodeCachedCards(body['cards']);
+    return TaskboardHostState(status: TaskboardHostStatus.available, cards: cards, stale: true, refreshing: true);
+  }
+
+  Future<void> write(String hostKey, List<TaskboardPanelCard> cards) {
+    return _tail = _tail.then((_) async {
+      try {
+        final hosts = _load();
+        hosts[hostKey] = {'savedAt': _now().millisecondsSinceEpoch, 'cards': _encodeCachedCards(cards)};
+        if (hosts.length > _maxTaskboardScopes) {
+          final ordered = hosts.entries.toList()
+            ..sort((a, b) => (b.value['savedAt']! as int).compareTo(a.value['savedAt']! as int));
+          for (final old in ordered.skip(_maxTaskboardScopes)) {
+            hosts.remove(old.key);
+          }
+        }
+        await _prefs.setString(taskboardSnapshotKey, jsonEncode({'version': 1, 'hosts': hosts}));
+      } catch (_) {
+        // A cache write is best-effort and never blocks the live board.
       }
     });
+  }
+}
+
+final taskboardSnapshotStoreProvider = FutureProvider<TaskboardSnapshotStore>((ref) async {
+  return TaskboardSnapshotStore(await SharedPreferences.getInstance());
+});
+
+Stream<TaskboardHostState> _taskboardStream(Ref ref, DshClient client, String hostKey) {
+  late final StreamController<TaskboardHostState> controller;
+  Timer? timer;
+  var stopped = false;
+  void emit(TaskboardHostState state) {
+    if (!stopped && !controller.isClosed) controller.add(state);
+  }
+
+  Future<void> waitForNext() {
+    final done = Completer<void>();
+    timer = Timer(const Duration(seconds: 5), () {
+      if (!done.isCompleted) done.complete();
+    });
+    return done.future;
+  }
+
+  Future<void> run() async {
+    TaskboardSnapshotStore? store;
+    try {
+      store = await ref.read(taskboardSnapshotStoreProvider.future);
+    } catch (_) {}
+    if (stopped) return;
+    var current = const TaskboardHostState(status: TaskboardHostStatus.loading);
+    final cached = store?.read(hostKey);
+    if (cached != null) {
+      current = cached;
+      emit(current);
+    }
+    final reader = taskboardReaderFor(client);
+    while (!stopped) {
+      final cards = await reader.read();
+      if (stopped) return;
+      if (cards != null) {
+        current = TaskboardHostState(status: TaskboardHostStatus.available, cards: cards);
+        emit(current);
+        unawaited(store?.write(hostKey, cards));
+      } else if (reader.routeAbsent) {
+        emit(TaskboardHostState(status: TaskboardHostStatus.unsupported, cards: current.cards, stale: current.stale));
+        return;
+      } else if (current.cards.isNotEmpty) {
+        current = TaskboardHostState(status: TaskboardHostStatus.available, cards: current.cards, stale: true);
+        emit(current);
+      } else {
+        current = const TaskboardHostState(status: TaskboardHostStatus.unavailable);
+        emit(current);
+      }
+      await waitForNext();
+    }
+  }
+
+  controller = StreamController<TaskboardHostState>(
+    onListen: () => unawaited(run()),
+    onCancel: () {
+      stopped = true;
+      timer?.cancel();
+    },
+  );
+  ref.onDispose(() {
+    stopped = true;
+    timer?.cancel();
+    if (!controller.isClosed) unawaited(controller.close());
+  });
+  return controller.stream;
+}
+
+/// Host-instance taskboard state. Independent from any open session and its
+/// own polling loop: persisted last-good first, then an authoritative refresh.
+final taskboardHostProvider = StreamProvider.autoDispose<TaskboardHostState>((ref) {
+  final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
+  final hostKey = ref.watch(activeHostProvider).encode();
+  if (client == null) return Stream.value(const TaskboardHostState(status: TaskboardHostStatus.unavailable));
+  return _taskboardStream(ref, client, hostKey);
+});

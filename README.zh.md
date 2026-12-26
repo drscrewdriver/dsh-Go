@@ -176,6 +176,10 @@ AI 回答和工具执行可能会出错，也可能被外部网页或文件里�
   <a href="https://qm.qq.com/q/OEy2RqZnqY"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-qq-zh-dark.webp"><img src="docs/assets/qr-qq-zh-light.webp" width="260" alt="QQ 群 DSH-Go！！，群号 1132118290"></picture></a>&emsp;&emsp;<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-wechat-zh-dark.webp"><img src="docs/assets/qr-wechat-zh-light.webp" width="260" alt="微信群 DSHGo 2群"></picture>
 </p>
 
+## Fork 改版声明
+
+> **Fork 改版说明**：本仓库是 [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go) 的修改版（fork），原作者为 [ccch1mneyyy](https://github.com/ccch1mneyyy)。**原版来源**：https://github.com/ccch1mneyyy/dsh-go；**Fork 改版来源**：https://github.com/drscrewdriver/dsh-Go 。本 fork 不是原作者的官方发布，在上游 v2.3.3 基础上增加了移动端同步、删除能力回退、宿主级任务板等改造。原作者署名、品牌与素材条款及 AGPL-3.0 继续适用；详见 [FORK_NOTICE.md](FORK_NOTICE.md)。
+
 ## 授权与致谢
 
 - **代码许可**：主体采用 [AGPL-3.0](LICENSE)，`sdk/` 和 `examples/` 采用 **MIT**，第三方声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

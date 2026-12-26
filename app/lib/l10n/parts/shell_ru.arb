@@ -310,5 +310,19 @@
   "autoResumeResumed": "Возобновлена",
   "autoResumeUnflushed": "Восстановлена, но самый последний вывод мог не сохраниться",
   "autoResumeFailedItem": "Не удалось восстановить",
-  "autoResumeUntitled": "Безымянная сессия"
+  "autoResumeUntitled": "Безымянная сессия",
+  "shellTaskboardTitle": "Доска задач",
+  "shellTaskboardCount": "Задач: {count}",
+  "shellTaskboardEmptyNote": "Задач нет",
+  "shellTaskboardEmpty": "Задач пока нет",
+  "shellTaskboardEmptyHint": "Задачи этого экземпляра хоста отображаются здесь независимо от открытого диалога.",
+  "shellTaskboardStageRequirements": "Требования",
+  "shellTaskboardStagePlan": "План",
+  "shellTaskboardStageExecution": "В работе",
+  "shellTaskboardStageParked": "Отложено",
+  "shellTaskboardStageDone": "Готово",
+  "shellTaskboardShowMore": "Показать ещё {count}",
+  "shellTaskboardLoading": "Загрузка доски задач…",
+  "@shellTaskboardShowMore": {"placeholders": {"count": {"type": "int"}}},
+  "shellTaskboardUnavailable": "Доска задач недоступна"
 }

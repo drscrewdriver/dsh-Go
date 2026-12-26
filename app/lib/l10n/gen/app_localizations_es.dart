@@ -17399,6 +17399,19 @@ class L10nEs extends L10n {
   String get hubAboutGithub => 'Perfil en GitHub';
 
   @override
+  String get hubAboutFork => 'Aviso de fork';
+
+  @override
+  String get hubAboutOriginalSource => 'Fuente original (upstream)';
+
+  @override
+  String get hubAboutForkSource => 'Fuente del fork';
+
+  @override
+  String get hubAboutForkNote =>
+      'Esta aplicación es un fork modificado del proyecto original, no una versión oficial del autor original. Este fork añade sincronización móvil, alternativa para eliminar, tablero de tareas a nivel de host y otros cambios; siguen aplicándose la atribución al autor original y la licencia AGPL-3.0.';
+
+  @override
   String get hubAboutNewVersion => 'Nueva versión';
 
   @override
@@ -27307,6 +27320,15 @@ class L10nEs extends L10n {
   String get remoteWorkspaceErrUnsupported => 'Este host no admite esta acción';
 
   @override
+  String get remoteWorkspaceQuickViews => 'Vistas rápidas';
+
+  @override
+  String get remoteWorkspaceActiveChats => 'Chats activos';
+
+  @override
+  String get remoteWorkspaceRecentAwaiting => 'Esperando respuesta · última hora';
+
+  @override
   String get remoteWorkspaceAllChats => 'Todos los chats';
 
   @override
@@ -30404,6 +30426,50 @@ class L10nEs extends L10n {
 
   @override
   String get autoResumeUntitled => 'Sesión sin título';
+
+  @override
+  String get shellTaskboardTitle => 'Tablero de tareas';
+
+  @override
+  String shellTaskboardCount(int count) {
+    return 'Tareas: $count';
+  }
+
+  @override
+  String get shellTaskboardEmptyNote => 'Sin tareas';
+
+  @override
+  String get shellTaskboardEmpty => 'Aún no hay tareas';
+
+  @override
+  String get shellTaskboardEmptyHint =>
+      'Las tareas de esta instancia del host aparecen aquí, sin depender de la conversación abierta.';
+
+  @override
+  String get shellTaskboardStageRequirements => 'Requisitos';
+
+  @override
+  String get shellTaskboardStagePlan => 'Plan';
+
+  @override
+  String get shellTaskboardStageExecution => 'En curso';
+
+  @override
+  String get shellTaskboardStageParked => 'En pausa';
+
+  @override
+  String get shellTaskboardStageDone => 'Hechas';
+
+  @override
+  String shellTaskboardShowMore(int count) {
+    return 'Mostrar $count más';
+  }
+
+  @override
+  String get shellTaskboardLoading => 'Cargando tablero de tareas…';
+
+  @override
+  String get shellTaskboardUnavailable => 'El tablero de tareas no está disponible';
 
   @override
   String get skydiveTitle => 'Skydive';

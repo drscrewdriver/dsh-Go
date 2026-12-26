@@ -13,6 +13,7 @@ import '../../../state/drawer_view_state.dart';
 import '../../../state/session_attention_state.dart';
 import '../../../state/session_created_state.dart';
 import '../../../state/sessions_state.dart';
+import '../../../state/workspaces_state.dart';
 import '../../common/empty_view.dart';
 import '../../common/fluid_bits.dart';
 import '../../plugins/native/native_drawer_seams.dart' show NativeSessionBadgeSlot;
@@ -32,6 +33,8 @@ class DrawerConversationList extends ConsumerWidget {
     this.leading,
     this.now,
     this.readOnly = false,
+    this.allowReadOnlyLongPress = false,
+    this.scopeOverride,
   });
 
   /// Opens a conversation (and closes the drawer).
@@ -50,16 +53,22 @@ class DrawerConversationList extends ConsumerWidget {
   final DateTime? now;
   final bool readOnly;
 
+  /// A cached syncing shadow may open the row action sheet even though its
+  /// presentation stays read-only (no selection, unread dots or live badges).
+  final bool allowReadOnlyLongPress;
+  final DrawerScope? scopeOverride;
+
   /// The list's padding: rows' edges on the drawer's 10 line.
   static const padding = EdgeInsets.fromLTRB(10, 4, 10, 16);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final blocks = watchDrawerBlocks(ref, now: now);
+    final blocks = watchDrawerBlocks(ref, now: now, scope: scopeOverride);
     if (blocks == null) return const SizedBox.shrink();
     final selecting = !readOnly && ref.watch(drawerSelectionProvider.select((s) => s != null));
     final filter = ref.watch(drawerFilterProvider);
+    final workspaceId = ref.watch(selectedWorkspaceProvider)?.workspaceId ?? '';
     final current = ref.watch(currentSessionProvider);
     final versions = ref.watch(drawerReplyVersionsProvider);
     String rowId(String id) => versions?.drawerGroupId(id) ?? id;
@@ -95,7 +104,7 @@ class DrawerConversationList extends ConsumerWidget {
           selected: ref.watch(drawerSelectionProvider.select((s) => s?.contains(id) ?? false)),
           badge: readOnly ? null : NativeSessionBadgeSlot(sessionId: id),
           onTap: selecting ? () => selectionNotifier.toggle(id) : () => onOpen(id),
-          onLongPress: readOnly
+          onLongPress: readOnly && !allowReadOnlyLongPress
               ? null
               : selecting
               ? () => selectionNotifier.toggle(id)
@@ -175,14 +184,98 @@ class DrawerConversationList extends ConsumerWidget {
     // leading row changes indices. A new filter still starts at the top.
     final indices = {for (var i = 0; i < rows.length; i++) rows[i].key: i};
     return FluidFadeIn(
-      key: ValueKey(filter),
-      child: ListView.builder(
-        physics: AppMotion.scrollPhysics(context),
+      key: ValueKey('$filter|$workspaceId|$sort|$readOnly'),
+      child: _ProgressiveDrawerRows(
+        rows: rows,
+        indices: indices,
         padding: padding,
-        itemCount: rows.length,
-        itemBuilder: (context, index) => rows[index].builder(context),
-        findChildIndexCallback: (key) => indices[key],
+        resetKey: '$workspaceId|${filter.name}|$sort|$readOnly',
       ),
+    );
+  }
+}
+
+/// Rows that fit the first phone screen; the drawer renders only this page
+/// until a scroll reaches its end, then appends the next page.
+int firstScreenDrawerRows(double viewportHeight) => ((viewportHeight - 180) / 56).ceil().clamp(12, 24);
+
+int nextDrawerVisibleRows(int visible, int total, int page) =>
+    visible >= total ? total : (visible + page).clamp(0, total);
+
+class _ProgressiveDrawerRows extends StatefulWidget {
+  const _ProgressiveDrawerRows({
+    required this.rows,
+    required this.indices,
+    required this.padding,
+    required this.resetKey,
+  });
+
+  final List<({Key key, WidgetBuilder builder})> rows;
+  final Map<Key, int> indices;
+  final EdgeInsets padding;
+  final Object resetKey;
+
+  @override
+  State<_ProgressiveDrawerRows> createState() => _ProgressiveDrawerRowsState();
+}
+
+class _ProgressiveDrawerRowsState extends State<_ProgressiveDrawerRows> {
+  final _controller = ScrollController();
+  Object? _generation;
+  int _visible = 0;
+  int _page = 8;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_loadMoreAtEnd);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ProgressiveDrawerRows oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.resetKey != widget.resetKey) {
+      _generation = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_controller.hasClients) _controller.jumpTo(0);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _loadMoreAtEnd() {
+    if (!_controller.hasClients) return;
+    final position = _controller.position;
+    if (position.pixels < position.maxScrollExtent - 200) return;
+    final total = widget.rows.length;
+    if (_visible >= total) return;
+    final next = nextDrawerVisibleRows(_visible, total, _page);
+    if (next != _visible) setState(() => _visible = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final page = firstScreenDrawerRows(MediaQuery.sizeOf(context).height);
+    if (_generation != widget.resetKey) {
+      _generation = widget.resetKey;
+      _visible = page;
+    }
+    _page = page;
+    final total = widget.rows.length;
+    if (_visible < page) _visible = page;
+    final visible = _visible > total ? total : _visible;
+    return ListView.builder(
+      controller: _controller,
+      physics: AppMotion.scrollPhysics(context),
+      padding: widget.padding,
+      itemCount: visible,
+      itemBuilder: (context, index) => widget.rows[index].builder(context),
+      findChildIndexCallback: (key) => widget.indices[key],
     );
   }
 }

@@ -176,6 +176,10 @@ AI の応答やツール実行は誤ることがあり、外部ページやフ�
   <a href="https://qm.qq.com/q/OEy2RqZnqY"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-qq-en-dark.webp"><img src="docs/assets/qr-qq-en-light.webp" width="260" alt="QQグループ DSH-Go!! 番号 1132118290"></picture></a>&emsp;&emsp;<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-wechat-en-dark.webp"><img src="docs/assets/qr-wechat-en-light.webp" width="260" alt="WeChatグループ DSHGo 2群"></picture>
 </p>
 
+## フォーク改版のお知らせ
+
+> **改変フォークについて**：本リポジトリは [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go) の改変フォークであり、**原作者**は [ccch1mneyyy](https://github.com/ccch1mneyyy)、**原版ソース**は https://github.com/ccch1mneyyy/dsh-go、**フォーク改版ソース**は https://github.com/drscrewdriver/dsh-Go です。本フォークは原作者の公式リリースではなく、上流 v2.3.3 にモバイル同期、削除機能のフォールバック、ホスト単位のタスクボードなどの改造を加えています。原作者の表示、ブランド・素材の条項、AGPL-3.0 は引き続き適用されます。詳細は [FORK_NOTICE.md](FORK_NOTICE.md) を参照してください。
+
 ## ライセンスと謝辞
 
 - **コード：** 本体は [AGPL-3.0](LICENSE)、`sdk/` と `examples/` は **MIT**。サードパーティ表記は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめています。

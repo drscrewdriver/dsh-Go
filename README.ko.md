@@ -176,6 +176,10 @@ AI 응답과 도구 호출은 틀리거나 신뢰할 수 없는 페이지·파�
   <a href="https://qm.qq.com/q/OEy2RqZnqY"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-qq-en-dark.webp"><img src="docs/assets/qr-qq-en-light.webp" width="260" alt="QQ 그룹 DSH-Go!! 번호 1132118290"></picture></a>&emsp;&emsp;<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-wechat-en-dark.webp"><img src="docs/assets/qr-wechat-en-light.webp" width="260" alt="WeChat 그룹 DSHGo 2群"></picture>
 </p>
 
+## 포크 개정 안내
+
+> **변경 포크 안내**: 이 저장소는 [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go)의 변경 포크이며 **원저자**는 [ccch1mneyyy](https://github.com/ccch1mneyyy), **원본 출처**는 https://github.com/ccch1mneyyy/dsh-go, **포크 개정 출처**는 https://github.com/drscrewdriver/dsh-Go 입니다. 이 포크는 원저자의 공식 배포가 아니며 업스트림 v2.3.3에 모바일 동기화, 삭제 기능 폴백, 호스트 수준 태스크보드 등의 변경을 추가했습니다. 원저자 표시, 브랜드·자산 약관 및 AGPL-3.0은 계속 적용됩니다. 자세한 내용은 [FORK_NOTICE.md](FORK_NOTICE.md)를 참고하세요.
+
 ## 라이선스 및 감사
 
 - **코드:** 핵심 코드는 [AGPL-3.0](LICENSE), `sdk/`와 `examples/`는 **MIT**입니다. 서드파티 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.

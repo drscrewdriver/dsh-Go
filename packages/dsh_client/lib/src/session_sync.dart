@@ -722,6 +722,18 @@ final class SessionSyncSession {
     return SyncApplyResult(state, SyncEffect.applied);
   }
 
+  /// Keep only the newest [maxRows] display rows at the bottom of the view.
+  /// The cursor and epoch stay untouched; the dropped older rows remain
+  /// reachable through `loadOlder()` (beforeSeq from the oldest kept row).
+  void trimToFirstScreen(int maxRows) {
+    if (maxRows <= 0) return;
+    final current = _engine.state;
+    if (current.items.length <= maxRows) return;
+    final kept = current.items.sublist(current.items.length - maxRows);
+    _engine._state = current.copyWith(items: kept, hasMore: true);
+    _persist();
+  }
+
   /// Scroll-to-top history request: `beforeSeq=oldestSeq`.
   Future<SyncApplyResult> loadOlder({int limit = 50}) async {
     final oldest = state.oldestSeq;
@@ -754,6 +766,24 @@ final class SessionSyncSession {
     if (frame['type'] == 'session/resync-required' || frame['resyncRequired'] == true) {
       _engine.requestResync();
       await resyncSnapshot();
+      return;
+    }
+    if (frame['type'] == 'mobile/messages') {
+      final response = frame['response'];
+      if (response is! MobileMessagesResponse) {
+        throw const FormatException('mobile/messages frame has no MobileMessagesResponse');
+      }
+      if (_engine.state.cursor < 0) {
+        _engine.applySnapshot(epoch, response);
+        _persist();
+        return;
+      }
+      final result = _engine.applyIncrement(response);
+      if (result.effect == SyncEffect.applied || result.effect == SyncEffect.ignored) {
+        _persist();
+      } else {
+        await resyncSnapshot();
+      }
       return;
     }
     if (frame['type'] == 'draft') {

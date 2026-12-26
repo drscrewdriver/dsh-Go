@@ -176,6 +176,10 @@ Por ahora no se aceptan Pull Requests externos; puedes reportar errores o propon
   <a href="https://qm.qq.com/q/OEy2RqZnqY"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-qq-en-dark.webp"><img src="docs/assets/qr-qq-en-light.webp" width="260" alt="Grupo QQ DSH-Go!!, número 1132118290"></picture></a>&emsp;&emsp;<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-wechat-en-dark.webp"><img src="docs/assets/qr-wechat-en-light.webp" width="260" alt="Grupo WeChat DSHGo 2群"></picture>
 </p>
 
+## Aviso de fork
+
+> **Fork modificado:** este repositorio es un fork modificado de [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go). **Autor original / fuente original:** [ccch1mneyyy](https://github.com/ccch1mneyyy) — https://github.com/ccch1mneyyy/dsh-go. **Fuente del fork:** https://github.com/drscrewdriver/dsh-Go. Este fork no es una versión oficial del autor original; añade sincronización móvil, alternativa de eliminación, tablero de tareas a nivel de host y otros cambios sobre upstream v2.3.3. Siguen vigentes la atribución original, los términos de marca/recursos y AGPL-3.0. Véase [FORK_NOTICE.md](FORK_NOTICE.md).
+
 ## Licencia y créditos
 
 - **Código:** núcleo bajo [AGPL-3.0](LICENSE); `sdk/` y `examples/` bajo **MIT**. Avisos de terceros en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

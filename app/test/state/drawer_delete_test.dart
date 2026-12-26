@@ -30,20 +30,24 @@ class _NoSnapshots extends ImageSnapshots {
   Future<void> removeSession(String host, String sessionId) async {}
 }
 
-class _DeletionBackend implements SessionDeletionBackend {
+class _DeletionBackend implements SessionDeletionCapabilityBackend {
   final hosts = <DshClient, DrawerHost>{};
   final calls = <({DshClient client, String id})>[];
   final failures = <String, String>{};
   bool available = true;
+  SessionDeletionRoute routeMode = SessionDeletionRoute.native;
   Object? supportError;
   Completer<bool>? supportReply;
   Completer<void>? firstDeleteReply;
 
   @override
-  Future<bool> supported(DshClient client) async {
+  Future<bool> supported(DshClient client) async => (await route(client)) != SessionDeletionRoute.unsupported;
+
+  @override
+  Future<SessionDeletionRoute> route(DshClient client) async {
     if (supportError case final error?) throw error;
-    if (supportReply != null) return supportReply!.future;
-    return available;
+    if (supportReply != null) return await supportReply!.future ? routeMode : SessionDeletionRoute.unsupported;
+    return available ? routeMode : SessionDeletionRoute.unsupported;
   }
 
   @override
@@ -243,6 +247,86 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('manage-session fallback needs two confirmations and deletes once', (tester) async {
+    final backend = _DeletionBackend()..routeMode = SessionDeletionRoute.manageSession;
+    await _start(tester, backend: backend);
+    await tester.longPress(_tile('A first'));
+    await _settle(tester);
+    await tester.ensureVisible(_deleteAction);
+    await tester.tap(_deleteAction);
+    await _settle(tester);
+    expect(_confirmation, findsOneWidget);
+    expect(find.byKey(const ValueKey('session-delete-final-confirmation')), findsNothing);
+    expect(backend.calls, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('session-delete-continue')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('session-delete-final-confirmation')), findsOneWidget);
+    expect(find.textContaining('无法撤销'), findsWidgets);
+    expect(backend.calls, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('session-delete-final-confirm')));
+    await _settle(tester);
+    expect(backend.calls.map((call) => call.id), ['s1']);
+    expect(_tile('A first'), findsNothing);
+    expect(find.text('已永久删除 1 个对话'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('manage-session cancel at first step sends nothing', (tester) async {
+    final backend = _DeletionBackend()..routeMode = SessionDeletionRoute.manageSession;
+    final fixture = await _start(tester, backend: backend);
+    await tester.longPress(_tile('A first'));
+    await _settle(tester);
+    await tester.ensureVisible(_deleteAction);
+    await tester.tap(_deleteAction);
+    await _settle(tester);
+    await tester.tap(find.descendant(of: _confirmation, matching: find.text('取消')));
+    await _settle(tester);
+    expect(backend.calls, isEmpty);
+    expect(_tile('A first'), findsOneWidget);
+    expect(fixture.host.argsOf('workspace/archiveSession'), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('manage-session cancel at final step sends nothing', (tester) async {
+    final backend = _DeletionBackend()..routeMode = SessionDeletionRoute.manageSession;
+    final fixture = await _start(tester, backend: backend);
+    await tester.longPress(_tile('A first'));
+    await _settle(tester);
+    await tester.ensureVisible(_deleteAction);
+    await tester.tap(_deleteAction);
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('session-delete-continue')));
+    await _settle(tester);
+    final finalDialog = find.byKey(const ValueKey('session-delete-final-confirmation'));
+    expect(finalDialog, findsOneWidget);
+    await tester.tap(find.descendant(of: finalDialog, matching: find.text('取消')));
+    await _settle(tester);
+    expect(backend.calls, isEmpty);
+    expect(_tile('A first'), findsOneWidget);
+    expect(fixture.host.argsOf('workspace/archiveSession'), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('manage-session rejection keeps local row and reports failure', (tester) async {
+    final backend = _DeletionBackend()..routeMode = SessionDeletionRoute.manageSession;
+    backend.failures['s1'] = 'session-delete-failed';
+    final fixture = await _start(tester, backend: backend);
+    await tester.longPress(_tile('A first'));
+    await _settle(tester);
+    await tester.ensureVisible(_deleteAction);
+    await tester.tap(_deleteAction);
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('session-delete-continue')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('session-delete-final-confirm')));
+    await _settle(tester);
+    expect(backend.calls.map((call) => call.id), ['s1']);
+    expect(_tile('A first'), findsOneWidget);
+    expect(find.textContaining('session-delete-failed'), findsWidgets);
+    expect(fixture.host.argsOf('workspace/archiveSession'), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('unsupported host explains disabled delete without archive fallback', (tester) async {
     final fixture = await _start(tester, backend: _DeletionBackend()..available = false);
     await tester.longPress(_tile('A first'));
@@ -296,14 +380,13 @@ void main() {
         ),
       ),
     );
-    String? reason(SessionDeletionSupport support, {List<String> ids = const ['s1']}) =>
-        sessionDeletionDisabledReason(
-          context,
-          available: AsyncData(support),
-          busy: false,
-          sessions: const [],
-          ids: ids,
-        );
+    String? reason(SessionDeletionSupport support, {List<String> ids = const ['s1']}) => sessionDeletionDisabledReason(
+      context,
+      available: AsyncData(support),
+      busy: false,
+      sessions: const [],
+      ids: ids,
+    );
     // Not asked yet (no live connection / no ready mux generation) is a
     // "temporarily unavailable", never "this host does not support it".
     expect(reason(SessionDeletionSupport.unknown), '永久删除暂不可用，请重连或更新主机（未自动归档）。');

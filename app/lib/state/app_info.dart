@@ -34,6 +34,13 @@ abstract final class AppInfo {
   static const officialRepo = updateRepo;
   static const officialRepoHost = 'github.com/$officialRepo';
   static const officialRepoUrl = 'https://github.com/$officialRepo';
+
+  /// Upstream original project and this modified fork, shown on About.
+  static const upstreamRepo = 'ccch1mneyyy/dsh-go';
+  static const upstreamRepoUrl = 'https://github.com/$upstreamRepo';
+  static const forkRepo = 'drscrewdriver/dsh-Go';
+  static const forkRepoUrl = 'https://github.com/$forkRepo';
+
   static const officialWebsiteHost = 'go.chimneys.ai';
   static const officialWebsiteUrl = updateMirrorOrigin;
 

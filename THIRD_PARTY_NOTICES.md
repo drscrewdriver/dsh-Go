@@ -1,5 +1,7 @@
 # 第三方声明（Third-Party Notices）
 
+> **Fork 说明**：本仓库是 [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go) 的修改版，原版作者为 [ccch1mneyyy](https://github.com/ccch1mneyyy)。Fork 改版来源：https://github.com/drscrewdriver/dsh-Go 。本 fork 的改造范围、来源与署名要求见 [FORK_NOTICE.md](FORK_NOTICE.md)；下表中的第三方归属与许可不因 fork 改造而改变。
+
 本文件集中列出 dsh-go 复制或改写进源码的第三方代码与素材，以及随 App 一起分发的字体、原生库和 Linux 运行时组件。源文件头用 `SPDX-FileCopyrightText` / `SPDX-License-Identifier` 标记版权与许可，并指向本文件；各项目的派生关系见各条目。
 
 - App 内「设置 › 开源许可」页随 APK 分发同样的声明（`app/lib/ui/common/third_party_licenses.dart`，字体在 `app/lib/ui/settings/font_licenses.dart`）。

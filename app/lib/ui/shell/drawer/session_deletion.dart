@@ -55,6 +55,7 @@ class SessionDeleteTile extends ConsumerWidget {
     required this.onTap,
     required this.owner,
     this.archived = false,
+    this.shadowRows,
   });
 
   final List<String> ids;
@@ -64,20 +65,29 @@ class SessionDeleteTile extends ConsumerWidget {
   /// Validate against the live archive instead of the drawer's visible rows.
   final bool archived;
 
+  /// Cached shadow rows shown while the authoritative list is still loading.
+  /// They may attempt deletion, but only the Host acknowledgement removes data.
+  final List<SessionSummary>? shadowRows;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scope = ref.watch(drawerScopeProvider);
+    final liveScope = ref.watch(drawerScopeProvider);
+    final useShadow = shadowRows != null && (liveScope == null || liveScope.readOnly);
+    final rows = archived
+        ? ref.read(sessionsProvider.notifier).archivedSessions
+        : useShadow
+        ? (shadowRows ?? const <SessionSummary>[])
+        : liveScope?.sessions ?? const <SessionSummary>[];
     final reason = sessionDeletionDisabledReason(
       context,
       available: ref.watch(sessionDeletionAvailableProvider),
       busy: ref.watch(sessionDeletionBusyProvider),
-      sessions: archived
-          ? ref.read(sessionsProvider.notifier).archivedSessions
-          : scope?.sessions ?? const <SessionSummary>[],
+      sessions: rows,
       ids: ids,
     );
     final current = owner?.isCurrent(ref) == true;
-    final enabled = current && reason == null && scope?.readOnly == false;
+    final writable = useShadow || liveScope?.readOnly == false;
+    final enabled = current && reason == null && writable;
     final color = Theme.of(context).colorScheme.error;
     return ListTile(
       key: const ValueKey('session-delete-action'),
@@ -111,11 +121,17 @@ Future<void> deleteSessionsFlow(
   required SessionDeletionOwner owner,
   Set<String>? selection,
   bool archived = false,
+  List<SessionSummary>? shadowRows,
 }) async {
   if (ids.isEmpty || !owner.isCurrent(ref)) return;
-  final scope = ref.read(drawerScopeProvider);
-  if (scope == null || scope.readOnly) return;
-  final rows = archived ? ref.read(sessionsProvider.notifier).archivedSessions : scope.sessions;
+  final liveScope = ref.read(drawerScopeProvider);
+  final useShadow = shadowRows != null && (liveScope == null || liveScope.readOnly);
+  if (!useShadow && (liveScope == null || liveScope.readOnly)) return;
+  final rows = archived
+      ? ref.read(sessionsProvider.notifier).archivedSessions
+      : useShadow
+      ? shadowRows
+      : (liveScope?.sessions ?? const <SessionSummary>[]);
   final reason = sessionDeletionDisabledReason(
     context,
     available: ref.read(sessionDeletionAvailableProvider),
@@ -125,7 +141,11 @@ Future<void> deleteSessionsFlow(
   );
   if (reason != null) return;
   final titles = {for (final row in rows) row.sessionId: sessionTitle(row)};
-  final confirmed = await showAppDialog<bool>(
+  final route = ref.read(sessionDeletionRouteProvider).value ?? await ref.read(sessionDeletionRouteProvider.future);
+  if (!context.mounted) return;
+  final twoStep = route == SessionDeletionRoute.manageSession;
+  var firstAccepted = false;
+  var confirmed = await showAppDialog<bool>(
     context: context,
     builder: (dialog) => Consumer(
       builder: (context, ref, _) {
@@ -133,17 +153,22 @@ Future<void> deleteSessionsFlow(
         // checks the lease synchronously immediately before it returns consent.
         final available = ref.watch(sessionDeletionAvailableProvider);
         final busy = ref.watch(sessionDeletionBusyProvider);
-        final scope = ref.watch(drawerScopeProvider);
+        final liveScope = ref.watch(drawerScopeProvider);
+        final useShadowNow = shadowRows != null && (liveScope == null || liveScope.readOnly);
+        final rowsNow = archived
+            ? ref.read(sessionsProvider.notifier).archivedSessions
+            : useShadowNow
+            ? shadowRows
+            : liveScope?.sessions ?? const <SessionSummary>[];
         final reason = sessionDeletionDisabledReason(
           context,
           available: available,
           busy: busy,
-          sessions: archived
-              ? ref.read(sessionsProvider.notifier).archivedSessions
-              : scope?.sessions ?? const <SessionSummary>[],
+          sessions: rowsNow,
           ids: ids,
         );
         final current = owner.isCurrent(ref);
+        final writableNow = useShadowNow || liveScope?.readOnly == false;
         return AlertDialog(
           key: const ValueKey('session-delete-confirmation'),
           title: Text(
@@ -153,26 +178,66 @@ Future<void> deleteSessionsFlow(
           ),
           content: SingleChildScrollView(
             child: Text(
-              current
-                  ? [context.l10n.shellDeleteWarning, ?reason].join('\n\n')
-                  : context.l10n.shellDeleteOwnerChanged,
+              current ? [context.l10n.shellDeleteWarning, ?reason].join('\n\n') : context.l10n.shellDeleteOwnerChanged,
             ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(context.l10n.commonCancel)),
             FilledButton(
-              key: const ValueKey('session-delete-confirm'),
+              key: ValueKey(twoStep ? 'session-delete-continue' : 'session-delete-confirm'),
               style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
-              onPressed: current && reason == null && scope?.readOnly == false
-                  ? () => Navigator.pop(dialog, owner.isCurrent(ref))
+              onPressed: current && reason == null && writableNow
+                  ? () {
+                      if (firstAccepted) return;
+                      firstAccepted = true;
+                      Navigator.pop(dialog, owner.isCurrent(ref));
+                    }
                   : null,
-              child: Text(context.l10n.shellDeletePermanently),
+              child: Text(twoStep ? context.l10n.commonContinue : context.l10n.shellDeletePermanently),
             ),
           ],
         );
       },
     ),
   );
+  if (twoStep && confirmed == true && context.mounted && owner.isCurrent(ref)) {
+    var finalAccepted = false;
+    confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (dialog) => Consumer(
+        builder: (context, ref, _) {
+          final current = owner.isCurrent(ref);
+          final liveScope = ref.watch(drawerScopeProvider);
+          final busy = ref.watch(sessionDeletionBusyProvider);
+          final writable =
+              (shadowRows != null && (liveScope == null || liveScope.readOnly)) || liveScope?.readOnly == false;
+          final enabled = current && !busy && writable;
+          return AlertDialog(
+            key: const ValueKey('session-delete-final-confirmation'),
+            title: Text(context.l10n.shellDeletePermanently),
+            content: SingleChildScrollView(
+              child: Text([context.l10n.shellDeleteNoUndo, context.l10n.shellDeleteWarning].join('\n\n')),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(context.l10n.commonCancel)),
+              FilledButton(
+                key: const ValueKey('session-delete-final-confirm'),
+                style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+                onPressed: enabled && !finalAccepted
+                    ? () {
+                        if (finalAccepted) return;
+                        finalAccepted = true;
+                        Navigator.pop(dialog, owner.isCurrent(ref));
+                      }
+                    : null,
+                child: Text(context.l10n.shellDeletePermanently),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
   if (!context.mounted || confirmed != true || !owner.isCurrent(ref)) return;
   // Do not reinterpret an old selection as a newly created selection with the
   // same IDs while the confirmation was open.
@@ -201,7 +266,9 @@ Future<void> deleteSessionsFlow(
   List<String> deleted;
   Map<String, String> failures;
   try {
-    final result = await ref.read(sessionDeletionProvider.notifier).delete(ids, owner: owner);
+    final result = await ref
+        .read(sessionDeletionProvider.notifier)
+        .delete(ids, owner: owner, shadowSessions: shadowRows);
     if (!context.mounted || result.retired || !owner.isCurrent(ref)) return;
     deleted = result.deleted;
     failures = result.failures;

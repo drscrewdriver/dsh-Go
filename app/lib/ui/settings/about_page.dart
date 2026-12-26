@@ -101,6 +101,28 @@ class AboutPage extends ConsumerWidget {
             ),
           ],
         ),
+        SettingsSection(
+          title: l10n.hubAboutFork,
+          footer: Text(l10n.hubAboutForkNote),
+          children: [
+            _authorLink(
+              context,
+              ref,
+              'about-original-source',
+              l10n.hubAboutOriginalSource,
+              AppInfo.upstreamRepo,
+              AppInfo.upstreamRepoUrl,
+            ),
+            _authorLink(
+              context,
+              ref,
+              'about-fork-source',
+              l10n.hubAboutForkSource,
+              AppInfo.forkRepo,
+              AppInfo.forkRepoUrl,
+            ),
+          ],
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
           child: Column(
@@ -206,10 +228,7 @@ class _AuthorKnockTileState extends ConsumerState<_AuthorKnockTile> {
       final notifier = ref.read(easterEggProvider.notifier);
       await notifier.ready;
       final signals = await notifier.readAmbientSignals();
-      notifier.unlockFromKnocks(
-        hasCompanion: signals.hasCompanion,
-        hasRemoteHost: signals.hasRemoteHost,
-      );
+      notifier.unlockFromKnocks(hasCompanion: signals.hasCompanion, hasRemoteHost: signals.hasRemoteHost);
       if (mounted) {
         await showEasterEggTicketDialog(context, ref);
       }
@@ -255,9 +274,7 @@ class _AuthorKnockTileState extends ConsumerState<_AuthorKnockTile> {
         l10n.easterEggKeepsakePill(egg.unlockedCount, total),
         key: const ValueKey('author-keepsake-pill'),
         style: AppType.tabular(
-          (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 14)).copyWith(
-            color: colors.textTertiary,
-          ),
+          (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 14)).copyWith(color: colors.textTertiary),
         ),
       );
     }

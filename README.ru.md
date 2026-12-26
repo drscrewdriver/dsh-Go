@@ -176,6 +176,10 @@ bash tooling/build-apk.sh -f arm64 --no-companion
   <a href="https://qm.qq.com/q/OEy2RqZnqY"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-qq-en-dark.webp"><img src="docs/assets/qr-qq-en-light.webp" width="260" alt="Группа QQ DSH-Go!!, номер 1132118290"></picture></a>&emsp;&emsp;<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-wechat-en-dark.webp"><img src="docs/assets/qr-wechat-en-light.webp" width="260" alt="Группа WeChat DSHGo 2群"></picture>
 </p>
 
+## Уведомление о форке
+
+> **Изменённый форк:** этот репозиторий — изменённый форк [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go). **Автор оригинала / исходный проект:** [ccch1mneyyy](https://github.com/ccch1mneyyy) — https://github.com/ccch1mneyyy/dsh-go. **Источник форка:** https://github.com/drscrewdriver/dsh-Go. Форк не является официальным выпуском автора оригинала; в нём добавлены мобильная синхронизация, резервный механизм удаления, доска задач уровня хоста и другие изменения поверх upstream v2.3.3. Указание авторства, условия бренда/материалов и AGPL-3.0 сохраняются. См. [FORK_NOTICE.md](FORK_NOTICE.md).
+
 ## Лицензия и благодарности
 
 - **Код:** основа под [AGPL-3.0](LICENSE); `sdk/` и `examples/` под **MIT**. Сторонние компоненты перечислены в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

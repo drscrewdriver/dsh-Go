@@ -20,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
 import 'hosts_state.dart';
+import 'pseudo_workspace.dart';
 import 'new_chat_modes.dart' show presetInsteadOfMissing;
 import 'read_list_cache.dart';
 import 'read_list_identity.dart';
@@ -436,6 +437,7 @@ final workspaceFilterPendingProvider = Provider<bool>((ref) {
   final prefs = ref.watch(workspacePrefsProvider);
   final status = ref.watch(workspacesProvider.select((s) => s.status));
   if (!prefs.loaded) return status != WorkspacesStatus.offline;
+  if (isPseudoWorkspaceId(prefs.selected)) return false;
   return prefs.selected != null && status == WorkspacesStatus.loading;
 });
 
@@ -541,7 +543,7 @@ Workspace? recentWorkspace(List<Workspace> workspaces, Iterable<SessionSummary> 
 /// checked against the host's list once that has arrived.
 Future<String?> workspaceForNewSession(Ref ref) async {
   final selected = await ref.read(workspacePrefsProvider.notifier).selection();
-  if (selected == null) return null;
+  if (selected == null || isPseudoWorkspaceId(selected)) return null;
   final registry = ref.read(workspacesProvider);
   return registry.ready ? registry.byId(selected)?.workspaceId : selected;
 }

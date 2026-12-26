@@ -896,8 +896,21 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
 
   /// Reserves a live row for a confirmed destructive request. The Host remains
   /// authoritative about jobs, descendants and other writers.
-  String? beginDeletion(String sessionId) {
-    if (state.isLoading || !state.hasValue || _host != ref.read(activeHostProvider)) return 'inventory-changed';
+  String? beginDeletion(String sessionId, {SessionSummary? shadow}) {
+    final liveReady = !state.isLoading && state.hasValue;
+    if (!liveReady) {
+      // A cached syncing shadow may attempt an explicitly confirmed delete
+      // before the authoritative list arrives. The backend still decides the
+      // truth; local rows are removed only after its acknowledgement.
+      if (shadow == null || shadow.sessionId != sessionId || shadow.blank || shadow.isSubagent) {
+        return 'inventory-changed';
+      }
+      if (shadow.running) return 'session-active';
+      if (_archiveLeases.any((p) => p.ids.contains(sessionId))) return 'archive-pending';
+      if (!_deleting.add(sessionId)) return 'busy';
+      return null;
+    }
+    if (_host != ref.read(activeHostProvider)) return 'inventory-changed';
     final row = _all.where((s) => s.sessionId == sessionId && !s.blank && !s.isSubagent).firstOrNull;
     if (row == null || _deleted.contains(sessionId)) return 'inventory-changed';
     if (row.running) return 'session-active';

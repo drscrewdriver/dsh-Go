@@ -65,6 +65,8 @@ import '../../state/usage_state.dart';
 import '../../state/voice_state.dart';
 import '../../state/workspaces_state.dart' show selectedWorkspaceProvider, workspaceTitle;
 import '../../usage/usage_stats.dart';
+import '../../state/read_list_cache.dart' show ReadListStatus;
+import '../common/read_list_status.dart';
 import '../common/brief_notice.dart';
 import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
@@ -114,6 +116,7 @@ import 'composer_toast.dart';
 import 'reply_feel.dart';
 import 'dock/chat_dock.dart';
 import 'dock/dock_stack.dart';
+import 'dock/extension_dock.dart';
 import 'dock/timeline_bar.dart';
 import 'empty_state.dart';
 import 'new_chat_options.dart';
@@ -246,12 +249,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     queryPluginMentions: ({required query, prefix, required scope}) {
       final bridge = ref.read(nativeBridgeProvider);
       if (bridge == null) return Future.value(DshGoMentionResult.empty);
-      return bridge.queryMentions(
-        query: query,
-        prefix: prefix,
-        scope: scope,
-        locale: ref.read(nativeLocaleProvider),
-      );
+      return bridge.queryMentions(query: query, prefix: prefix, scope: scope, locale: ref.read(nativeLocaleProvider));
     },
   );
 
@@ -560,7 +558,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   void _addPluginDrafts(List<DraftAttachment> drafts) {
     if (drafts.isEmpty) return;
     final allowFiles = canStageFiles(ref.read(activeConnectionProvider).value, ref.read(activeHostProvider));
-    final accepted = allowFiles ? drafts : [for (final d in drafts) if (d.isImage) d];
+    final accepted = allowFiles
+        ? drafts
+        : [
+            for (final d in drafts)
+              if (d.isImage) d,
+          ];
     final droppedNonImage = !allowFiles && accepted.length < drafts.length;
     _addDrafts(accepted, problem: droppedNonImage ? appL10n.stateShareImagesOnly : null);
   }
@@ -1972,6 +1975,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                 stopping: s.stopping,
                 streamLost: s.streamLost,
                 syncing: s.syncing,
+                staleCache: s.staleCache,
                 resyncing: s.resyncing,
                 controlReady: s.controlReady,
                 connection: s.connection,
@@ -2080,6 +2084,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             remote: !local,
             streamLost: chat?.streamLost ?? false,
             syncing: chat?.syncing ?? false,
+            staleCache: chat?.staleCache ?? false,
             connection: chat?.connection,
             running: chat?.running ?? false,
             stopping: chat?.stopping ?? false,
@@ -2524,6 +2529,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                           ...nativeDockSlots(sessionId: sessionId, backend: 'dsh', visible: !readOnly),
                           if (sessionId != null) ...[
                             TimelineDockSlot(sessionId: sessionId),
+                            ExtensionDockSlot(sessionId: sessionId),
                             TodoDockSlot(sessionId: sessionId),
                             GoalDockSlot(sessionId: sessionId),
                             ActivityStripSlot(
@@ -2657,8 +2663,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                           onKeyEvent: _composerKey,
                           onContentInserted: connected ? _pasteContent : null,
                           onDesktopPaste: isDesktop && connected ? _pasteDesktop : null,
-                          hasDesktopClipboardAttachment:
-                              isDesktop && connected ? () => ref.read(desktopClipboardProvider).hasAttachment() : null,
+                          hasDesktopClipboardAttachment: isDesktop && connected
+                              ? () => ref.read(desktopClipboardProvider).hasAttachment()
+                              : null,
                           onStop: _stop,
                           hasAttachments: _drafts.isNotEmpty,
                           leading: TextFieldTapRegion(
@@ -2792,6 +2799,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     required bool remote,
     required bool streamLost,
     required bool syncing,
+    required bool staleCache,
     required DshConnectionState? connection,
     required bool running,
     required bool stopping,
@@ -2810,7 +2818,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       default:
         break;
     }
-    if (syncing) return HeaderStatus(StatusTone.busy, appL10n.stateChatSynchronizing);
+    if (syncing || staleCache) {
+      return HeaderStatus(
+        StatusTone.busy,
+        staleCache ? readListStatusText(ReadListStatus.updating) : appL10n.stateChatSynchronizing,
+      );
+    }
     if (stopping) return HeaderStatus(StatusTone.busy, appL10n.commonStopping);
     if (waiting != null) {
       return HeaderStatus(StatusTone.warn, waiting, spoken: spoken);

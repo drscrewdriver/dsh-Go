@@ -47,6 +47,11 @@ const _profiles = [
   ('about-author-github', 'https://github.com/ccch1mneyyy'),
 ];
 
+const _forkLinks = [
+  ('about-original-source', 'https://github.com/ccch1mneyyy/dsh-go'),
+  ('about-fork-source', 'https://github.com/drscrewdriver/dsh-Go'),
+];
+
 void main() {
   late List<Uri> opened;
   late _StarStore store;
@@ -106,6 +111,13 @@ void main() {
     }
     await tester.ensureVisible(finder);
     await tester.pumpAndSettle();
+    // ensureVisible may park a row under the pinned app bar. Nudge content
+    // down a little so the test taps the row itself, not the title bar.
+    final rect = tester.getRect(finder);
+    if (rect.top < 80 && rect.bottom < 720) {
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 160));
+      await tester.pumpAndSettle();
+    }
   }
 
   Future<void> tap(WidgetTester tester, String key) async {
@@ -143,6 +155,24 @@ void main() {
           expect(tester.widget<SettingsTile>(row).onTap, isNotNull);
           expect(tester.takeException(), isNull, reason: 'No overflow at $key');
         }
+        final forkHeading = find.text(l10n.hubAboutFork);
+        await scrollIntoView(tester, forkHeading);
+        expect(forkHeading, findsOneWidget);
+        expect(find.text('ccch1mneyyy/dsh-go'), findsOneWidget);
+        expect(find.text('drscrewdriver/dsh-Go'), findsOneWidget);
+        expect(find.text(l10n.hubAboutOriginalSource), findsOneWidget);
+        expect(find.text(l10n.hubAboutForkSource), findsOneWidget);
+        for (final (key, _) in _forkLinks) {
+          final row = find.byKey(ValueKey(key));
+          await scrollIntoView(tester, row);
+          expect(tester.getSize(row).height, greaterThanOrEqualTo(64));
+          expect(tester.widget<SettingsTile>(row).onTap, isNotNull);
+          expect(tester.takeException(), isNull, reason: 'No overflow at $key');
+        }
+        final note = find.text(l10n.hubAboutForkNote);
+        await scrollIntoView(tester, note);
+        expect(note.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
         final disclaimer = find.text(l10n.stateAppDisclaimer);
         await scrollIntoView(tester, disclaimer);
         expect(disclaimer.hitTestable(), findsOneWidget);
@@ -150,6 +180,15 @@ void main() {
       });
     }
   }
+
+  testWidgets('fork notice links original upstream and fork source', (tester) async {
+    await pump(tester);
+    for (final (key, _) in _forkLinks) {
+      await tap(tester, key);
+    }
+    expect(opened.map((uri) => uri.toString()), _forkLinks.map((link) => link.$2));
+    expect(store.writes, isEmpty);
+  });
 
   testWidgets('each profile opens its exact personal URL without finishing the star prompt', (tester) async {
     await pump(tester);

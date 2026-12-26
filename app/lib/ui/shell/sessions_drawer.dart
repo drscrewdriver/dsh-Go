@@ -22,11 +22,14 @@ import '../../state/agent_backend_state.dart';
 import '../../state/bots_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/engine_control.dart';
+import '../../state/extension_dock_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/session_attention_state.dart';
 import '../../state/session_deletion_state.dart';
+import '../../state/pseudo_workspace.dart';
 import '../../state/session_list_refresh.dart';
+import '../../state/session_short_cache.dart';
 import '../../state/sessions_state.dart';
 import '../../state/slim_mode_state.dart';
 import '../../state/read_list_cache.dart';
@@ -36,6 +39,7 @@ import '../bots/bots_page.dart' show BotsPage, UnreadBadge;
 import '../chat/media/media_format.dart' show chatTitleShown;
 import '../companion/companion_drawer_row.dart';
 import '../companion/companion_page.dart';
+import '../taskboard/taskboard_page.dart';
 import '../common/app_sheet.dart';
 import '../common/empty_view.dart';
 import '../common/pressable.dart';
@@ -53,6 +57,7 @@ import '../remote/host_status.dart';
 import '../remote/host_switcher.dart' show showHostSheet;
 import '../remote/network_details_sheet.dart' show showRemoteNetworkDetails;
 import '../safe_mode/engine_failure_card.dart';
+import 'drawer/short_session_list.dart';
 import '../safe_mode/safe_mode_banner.dart';
 import '../share/share_entry.dart';
 import '../theme/app_icons.dart';
@@ -172,6 +177,8 @@ class SessionsDrawer extends ConsumerWidget {
     // 精简模式: her row goes with her room, and 模式 with the last mode besides 工作
     // (网页界面 is still in 设置 › 界面).
     final companion = ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.companion)));
+    final taskboard = ref.watch(taskboardHostProvider).value;
+    final taskboardHostReady = ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh == true));
     final modes = ref.watch(slimModeProvider.select((s) => s.modes.length > 1));
     final top = <Widget>[
       AnimatedSwitcher(
@@ -236,6 +243,21 @@ class SessionsDrawer extends ConsumerWidget {
           onTap: () {
             Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CompanionPage(sections: true)));
             // Close once the page covers us, so "back" lands on the chat.
+            Future<void>.delayed(AppMotion.slow, onClose);
+          },
+        ),
+      // The taskboard is host-instance state, not a conversation's: it sits
+      // beside 伙伴小屋 above the workspace switcher and the session list.
+      if ((taskboardHostReady || taskboard != null) && taskboard?.status != TaskboardHostStatus.unsupported)
+        TaskboardDrawerRow(
+          cards: taskboard?.cards ?? const [],
+          note: taskboard == null || taskboard.status == TaskboardHostStatus.loading
+              ? context.l10n.shellTaskboardLoading
+              : taskboard.status == TaskboardHostStatus.unavailable
+              ? context.l10n.shellTaskboardUnavailable
+              : null,
+          onTap: () {
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TaskboardPage()));
             Future<void>.delayed(AppMotion.slow, onClose);
           },
         ),
@@ -506,6 +528,9 @@ class DrawerSessionList extends ConsumerWidget {
     }
     final identity = ref.watch(readListIdentityProvider);
     final workspace = ref.watch(selectedWorkspaceProvider);
+    final shortPrefs = ref.watch(workspacePrefsProvider);
+    final shortHostKey = sessionShortHostKey(ref.watch(activeHostProvider));
+    final shortWorkspaceKey = sessionShortWorkspaceKey(shortPrefs.selected);
     // Null while loading, or while a selected workspace's members haven't
     // arrived (rather than flash every conversation).
     final scope = ref.watch(drawerScopeProvider);
@@ -516,18 +541,7 @@ class DrawerSessionList extends ConsumerWidget {
       }
       final liveConn = ref.watch(readListLiveConnectionProvider);
       if (liveConn == null && !sessions.isLoading) return const _EmptyState();
-      if (sessions.hasError) {
-        return _Centered(
-          child: EmptyView(
-            compact: true,
-            icon: AppIcons.offline,
-            title: l10n.shellChatsLoadFailed,
-            actionLabel: l10n.commonRetry,
-            onAction: () => ref.read(sessionsProvider.notifier).refresh(),
-          ),
-        );
-      }
-      if (liveConn != null && liveConn.hasDsh && !sessions.isLoading && sessions.hasValue) {
+      if (liveConn != null && liveConn.hasDsh) {
         final prefs = ref.watch(workspacePrefsProvider);
         final registry = ref.watch(workspacesProvider);
         final cache = ref.read(readListCacheProvider);
@@ -535,8 +549,10 @@ class DrawerSessionList extends ConsumerWidget {
         final staleWorkspace =
             prefs.loaded &&
             prefs.selected != null &&
-            (registry.status == WorkspacesStatus.failed ||
-                (registryCurrent && registry.ready && workspace == null));
+            !sessions.isLoading &&
+            sessions.hasValue &&
+            pseudoWorkspaceFromId(prefs.selected) == null &&
+            (registry.status == WorkspacesStatus.failed || (registryCurrent && registry.ready && workspace == null));
         if (staleWorkspace) {
           final staleId = prefs.selected;
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -548,18 +564,91 @@ class DrawerSessionList extends ConsumerWidget {
         }
         // Once the live host confirms zero conversations, settle directly to the
         // empty state: there are no rows that could flash across workspace filters.
-        if (sessions.value!.isEmpty && cache.current(sessions.value!, identity, liveConn.client)) {
+        if (!sessions.isLoading &&
+            sessions.hasValue &&
+            sessions.value!.isEmpty &&
+            cache.current(sessions.value!, identity, liveConn.client)) {
           return const _EmptyState();
         }
+        final selectedValid =
+            shortPrefs.selected == null ||
+            !registry.ready ||
+            workspace != null ||
+            isPseudoWorkspaceId(shortPrefs.selected);
+        final store = ref.watch(sessionShortCacheProvider).value;
+        final short = shortPrefs.loaded && selectedValid ? store?.read(shortHostKey, shortWorkspaceKey) : null;
+        if (short != null) {
+          final shadowRows = prioritizeShadowRows(
+            short.rows,
+            limit: short.rows.length,
+            seen: ref.watch(drawerSeenProvider),
+            currentSessionId: ref.watch(currentSessionProvider),
+          );
+          bool shadowCurrent(String id) =>
+              sessionShortHostKey(ref.read(activeHostProvider)) == shortHostKey &&
+              sessionShortWorkspaceKey(ref.read(workspacePrefsProvider).selected) == shortWorkspaceKey &&
+              short.rows.any((row) => row.sessionId == id);
+          // A failed refresh must not tear down the readable last screen: the
+          // weak-network shadow stays available and says it is not updated.
+          final shadowStatus = sessions.hasError ? ReadListStatus.failed : ReadListStatus.updating;
+          return ShortSyncingSessionList(
+            now: now,
+            status: shadowStatus,
+            scope: DrawerScope(
+              sessions: shadowRows,
+              bots: const <SessionSummary>[],
+              scoped: workspace != null,
+              readOnly: true,
+              status: shadowStatus,
+              priorityOrder: true,
+            ),
+            onOpen: (id) {
+              // Opening is an attempt while the list catches up, guarded by the
+              // same host/workspace scope and the summary we actually painted.
+              if (!shadowCurrent(id)) return;
+              ref.read(currentSessionProvider.notifier).select(id);
+              onClose();
+            },
+            onLongPress: (row) {
+              if (!shadowCurrent(row.sessionId)) return;
+              _showActions(context, ref, row, shadowRows: shadowRows);
+            },
+          );
+        }
+      }
+      if (sessions.hasError) {
+        return _Centered(
+          child: EmptyView(
+            compact: true,
+            icon: AppIcons.offline,
+            title: l10n.shellChatsLoadFailed,
+            actionLabel: l10n.commonRetry,
+            onAction: () => ref.read(sessionsProvider.notifier).refresh(),
+          ),
+        );
       }
       return const _SkeletonList();
+    }
+    if (!scope.readOnly && sessions.hasValue && shortPrefs.loaded) {
+      unawaited(
+        ref
+            .read(sessionShortCacheWriterProvider)
+            .remember(
+              hostKey: shortHostKey,
+              workspaceKey: shortWorkspaceKey,
+              sessions: scope.sessions,
+              seen: ref.read(drawerSeenProvider),
+              currentSessionId: ref.read(currentSessionProvider),
+            ),
+      );
     }
     // DS Bot's conversations (its Bots' chats, groups, members' sessions)
     // fold into one row that opens the Bot pages.
     final botReady = ref.watch(dsBotProvider.select((s) => s.ready));
     final showBots = scope.bots.isNotEmpty || (workspace == null && botReady);
-    if (scope.sessions.isEmpty && !showBots && ref.watch(drawerViewProvider).folders.isEmpty) {
+    if (scope.sessions.isEmpty && !showBots && (scope.quickView || ref.watch(drawerViewProvider).folders.isEmpty)) {
       if (scope.readOnly) return _Centered(child: Text(readListStatusText(scope.status)));
+      if (scope.quickView) return _Centered(child: EmptyView(compact: true, title: l10n.shellWorkspaceNoChats));
       return workspace == null ? const _EmptyState() : const _WorkspaceEmptyState();
     }
     return DrawerConversationList(
@@ -595,11 +684,16 @@ class DrawerSessionList extends ConsumerWidget {
     );
   }
 
-  Future<void> _showActions(BuildContext context, WidgetRef ref, SessionSummary s) async {
+  Future<void> _showActions(
+    BuildContext context,
+    WidgetRef ref,
+    SessionSummary s, {
+    List<SessionSummary>? shadowRows,
+  }) async {
     // Consent belongs to the host/generation present before the action sheet.
     final owner = captureSessionDeletionOwner(ref);
     try {
-      await _showOwnedActions(context, ref, s, owner);
+      await _showOwnedActions(context, ref, s, owner, shadowRows: shadowRows);
     } finally {
       owner?.close();
     }
@@ -609,8 +703,9 @@ class DrawerSessionList extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     SessionSummary s,
-    SessionDeletionOwner? deletionOwner,
-  ) async {
+    SessionDeletionOwner? deletionOwner, {
+    List<SessionSummary>? shadowRows,
+  }) async {
     final title = sessionTitle(s);
     final workspaces = ref.read(workspacesProvider);
     final organization = ref.read(drawerOrganizationProvider);
@@ -666,6 +761,7 @@ class DrawerSessionList extends ConsumerWidget {
                     SessionDeleteTile(
                       ids: [s.sessionId],
                       owner: deletionOwner,
+                      shadowRows: shadowRows,
                       onTap: () {
                         if (deletionOwner?.isCurrent(ref) == true) Navigator.pop(sheet, 'delete');
                       },
@@ -691,7 +787,13 @@ class DrawerSessionList extends ConsumerWidget {
         // drawer closes (maintainState) / desktop sidebar folds; never pass
         // an active chat's composer since the tile may be another session.
         unawaited(
-          runNativeAction(context, ref, action, scope: DshGoScope(sessionId: s.sessionId), onReveal: onClose),
+          runNativeAction(
+            context,
+            ref,
+            action,
+            scope: DshGoScope(sessionId: s.sessionId),
+            onReveal: onClose,
+          ),
         );
       }
       return;
@@ -726,7 +828,7 @@ class DrawerSessionList extends ConsumerWidget {
         }
       case 'delete':
         if (deletionOwner != null && deletionOwner.isCurrent(ref)) {
-          await deleteSessionsFlow(context, ref, [s.sessionId], owner: deletionOwner);
+          await deleteSessionsFlow(context, ref, [s.sessionId], owner: deletionOwner, shadowRows: shadowRows);
         }
       case 'archive':
         unawaited(
@@ -872,71 +974,23 @@ class DsBotDrawerRow extends ConsumerWidget {
 
 /// Loading: a few quiet placeholder rows on the same grid as the real ones,
 /// breathing slowly (still under reduced motion).
-class _SkeletonList extends StatefulWidget {
+class _SkeletonList extends StatelessWidget {
   const _SkeletonList();
-
-  @override
-  State<_SkeletonList> createState() => _SkeletonListState();
-}
-
-class _SkeletonListState extends State<_SkeletonList> with SingleTickerProviderStateMixin {
-  late final AnimationController _breath = AnimationController(vsync: this, duration: AppMotion.breath);
-  late final Animation<double> _opacity = _breath.drive(
-    Tween(begin: 0.55, end: 1.0).chain(CurveTween(curve: AppMotion.std)),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (AppMotion.reduced(context)) {
-      _breath
-        ..stop()
-        ..value = 1;
-    } else if (!_breath.isAnimating) {
-      _breath.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _breath.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
-    final fill = scheme.onSurface.withValues(alpha: scheme.brightness == Brightness.dark ? 0.09 : 0.07);
-    Widget bar(double width, double height) => Container(
-      width: width,
-      height: height,
-      decoration: ShapeDecoration(color: fill, shape: const StadiumBorder()),
-    );
-    const widths = [0.72, 0.5, 0.64, 0.42, 0.58];
     return Semantics(
       label: l10n.shellLoadingChats,
-      child: FadeTransition(
-        opacity: _opacity,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final row = constraints.maxWidth - 40;
-            return ListView(
-              physics: const NeverScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 19, bottom: 9),
-                  child: Align(alignment: Alignment.centerLeft, child: bar(28, 8)),
-                ),
-                for (final w in widths)
-                  SizedBox(
-                    height: 44,
-                    child: Align(alignment: Alignment.centerLeft, child: bar(row * w, 10)),
-                  ),
-              ],
-            );
-          },
+      child: Center(
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            valueColor: AlwaysStoppedAnimation<Color>(scheme.onSurfaceVariant),
+          ),
         ),
       ),
     );
@@ -1079,8 +1133,7 @@ class _RemoteEmptyState extends ConsumerWidget {
       ),
     );
     void retry() => ref.read(remoteConnectionProvider(host).notifier).retry();
-    final effectivePhase =
-        status.phase == HostLinkPhase.idle && liveConnected ? HostLinkPhase.connected : status.phase;
+    final effectivePhase = status.phase == HostLinkPhase.idle && liveConnected ? HostLinkPhase.connected : status.phase;
     final view = switch (effectivePhase) {
       HostLinkPhase.connected => EmptyView(
         compact: true,

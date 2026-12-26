@@ -120,8 +120,9 @@ void main() {
     expect(sessions.where((s) => s.titleReads > 0).length, lessThan(30));
     expect(sessions.last.titleReads, 0);
 
-    // A large jump must still construct and expose the end of the list.
-    for (var i = 0; i < 3; i++) {
+    // Reaching the end now appends first-screen-sized pages until the jump
+    // target is built.
+    for (var i = 0; i < 400 && _tile('s1346').evaluate().isEmpty; i++) {
       final position = tester.state<ScrollableState>(_scrollable).position;
       position.jumpTo(position.maxScrollExtent);
       await tester.pump();
@@ -162,6 +163,12 @@ void main() {
       onLongPress: (s) => held.add(s.sessionId),
     );
     final position = tester.state<ScrollableState>(_scrollable).position;
+    position.jumpTo(500);
+    await tester.pump();
+    for (var i = 0; i < 20 && (_tile('s15').evaluate().isEmpty || _tile('s16').evaluate().isEmpty); i++) {
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+    }
     position.jumpTo(500);
     await tester.pump();
     container.read(drawerSelectionProvider.notifier).start('s0');

@@ -12,6 +12,7 @@ void main() {
           'revisionSeq': 0,
           'role': 'user',
           'text': 'Hello host fold',
+          'requestId': 'req-1',
         },
         {
           'id': 'msg:1',
@@ -69,6 +70,7 @@ void main() {
     final items = transcript.items;
     expect(items, hasLength(5));
     expect((items[0] as UserChatItem).text, 'Hello host fold');
+    expect((items[0] as UserChatItem).requestId, 'req-1');
     expect((items[1] as AssistantChatItem).text, 'Answer from projection');
     expect((items[2] as ToolChatItem).status, ToolStatus.succeeded);
     expect((items[2] as ToolChatItem).resultText, 'file body');
@@ -81,14 +83,7 @@ void main() {
       ..replaceHostDisplay(
         MobileMessagesResponse.fromJson({
           'items': [
-            {
-              'id': 'msg:0',
-              'kind': 'message',
-              'seq': 0,
-              'revisionSeq': 0,
-              'role': 'user',
-              'text': 'question',
-            },
+            {'id': 'msg:0', 'kind': 'message', 'seq': 0, 'revisionSeq': 0, 'role': 'user', 'text': 'question'},
             {
               'id': 'tool:c1',
               'kind': 'tool',
@@ -122,26 +117,13 @@ void main() {
             'structural': true,
             'compaction': {'compactionId': 'k1', 'state': 'done', 'summary': 'condensed'},
           },
-          {
-            'id': 'msg:4',
-            'kind': 'message',
-            'seq': 4,
-            'revisionSeq': 4,
-            'role': 'assistant',
-            'text': 'fresh answer',
-          },
+          {'id': 'msg:4', 'kind': 'message', 'seq': 4, 'revisionSeq': 4, 'role': 'assistant', 'text': 'fresh answer'},
         ],
         'lastSeq': 4,
         'oldestSeq': 0,
         'hasMore': true,
         'toolResults': [
-          {
-            'callId': 'c1',
-            'itemId': 'tool:c1',
-            'state': 'failed',
-            'resultSeq': 3,
-            'revisionSeq': 3,
-          },
+          {'callId': 'c1', 'itemId': 'tool:c1', 'state': 'failed', 'resultSeq': 3, 'revisionSeq': 3},
         ],
       }),
     );
@@ -156,14 +138,7 @@ void main() {
     // Replayed durable rows at or below the cursor are idempotent.
     final duplicate = MobileMessagesResponse.fromJson({
       'items': [
-        {
-          'id': 'msg:4',
-          'kind': 'message',
-          'seq': 4,
-          'revisionSeq': 4,
-          'role': 'assistant',
-          'text': 'stale replay',
-        },
+        {'id': 'msg:4', 'kind': 'message', 'seq': 4, 'revisionSeq': 4, 'role': 'assistant', 'text': 'stale replay'},
       ],
       'lastSeq': 4,
       'hasMore': true,

@@ -310,5 +310,19 @@
   "autoResumeResumed": "Reanudada",
   "autoResumeUnflushed": "Recuperada, aunque su última salida pudo no guardarse",
   "autoResumeFailedItem": "No se pudo recuperar",
-  "autoResumeUntitled": "Sesión sin título"
+  "autoResumeUntitled": "Sesión sin título",
+  "shellTaskboardTitle": "Tablero de tareas",
+  "shellTaskboardCount": "Tareas: {count}",
+  "shellTaskboardEmptyNote": "Sin tareas",
+  "shellTaskboardEmpty": "Aún no hay tareas",
+  "shellTaskboardEmptyHint": "Las tareas de esta instancia del host aparecen aquí, sin depender de la conversación abierta.",
+  "shellTaskboardStageRequirements": "Requisitos",
+  "shellTaskboardStagePlan": "Plan",
+  "shellTaskboardStageExecution": "En curso",
+  "shellTaskboardStageParked": "En pausa",
+  "shellTaskboardStageDone": "Hechas",
+  "shellTaskboardShowMore": "Mostrar {count} más",
+  "shellTaskboardLoading": "Cargando tablero de tareas…",
+  "@shellTaskboardShowMore": {"placeholders": {"count": {"type": "int"}}},
+  "shellTaskboardUnavailable": "El tablero de tareas no está disponible"
 }

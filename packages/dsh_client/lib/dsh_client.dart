@@ -72,6 +72,7 @@ export 'src/runtime_capabilities.dart';
 export 'src/schedule_list_api.dart';
 export 'src/session_api.dart';
 export 'src/session_sync.dart';
+export 'src/session_sync_runner.dart';
 export 'src/conversation_continuation_api.dart';
 export 'src/session_auto_resume_api.dart';
 export 'src/session_deletion_api.dart';

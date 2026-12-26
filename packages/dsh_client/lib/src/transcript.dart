@@ -189,6 +189,8 @@ class ChatTranscript {
   // Host-folded display rows. Non-null means the adapter's projection is the
   // render source: raw-log folding stays available for rollback/legacy paths.
   Map<String, ChatItem>? _hostRows;
+  int? _hostPrevCursor;
+  bool? _hostPrevHasMore;
   _DurableFold? _durableFold;
   final List<SessionLogEvent> _durableTail = [];
   bool? _derivedRunning;
@@ -244,8 +246,39 @@ class ChatTranscript {
   /// Continuation eligibility carried by the latest complete follow snapshot.
   /// Live eligibility changes arrive separately on `session/control`.
   int? get conversationContinuation => projections.conversationContinuation;
-  int? get oldestSeq => _log.isEmpty ? null : _log.firstKey();
-  int? get newestSeq => _log.isEmpty ? null : _log.lastKey();
+  int? get oldestSeq {
+    if (_hostRows case final rows?) {
+      int? oldest;
+      for (final item in rows.values) {
+        final seq = switch (item) {
+          UserChatItem(:final seq) => seq,
+          AssistantChatItem(:final seq) => seq,
+          ToolChatItem(:final seq) => seq,
+          NoticeChatItem(:final seq) => seq,
+        };
+        if (seq != null && (oldest == null || seq < oldest)) oldest = seq;
+      }
+      return oldest;
+    }
+    return _log.isEmpty ? null : _log.firstKey();
+  }
+
+  int? get newestSeq {
+    if (_hostRows case final rows?) {
+      int? newest;
+      for (final item in rows.values) {
+        final seq = switch (item) {
+          UserChatItem(:final seq) => seq,
+          AssistantChatItem(:final seq) => seq,
+          ToolChatItem(:final seq) => seq,
+          NoticeChatItem(:final seq) => seq,
+        };
+        if (seq != null && (newest == null || seq > newest)) newest = seq;
+      }
+      return newest;
+    }
+    return _log.isEmpty ? null : _log.lastKey();
+  }
 
   /// Pending approvals for this session, keyed by eventId.
   Map<String, ApprovalRequest> get pendingApprovals =>
@@ -396,9 +429,7 @@ class ChatTranscript {
           latest[draft.rowKey] = draft;
         }
       }
-      tail = [
-        for (final draft in _drafts.values) ...draft.items(useRowKey: identical(latest[draft.rowKey], draft)),
-      ];
+      tail = [for (final draft in _drafts.values) ...draft.items(useRowKey: identical(latest[draft.rowKey], draft))];
     }
     return _items = LiveChatItems._(durable, tail);
   }
@@ -412,6 +443,10 @@ class ChatTranscript {
   /// come from the envelope, never from a wall-clock timestamp.
   void replaceHostDisplay(MobileMessagesResponse snapshot) {
     if (snapshot.resyncRequired) return;
+    if (_hostRows == null) {
+      _hostPrevCursor = cursor;
+      _hostPrevHasMore = hasMoreHistory;
+    }
     final rows = <String, ChatItem>{};
     for (final item in snapshot.items) {
       final mapped = _chatItemFromHostRow(item);
@@ -422,6 +457,17 @@ class ChatTranscript {
     cursor = snapshot.lastSeq;
     hasMoreHistory = snapshot.hasMore;
     _items = null;
+  }
+
+  /// Drop the adapter projection and return to the raw-log source. Used when
+  /// the remote mobile adapter is unavailable and the legacy watch takes over.
+  void clearHostDisplay() {
+    if (_hostRows == null) return;
+    _hostRows = null;
+    _items = null;
+    cursor = _hostPrevCursor ?? (_log.isEmpty ? -1 : _log.lastKey()!);
+    hasMoreHistory = _hostPrevHasMore ?? false;
+    _logChanged();
   }
 
   /// Apply one incremental envelope on top of host display rows.
@@ -453,10 +499,7 @@ class ChatTranscript {
     return changed;
   }
 
-  bool _patchHostRows(
-    Map<String, ChatItem> rows,
-    List<SyncToolPatch> patches,
-  ) {
+  bool _patchHostRows(Map<String, ChatItem> rows, List<SyncToolPatch> patches) {
     var changed = false;
     for (final patch in patches) {
       final old = rows[patch.itemId];
@@ -503,6 +546,9 @@ class ChatTranscript {
           images: const [],
           files: const [],
           sourceKind: raw['sourceKind'] as String? ?? 'user',
+          requestId: raw['requestId'] is String && (raw['requestId'] as String).isNotEmpty
+              ? raw['requestId'] as String
+              : null,
         );
       case 'tool':
         final tool = asMap(raw['tool']);

@@ -355,5 +355,19 @@
   "autoResumeResumed": "Picked up",
   "autoResumeUnflushed": "Back, though its last output may not have been saved",
   "autoResumeFailedItem": "Couldn’t be recovered",
-  "autoResumeUntitled": "Untitled session"
+  "autoResumeUntitled": "Untitled session",
+  "shellTaskboardTitle": "Task board",
+  "shellTaskboardCount": "Tasks: {count}",
+  "shellTaskboardEmptyNote": "No tasks",
+  "shellTaskboardEmpty": "No tasks yet",
+  "shellTaskboardEmptyHint": "Tasks on this host instance appear here, independent of the open conversation.",
+  "shellTaskboardStageRequirements": "Requirements",
+  "shellTaskboardStagePlan": "Plan",
+  "shellTaskboardStageExecution": "In progress",
+  "shellTaskboardStageParked": "Parked",
+  "shellTaskboardStageDone": "Done",
+  "shellTaskboardShowMore": "Show {count} more",
+  "shellTaskboardLoading": "Loading task board…",
+  "@shellTaskboardShowMore": {"placeholders": {"count": {"type": "int"}}},
+  "shellTaskboardUnavailable": "Task board is unavailable"
 }

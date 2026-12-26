@@ -19,6 +19,7 @@ import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../companion/companion_page.dart';
 import '../settings/settings_widgets.dart';
+import '../taskboard/taskboard_page.dart';
 import '../shell/page_frame.dart';
 import '../tavern/tavern_home_page.dart';
 import '../fx/waves/distortion_wave.dart';
@@ -142,6 +143,25 @@ class ModeSheet extends ConsumerWidget {
                                 : const SizedBox(width: 20),
                           ),
                         ),
+                    ],
+                  ),
+                  // The taskboard belongs to this Host instance, not to the open
+                  // conversation, so it stands beside 伙伴小屋 rather than in a chat.
+                  SheetGroup(
+                    margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                    children: [
+                      SettingsTile(
+                        key: const ValueKey('mode-taskboard'),
+                        icon: AppIcons.todo,
+                        tinted: false,
+                        title: l10n.shellTaskboardTitle,
+                        subtitle: l10n.shellTaskboardEmptyHint,
+                        onTap: () {
+                          final navigator = Navigator.of(context);
+                          navigator.popUntil((route) => route.isFirst);
+                          unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const TaskboardPage())));
+                        },
+                      ),
                     ],
                   ),
                   // 网页界面 is how the home looks rather than a fourth mode: one row

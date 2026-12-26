@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:dsh_remote/dsh_remote.dart' show RemoteTunnelCarrier;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,12 +24,70 @@ abstract interface class SessionDeletionBackend {
   Future<void> delete(DshClient client, String sessionId);
 }
 
-class _HostSessionDeletion implements SessionDeletionBackend {
+/// How this Host can permanently delete a session.
+enum SessionDeletionRoute { unsupported, native, manageSession }
+
+/// Optional richer capability answer. Older test seams implement only
+/// [SessionDeletionBackend]; the default Host backend also knows when the
+/// manage-session extension is taking over from an older native route.
+abstract interface class SessionDeletionCapabilityBackend implements SessionDeletionBackend {
+  Future<SessionDeletionRoute> route(DshClient client);
+}
+
+const String _manageSessionExtension = 'api/dsh-go-mobile-sync/v1/extensions/manage-session';
+
+Map<String, Object?>? _jsonMap(Object? value) {
+  if (value is! Map) return null;
+  return {for (final entry in value.entries) '${entry.key}': entry.value};
+}
+
+class _HostSessionDeletion implements SessionDeletionCapabilityBackend {
   const _HostSessionDeletion();
+
   @override
-  Future<bool> supported(DshClient client) => client.supportsSessionDeletion();
+  Future<bool> supported(DshClient client) async => (await route(client)) != SessionDeletionRoute.unsupported;
+
   @override
-  Future<void> delete(DshClient client, String sessionId) => client.deleteSessionPermanently(sessionId);
+  Future<SessionDeletionRoute> route(DshClient client) async {
+    if (await client.supportsSessionDeletion()) return SessionDeletionRoute.native;
+    final carrier = client.carrier;
+    if (carrier is! RemoteTunnelCarrier) return SessionDeletionRoute.unsupported;
+    final reply = await carrier.callPluginRoute('$_manageSessionExtension/capabilities', const <String, Object?>{});
+    if (reply.status == 404 || reply.status == 405 || reply.status == 501) return SessionDeletionRoute.unsupported;
+    if (reply.status != 200) {
+      throw DshRemoteException('unavailable', 'manage-session capability is unavailable');
+    }
+    final body = _jsonMap(reply.json);
+    final operations = body?['operations'];
+    if (body?['available'] == true && operations is List && operations.contains('delete')) {
+      return SessionDeletionRoute.manageSession;
+    }
+    return SessionDeletionRoute.unsupported;
+  }
+
+  @override
+  Future<void> delete(DshClient client, String sessionId) async {
+    final method = await route(client);
+    if (method == SessionDeletionRoute.native) {
+      await client.deleteSessionPermanently(sessionId);
+      return;
+    }
+    if (method != SessionDeletionRoute.manageSession) {
+      throw const DshRemoteException('unavailable', 'this host cannot delete sessions');
+    }
+    final carrier = client.carrier as RemoteTunnelCarrier;
+    final reply = await carrier.callPluginRoute('$_manageSessionExtension/delete', {
+      'sessionId': sessionId,
+      'confirm': true,
+    });
+    final body = _jsonMap(reply.json);
+    if (reply.status == 200 && body?['ok'] == true && body?['purged'] == 1) return;
+    final error = _jsonMap(body?['error']);
+    final code = error?['code'] is String ? error!['code']! as String : 'session-delete-failed';
+    final message = error?['message'] is String ? error!['message']! as String : 'manage-session refused deletion';
+    if (reply.status >= 400 && reply.status < 500) throw DshRemoteException(code, message);
+    throw DshRemoteException('unavailable', message);
+  }
 }
 
 final sessionDeletionBackendProvider = Provider<SessionDeletionBackend>((ref) => const _HostSessionDeletion());
@@ -41,19 +100,39 @@ final sessionDeletionBackendProvider = Provider<SessionDeletionBackend>((ref) =>
 /// "not asked yet" into "this host does not support it".
 enum SessionDeletionSupport { unknown, supported, unsupported }
 
-final sessionDeletionAvailableProvider = FutureProvider.autoDispose<SessionDeletionSupport>((ref) async {
+final sessionDeletionRouteProvider = FutureProvider.autoDispose<SessionDeletionRoute>((ref) async {
   final connection = ref.watch(readListLiveConnectionProvider);
-  if (connection == null) return SessionDeletionSupport.unknown;
+  if (connection == null) return SessionDeletionRoute.unsupported;
   // A new ready generation may answer differently (reconnect, Host restart).
   // This listener is registered before the readiness check on purpose: the
   // "not ready yet" answer below must be re-probed as soon as the mux is up,
   // even though the connection object itself does not change.
   final ready = connection.client.mux.generations.listen((_) => ref.invalidateSelf());
   ref.onDispose(() => unawaited(ready.cancel()));
-  if (connection.client.mux.generation == null) return SessionDeletionSupport.unknown;
+  if (connection.client.mux.generation == null) return SessionDeletionRoute.unsupported;
   final backend = ref.watch(sessionDeletionBackendProvider);
-  final supported = await backend.supported(connection.client);
-  return supported ? SessionDeletionSupport.supported : SessionDeletionSupport.unsupported;
+  if (backend is SessionDeletionCapabilityBackend) return backend.route(connection.client);
+  return await backend.supported(connection.client) ? SessionDeletionRoute.native : SessionDeletionRoute.unsupported;
+});
+
+final sessionDeletionAvailableProvider = FutureProvider.autoDispose<SessionDeletionSupport>((ref) async {
+  final connection = ref.watch(readListLiveConnectionProvider);
+  if (connection == null) return SessionDeletionSupport.unknown;
+  final ready = connection.client.mux.generations.listen((_) => ref.invalidateSelf());
+  ref.onDispose(() => unawaited(ready.cancel()));
+  if (connection.client.mux.generation == null) return SessionDeletionSupport.unknown;
+  final routeState = ref.watch(sessionDeletionRouteProvider);
+  if (routeState.hasError) Error.throwWithStackTrace(routeState.error!, routeState.stackTrace ?? StackTrace.current);
+  final route = routeState.value ?? await ref.read(sessionDeletionRouteProvider.future);
+  return route == SessionDeletionRoute.unsupported
+      ? SessionDeletionSupport.unsupported
+      : SessionDeletionSupport.supported;
+});
+
+/// Older Hosts expose the native deletion API; the manage-session fallback is
+/// irreversible without a native server-side tombstone flow, so it asks twice.
+final sessionDeletionNeedsTwoStepProvider = FutureProvider.autoDispose<bool>((ref) async {
+  return await ref.watch(sessionDeletionRouteProvider.future) == SessionDeletionRoute.manageSession;
 });
 
 /// Consent captured before an action sheet/confirmation, re-checked at every
@@ -129,7 +208,11 @@ class SessionDeletionController extends Notifier<bool> {
   @override
   bool build() => false;
 
-  Future<SessionDeletionResult> delete(List<String> sessionIds, {required SessionDeletionOwner owner}) async {
+  Future<SessionDeletionResult> delete(
+    List<String> sessionIds, {
+    required SessionDeletionOwner owner,
+    List<SessionSummary>? shadowSessions,
+  }) async {
     final ids = sessionIds.toSet().toList();
     bool owned() => ref.mounted && identical(ref.container, owner.container) && owner.current;
     if (!owned()) return const SessionDeletionResult(retired: true);
@@ -151,7 +234,16 @@ class SessionDeletionController extends Notifier<bool> {
       for (final id in ids) {
         if (!owned()) break;
         final sessions = ref.read(sessionsProvider.notifier);
-        final rejection = sessions.beginDeletion(id);
+        SessionSummary? shadow;
+        if (shadowSessions != null) {
+          for (final row in shadowSessions) {
+            if (row.sessionId == id) {
+              shadow = row;
+              break;
+            }
+          }
+        }
+        final rejection = sessions.beginDeletion(id, shadow: shadow);
         if (rejection != null) {
           failures[id] = rejection;
           continue;
@@ -216,6 +308,13 @@ class SessionDeletionController extends Notifier<bool> {
 String _failureCode(Object error) => switch (error) {
   DshRemoteException(:final code) =>
     const {'session-active', 'session-related', 'writer-held', 'not-found', 'unavailable', 'busy'}.contains(code)
+        ? code
+        : const {
+            'session-delete-failed',
+            'session-delete-incomplete',
+            'session-activity-unavailable',
+            'forbidden',
+          }.contains(code)
         ? code
         : 'failed',
   DshProtocolException() => 'protocol-error',

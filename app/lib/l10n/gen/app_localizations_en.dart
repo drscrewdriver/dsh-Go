@@ -17196,6 +17196,19 @@ class L10nEn extends L10n {
   String get hubAboutGithub => 'GitHub profile';
 
   @override
+  String get hubAboutFork => 'Fork notice';
+
+  @override
+  String get hubAboutOriginalSource => 'Original source (upstream)';
+
+  @override
+  String get hubAboutForkSource => 'Fork source';
+
+  @override
+  String get hubAboutForkNote =>
+      'This app is a modified fork of the upstream project, not an official release by the original author. This fork adds mobile sync, deletion fallback, host-level taskboard, and other changes on top of upstream; the original author\'s attribution and the AGPL-3.0 license continue to apply.';
+
+  @override
   String get hubAboutNewVersion => 'Update available';
 
   @override
@@ -26986,6 +26999,15 @@ class L10nEn extends L10n {
   String get remoteWorkspaceErrUnsupported => 'This host doesn’t support this action';
 
   @override
+  String get remoteWorkspaceQuickViews => 'Quick views';
+
+  @override
+  String get remoteWorkspaceActiveChats => 'Active chats';
+
+  @override
+  String get remoteWorkspaceRecentAwaiting => 'Awaiting reply · last hour';
+
+  @override
   String get remoteWorkspaceAllChats => 'All chats';
 
   @override
@@ -30030,6 +30052,50 @@ class L10nEn extends L10n {
 
   @override
   String get autoResumeUntitled => 'Untitled session';
+
+  @override
+  String get shellTaskboardTitle => 'Task board';
+
+  @override
+  String shellTaskboardCount(int count) {
+    return 'Tasks: $count';
+  }
+
+  @override
+  String get shellTaskboardEmptyNote => 'No tasks';
+
+  @override
+  String get shellTaskboardEmpty => 'No tasks yet';
+
+  @override
+  String get shellTaskboardEmptyHint =>
+      'Tasks on this host instance appear here, independent of the open conversation.';
+
+  @override
+  String get shellTaskboardStageRequirements => 'Requirements';
+
+  @override
+  String get shellTaskboardStagePlan => 'Plan';
+
+  @override
+  String get shellTaskboardStageExecution => 'In progress';
+
+  @override
+  String get shellTaskboardStageParked => 'Parked';
+
+  @override
+  String get shellTaskboardStageDone => 'Done';
+
+  @override
+  String shellTaskboardShowMore(int count) {
+    return 'Show $count more';
+  }
+
+  @override
+  String get shellTaskboardLoading => 'Loading task board…';
+
+  @override
+  String get shellTaskboardUnavailable => 'Task board is unavailable';
 
   @override
   String get skydiveTitle => 'Skydive';

@@ -310,5 +310,19 @@
   "autoResumeResumed": "再開済み",
   "autoResumeUnflushed": "復旧済み（末尾の出力が保存されていない可能性があります）",
   "autoResumeFailedItem": "復旧できませんでした",
-  "autoResumeUntitled": "無題のセッション"
+  "autoResumeUntitled": "無題のセッション",
+  "shellTaskboardTitle": "タスクボード",
+  "shellTaskboardCount": "タスク {count} 件",
+  "shellTaskboardEmptyNote": "タスクなし",
+  "shellTaskboardEmpty": "タスクはまだありません",
+  "shellTaskboardEmptyHint": "このホストインスタンスのタスクがここに表示されます。開いている会話とは関係ありません。",
+  "shellTaskboardStageRequirements": "要件整理",
+  "shellTaskboardStagePlan": "計画",
+  "shellTaskboardStageExecution": "進行中",
+  "shellTaskboardStageParked": "保留",
+  "shellTaskboardStageDone": "完了",
+  "shellTaskboardShowMore": "あと {count} 件表示",
+  "shellTaskboardLoading": "タスクボードを読み込み中…",
+  "@shellTaskboardShowMore": {"placeholders": {"count": {"type": "int"}}},
+  "shellTaskboardUnavailable": "タスクボードは一時的に利用できません"
 }

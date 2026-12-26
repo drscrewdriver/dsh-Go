@@ -526,6 +526,38 @@ void main() {
       expect(transport.calls.single['afterSeq'], 2);
     });
 
+    test('mobile/messages frames apply snapshot, increment and resyncRequired fallback', () async {
+      final session = SessionSyncSession.open(epoch: epoch(), transport: transport, store: store);
+      await session.handleStreamFrame({
+        'type': 'mobile/messages',
+        'response': messages(items: [msg(1, 'a'), msg(2, 'b')], lastSeq: 2),
+      });
+      expect(session.state.cursor, 2);
+      expect(session.state.items.map((i) => i.id), ['msg:1', 'msg:2']);
+      expect(session.state.stale, isFalse);
+      expect(store.loadState(epoch())!.cursor, 2);
+      expect(transport.calls, isEmpty);
+
+      await session.handleStreamFrame({
+        'type': 'mobile/messages',
+        'response': messages(items: [msg(2, 'b'), msg(3, 'c')], lastSeq: 3),
+      });
+      expect(session.state.cursor, 3);
+      expect(session.state.items.map((i) => i.id), ['msg:1', 'msg:2', 'msg:3']);
+      expect(transport.calls, isEmpty);
+
+      transport.responses.add(messages(items: [msg(1, 'a'), msg(5, 'e')], lastSeq: 5, hasMore: false));
+      await session.handleStreamFrame({
+        'type': 'mobile/messages',
+        'response': messages(lastSeq: 3, resyncRequired: true),
+      });
+      expect(transport.calls, hasLength(1));
+      expect(transport.calls.single['afterSeq'], isNull);
+      expect(session.state.cursor, 5);
+      expect(session.state.needsResync, isFalse);
+      expect(session.state.items.map((i) => i.id), ['msg:1', 'msg:5']);
+    });
+
     test('host switch, deletion, schema change and epoch change start empty', () async {
       final engine = SessionSyncEngine(epoch());
       final state = engine.applySnapshot(

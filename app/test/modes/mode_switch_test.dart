@@ -2,6 +2,7 @@ import 'package:dsh_app/state/app_mode_state.dart';
 import 'package:dsh_app/tavern/tavern_preview.dart';
 import 'package:dsh_app/tavern/tavern_provider.dart';
 import 'package:dsh_app/ui/modes/mode_switch.dart';
+import 'package:dsh_app/ui/taskboard/taskboard_page.dart';
 import 'package:dsh_app/ui/tavern/tavern_home_page.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
@@ -46,6 +47,23 @@ void main() {
 
     expect(find.text('工作首页'), findsOneWidget);
     expect(find.byType(TavernHomePage), findsNothing);
+  });
+
+  testWidgets('the 模式 sheet exposes the host-level task board entry', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: ModeSheet(current: AppMode.work, onOpen: (_) {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mode-taskboard')), findsOneWidget);
+    expect(find.text('任务看板'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mode-taskboard')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TaskboardPage), findsOneWidget);
   });
 
   testWidgets('the 模式 sheet opens a mode and keeps the startup choice', (tester) async {

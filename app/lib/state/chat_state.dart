@@ -5,7 +5,8 @@ import 'dart:math';
 import 'package:clock/clock.dart' show clock;
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:dsh_client/dsh_client.dart';
-import 'package:dsh_remote/dsh_remote.dart' show RemoteHostSession, RemoteRpcException, RemoteTunnelCarrier;
+import 'package:dsh_remote/dsh_remote.dart'
+    show RemoteHostSession, RemoteMobileSyncTransport, RemoteRpcException, RemoteTunnelCarrier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../companion/companion_state.dart';
@@ -14,7 +15,9 @@ import '../l10n/l10n.dart';
 import '../usage/usage_stats.dart';
 import 'attachments.dart';
 import 'chat_error_text.dart';
+import 'chat_sync_store.dart';
 import 'chat_transcript_cache.dart';
+import 'remote_echo.dart';
 import 'connection_state.dart';
 import 'hosts_state.dart';
 import 'models_state.dart';
@@ -397,6 +400,7 @@ class ChatState {
   /// Device clock minus Host clock, estimated from live events (zero on the
   /// on-device engine). Live timers subtract it from `DateTime.now()`.
   final Duration clockSkew;
+
   /// True only while painting a persisted transcript before the first live
   /// snapshot arrives. A fresh snapshot clears it.
   final bool staleCache;
@@ -519,6 +523,9 @@ class ChatController extends Notifier<ChatState> {
   void Function(UsageOutcome, {UsageOperation? actual})? _usageTurnEnd;
   void Function(UsageOutcome, {UsageOperation? actual})? _usageFirstText;
   StreamSubscription<DshEvent>? _sub;
+  RemoteChatSync? _remoteSync;
+  bool _remoteHasSnapshot = false;
+  int _remoteCursor = -1;
   StreamSubscription<DshConnectionState>? _states;
   Timer? _flush;
   Timer? _stopTimeout;
@@ -665,6 +672,9 @@ class ChatController extends Notifier<ChatState> {
     _syncScope = Object();
     _resyncFuture = null;
     _resyncOwner = null;
+    _remoteSync?.dispose();
+    _remoteSync = null;
+    _remoteHasSnapshot = false;
     // Kept a minute after the last screen leaves (a quick switch back reuses
     // it), and as long as a turn, an unechoed prompt or auto-approve still
     // needs the stream.
@@ -695,6 +705,7 @@ class ChatController extends Notifier<ChatState> {
       _listenOwner = Object();
       _finishUsageTurn(UsageOutcome.unknown);
       _followEpoch?.retire();
+      _remoteSync?.dispose();
       if (!_syncReady.isCompleted) _syncReady.complete(false);
       release?.cancel();
       _flush?.cancel();
@@ -745,18 +756,23 @@ class ChatController extends Notifier<ChatState> {
     }
     // Token speed and compaction for the activity pill (see run_pulse.dart).
     final pulse = ref.watch(runPulseProvider(sessionId));
-    _listen(client, pulse, building: true);
+    if (client.carrier case final RemoteTunnelCarrier carrier) {
+      _startRemoteSync(client, carrier, pulse, host, building: true);
+    } else {
+      _listen(client, pulse, building: true);
+    }
     // The stream gives up after a long outage: follow again once reconnected.
     final buildOwner = ref;
     _states = client.mux.states.listen((connection) {
       if (!buildOwner.mounted || !identical(client, _client)) return;
+      _transcript.connectionState = connection;
       if (connection != DshConnectionState.connected) {
         _markSyncing();
         _compaction?.disconnected();
       }
       final stopping = _stoppingOperation;
       if (stopping != null && !_currentOperation(stopping)) _endStopping();
-      if (connection == DshConnectionState.connected && _watchEnded) {
+      if (connection == DshConnectionState.connected && _watchEnded && _remoteSync == null) {
         _listen(client, pulse);
       }
     });
@@ -796,6 +812,7 @@ class ChatController extends Notifier<ChatState> {
   }
 
   void _relisten() {
+    if (_remoteSync != null) return;
     final client = _client;
     if (client != null) _listen(client, ref.read(runPulseProvider(sessionId)));
   }
@@ -835,6 +852,8 @@ class ChatController extends Notifier<ChatState> {
       if (!owner.mounted ||
           _cacheHostKey != encodedHost ||
           _synchronized ||
+          _remoteSync != null ||
+          _transcript.usesHostDisplay ||
           _transcript.events.isNotEmpty) {
         return;
       }
@@ -871,6 +890,7 @@ class ChatController extends Notifier<ChatState> {
     final owner = ref;
     final header = _transcript.header;
     if (header == null) return;
+    if (_remoteSync != null || _transcript.usesHostDisplay) return;
     final encodedHost = _cacheHostKey;
     final session = sessionId;
     try {
@@ -945,6 +965,28 @@ class ChatController extends Notifier<ChatState> {
   /// Reopens the actual follow, even when the mux itself never disconnected.
   /// Deduplicated and bounded; only an applied fresh snapshot is success.
   Future<bool> resync() {
+    if (_remoteSync case final sync?) {
+      final client = _client;
+      if (client == null) return Future.value(false);
+      final owner = ref;
+      final attempt = _resyncOwner = Object();
+      state = state.copyWith(resyncing: true);
+      if (client.mux.state != DshConnectionState.connected) client.mux.reconnect();
+      return _resyncFuture = (() async {
+        try {
+          final applied = await sync.resync();
+          return applied && owner.mounted && identical(client, _client) && identical(sync, _remoteSync) && _canControl;
+        } finally {
+          if (identical(_resyncOwner, attempt)) {
+            _resyncOwner = null;
+            _resyncFuture = null;
+            if (owner.mounted && identical(client, _client)) {
+              state = state.copyWith(resyncing: false);
+            }
+          }
+        }
+      })();
+    }
     if (_resyncFuture case final existing?) return existing;
     final client = _client;
     if (client == null) return Future.value(false);
@@ -988,6 +1030,118 @@ class ChatController extends Notifier<ChatState> {
     for (final id in [..._transcript.pendingApprovals.keys, ..._transcript.pendingQuestions.keys]) {
       _transcript.apply(HostRequestCancelledEvent(id));
     }
+  }
+
+  /// Remote sessions use the mobile adapter first. Only an unavailable or
+  /// failing adapter falls back to the legacy watch; the two never run together.
+  void _startRemoteSync(
+    DshClient client,
+    RemoteTunnelCarrier carrier,
+    RunPulse pulse,
+    HostRef host, {
+    required bool building,
+  }) {
+    final owner = ref;
+    final listener = _listenOwner = Object();
+    _watchEnded = false;
+    _remoteHasSnapshot = false;
+    _remoteCursor = -1;
+    if (!_syncReady.isCompleted) _syncReady.complete(false);
+    _syncReady = Completer<bool>();
+    _markSyncing(building: building);
+    unawaited(_sub?.cancel());
+    _retireHostRequests();
+    unawaited(() async {
+      RemoteChatSync? sync;
+      try {
+        final store = await owner.read(syncTranscriptStoreProvider.future);
+        if (!owner.mounted || !identical(listener, _listenOwner) || !identical(client, _client)) return;
+        final epoch = SessionSyncEpoch(hostId: _cacheHostKey, sessionId: sessionId, instanceId: carrier.hostId);
+        sync = RemoteChatSync(
+          transport: RemoteMobileSyncTransport(carrier),
+          epoch: epoch,
+          store: store,
+          onState: (syncState, {required stale}) => _applyRemoteState(client, listener, syncState, stale: stale),
+          onError: (error) {
+            if (!owner.mounted ||
+                !identical(listener, _listenOwner) ||
+                !identical(client, _client) ||
+                !identical(_remoteSync, sync)) {
+              return;
+            }
+            _markSyncing();
+          },
+        );
+        _remoteSync = sync;
+        await sync.start();
+        if (!owner.mounted || !identical(listener, _listenOwner) || !identical(client, _client)) {
+          if (identical(_remoteSync, sync)) {
+            _remoteSync = null;
+            sync.dispose();
+          }
+        }
+      } catch (error, stack) {
+        // Temporary device verification diagnostics; removed after the remote
+        // sync probe passes on a real phone.
+        // ignore: avoid_print
+        print('DSHGO_REMOTE_SYNC_PROBE_FAILED: $error\n$stack');
+        if (!owner.mounted || !identical(listener, _listenOwner) || !identical(client, _client)) return;
+        if (sync != null) {
+          if (identical(_remoteSync, sync)) _remoteSync = null;
+          sync.dispose();
+          _transcript.clearHostDisplay();
+          _transcript.connectionState = client.mux.state;
+        }
+        _listen(client, pulse, building: building);
+      }
+    }());
+  }
+
+  void _applyRemoteState(DshClient client, Object listener, SessionSyncState syncState, {required bool stale}) {
+    if (!ref.mounted || !identical(listener, _listenOwner) || !identical(client, _client) || _remoteSync == null) {
+      return;
+    }
+    final previousCursor = _remoteCursor;
+    if (!stale) _settleRemotePending(syncState, previousCursor: previousCursor);
+    final response = MobileMessagesResponse(
+      items: syncState.items,
+      lastSeq: syncState.cursor,
+      hasMore: syncState.hasMore,
+      oldestSeq: syncState.oldestSeq,
+    );
+    _transcript.replaceHostDisplay(response);
+    _transcript.connectionState = client.mux.state;
+    _followSnapshot = null;
+    _followEpoch = null;
+    _snapshotGeneration = client.mux.generation;
+    if (stale) {
+      // Keep the cached cursor for echo settlement when the first live
+      // increment arrives; only the authoritative snapshot clears staleCache.
+      _remoteCursor = syncState.cursor;
+      _synchronized = false;
+      state = _retained(loading: _transcript.items.isEmpty, staleCache: true);
+      return;
+    }
+    _remoteCursor = syncState.cursor;
+    _synchronized = true;
+    if (!_syncReady.isCompleted) _syncReady.complete(true);
+    final first = !_remoteHasSnapshot;
+    _remoteHasSnapshot = true;
+    _dirty = false;
+    _publish(freshSnapshot: first);
+  }
+
+  void _settleRemotePending(SessionSyncState syncState, {required int previousCursor}) {
+    if (_pending.isEmpty) return;
+    final echoed = settleRemotePendingEchoes(
+      pending: [for (final p in _pending) RemotePendingEcho(requestId: p.requestId, text: p.text, failed: p.failed)],
+      rows: syncState.items,
+      previousCursor: previousCursor,
+      newCursor: syncState.cursor,
+    );
+    if (echoed.isEmpty) return;
+    _pending = List.unmodifiable(_pending.where((p) => !echoed.contains(p.requestId)));
+    _claimedAt.removeWhere((id, _) => echoed.contains(id));
   }
 
   void _listen(DshClient client, RunPulse pulse, {bool building = false}) {
@@ -2535,6 +2689,14 @@ class ChatController extends Notifier<ChatState> {
     final client = _client;
     final oldest = _transcript.oldestSeq;
     if (client == null || oldest == null || !_transcript.hasMoreHistory || state.loadingOlder) {
+      return;
+    }
+    if (_remoteSync case final sync?) {
+      state = state.copyWith(loadingOlder: true);
+      final applied = await sync.loadOlder();
+      if (!ref.mounted || !identical(sync, _remoteSync)) return;
+      state = state.copyWith(loadingOlder: false);
+      if (applied) _publish();
       return;
     }
     final owner = ref;

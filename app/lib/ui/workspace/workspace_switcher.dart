@@ -4,6 +4,7 @@
 // 「管理工作区」. Picking one filters the drawer and new conversations start
 // there (official sidebar: `dsh-client-ui-workspace`).
 
+import 'package:dsh_client/dsh_client.dart' show SessionSummary;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,7 +12,9 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/connection_state.dart';
 import '../../state/drawer_view_state.dart';
+import '../../state/pseudo_workspace.dart';
 import '../../state/sessions_state.dart';
+import '../../state/session_attention_state.dart';
 import '../../state/workspaces_state.dart';
 import '../common/app_sheet.dart';
 import '../common/empty_view.dart';
@@ -44,6 +47,8 @@ class WorkspaceSwitcher extends ConsumerWidget {
     final retained = scope?.readOnly == true ? scope : null;
     if (!ready && retained == null) return const SizedBox(width: double.infinity);
     final selected = ref.watch(selectedWorkspaceProvider);
+    final selectedId = ref.watch(workspacePrefsProvider.select((p) => p.selected));
+    final quick = pseudoWorkspaceFromId(selectedId);
     final theme = Theme.of(context);
     final tertiary = DshColors.of(context).textTertiary;
     final retainedLabel = retained?.workspaceLabel;
@@ -51,6 +56,8 @@ class WorkspaceSwitcher extends ConsumerWidget {
         ? retainedLabel == 'default-workspace'
               ? defaultWorkspaceTitle
               : retainedLabel
+        : quick != null
+        ? _pseudoWorkspaceTitle(l10n, quick)
         : selected == null
         ? l10n.remoteWorkspaceAllChats
         : workspaceTitle(selected);
@@ -100,6 +107,11 @@ class WorkspaceSwitcher extends ConsumerWidget {
   }
 }
 
+String _pseudoWorkspaceTitle(L10n l10n, PseudoWorkspace view) => switch (view) {
+  PseudoWorkspace.active => l10n.remoteWorkspaceActiveChats,
+  PseudoWorkspace.recentUnanswered => l10n.remoteWorkspaceRecentAwaiting,
+};
+
 enum _SheetAction { add, manage }
 
 /// 「工作区」: 全部对话, the host's workspaces, 「添加工作区」, 「管理工作区」.
@@ -143,11 +155,22 @@ class _WorkspaceSheetState extends ConsumerState<WorkspaceSheet> {
     final searchable = workspaces.length >= 5 || _search.text.isNotEmpty;
     final query = _search.text.trim().toLowerCase();
     var sections = ref.watch(workspaceSectionsProvider);
-    final selected = ref.watch(selectedWorkspaceProvider)?.workspaceId;
+    final selectedId = ref.watch(workspacePrefsProvider.select((p) => p.selected));
     final counts = ref.watch(workspaceCountsProvider);
     final total = ref.watch(sessionsProvider.select((s) => s.value?.length ?? 0));
     final local = ref.watch(activeConnectionProvider.select((c) => c.value?.isLocal ?? true));
     final prefs = ref.read(workspacePrefsProvider.notifier);
+    final quickSessions = ref.watch(sessionsProvider).value ?? const <SessionSummary>[];
+    final quickNow = ref.watch(drawerClockProvider)();
+    final quickUnread = ref.watch(unreadSessionIdsProvider);
+    final quickPending = ref.watch(pendingInteractionsProvider).keys.toSet();
+    final activeCount = quickSessions.where((s) => PseudoWorkspace.active.matches(s, now: quickNow)).length;
+    final recentCount = quickSessions
+        .where(
+          (s) =>
+              PseudoWorkspace.recentUnanswered.matches(s, now: quickNow, unread: quickUnread, pendingIds: quickPending),
+        )
+        .length;
 
     if (query.isNotEmpty) {
       // Filtering before grouping could reorder groups. Pinned rows still match their saved group.
@@ -206,8 +229,29 @@ class _WorkspaceSheetState extends ConsumerState<WorkspaceSheet> {
                       icon: AppIcons.conversations,
                       title: l10n.remoteWorkspaceAllChats,
                       count: total,
-                      selected: selected == null,
+                      selected: selectedId == null,
                       onTap: () => pick(null),
+                    ),
+                  ],
+                ),
+              if (query.isEmpty)
+                SheetGroup(
+                  title: l10n.remoteWorkspaceQuickViews,
+                  margin: margin,
+                  children: [
+                    _ChoiceRow(
+                      icon: AppIcons.conversations,
+                      title: l10n.remoteWorkspaceActiveChats,
+                      count: activeCount,
+                      selected: selectedId == PseudoWorkspace.active.id,
+                      onTap: () => pick(PseudoWorkspace.active.id),
+                    ),
+                    _ChoiceRow(
+                      icon: AppIcons.conversations,
+                      title: l10n.remoteWorkspaceRecentAwaiting,
+                      count: recentCount,
+                      selected: selectedId == PseudoWorkspace.recentUnanswered.id,
+                      onTap: () => pick(PseudoWorkspace.recentUnanswered.id),
                     ),
                   ],
                 )
@@ -229,7 +273,7 @@ class _WorkspaceSheetState extends ConsumerState<WorkspaceSheet> {
                         title: workspaceTitle(w),
                         subtitle: displayPath(w.path, local: local),
                         count: counts[w.workspaceId] ?? 0,
-                        selected: selected == w.workspaceId,
+                        selected: selectedId == w.workspaceId,
                         onTap: () => pick(w.workspaceId),
                         onLongPress: feelPress(() => showWorkspaceActions(context, w)),
                       ),

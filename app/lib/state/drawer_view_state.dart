@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/l10n.dart';
 import 'bots_state.dart';
 import 'hosts_state.dart';
+import 'pseudo_workspace.dart';
 import 'read_list_cache.dart';
 import 'read_list_identity.dart';
 import 'reply_versions_state.dart';
@@ -497,6 +498,8 @@ class DrawerScope {
     this.readOnly = false,
     this.status = ReadListStatus.current,
     this.workspaceLabel,
+    this.quickView = false,
+    this.priorityOrder = false,
   });
 
   /// All conversations in scope before status filtering and version folding,
@@ -513,6 +516,13 @@ class DrawerScope {
 
   /// Display text only, never a workspace path or an edit/create target.
   final String? workspaceLabel;
+
+  /// The active / recent-awaiting pseudo workspace on this phone.
+  final bool quickView;
+
+  /// A weak-network shadow keeps its priority order (running, unread, new)
+  /// instead of regrouping it by pins, folders or day headers.
+  final bool priorityOrder;
 }
 
 /// Matches two absolute directory paths for workspace membership, normalizing
@@ -581,6 +591,7 @@ final drawerScopeProvider = Provider<DrawerScope?>((ref) {
   final cache = ref.watch(readListCacheProvider);
   ref.watch(readListCacheChangesProvider);
   final prefs = ref.watch(workspacePrefsProvider);
+  final quick = pseudoWorkspaceFromId(prefs.selected);
   final registry = ref.watch(workspacesProvider);
   final registryCurrent = cache.current(registry, identity, connection?.client);
   final workspace = ref.watch(selectedWorkspaceProvider);
@@ -596,7 +607,8 @@ final drawerScopeProvider = Provider<DrawerScope?>((ref) {
       ? ReadListStatus.offline
       : ReadListStatus.updating;
   final pending = ref.watch(workspaceFilterPendingProvider);
-  final workspaceKnown = prefs.selected == null || registryCurrent && registry.ready && workspace != null;
+  final workspaceKnown =
+      prefs.selected == null || quick != null || registryCurrent && registry.ready && workspace != null;
   if (!validSource || pending || !workspaceKnown || cache.origin(all) != null && !prefs.loaded) {
     final cached = cache.get<CachedSessions>(key);
     if (cached == null) return null;
@@ -604,6 +616,7 @@ final drawerScopeProvider = Provider<DrawerScope?>((ref) {
     // invalidates the old projection. Offline, only the exact last confirmed
     // selected workspace may be shown; never fall back to all sessions.
     if (prefs.selected != null &&
+        quick == null &&
         registryCurrent &&
         registry.ready &&
         (workspace == null || readWorkspaceVersion(workspace) != cached.workspaceVersion)) {
@@ -616,6 +629,7 @@ final drawerScopeProvider = Provider<DrawerScope?>((ref) {
       readOnly: true,
       status: status,
       workspaceLabel: cached.workspaceLabel,
+      quickView: quick != null,
     );
   }
   // A workspace is selected but its members haven't arrived: wait rather
@@ -625,9 +639,7 @@ final drawerScopeProvider = Provider<DrawerScope?>((ref) {
     if (isExternalColdSession(s)) externalUnindexed.add(s.sessionId);
   }
   final members = workspace?.sessionIds.toSet();
-  final claimed = workspace == null
-      ? const <String>{}
-      : {for (final w in registry.workspaces) ...w.sessionIds};
+  final claimed = workspace == null ? const <String>{} : {for (final w in registry.workspaces) ...w.sessionIds};
   final archived = registryCurrent && registry.ready ? registry.archivedSessionIds.toSet() : const <String>{};
   final inScope = [
     for (final s in all)
@@ -641,16 +653,22 @@ final drawerScopeProvider = Provider<DrawerScope?>((ref) {
         s,
   ];
   final botOwned = ref.watch(dsBotOwnedSessionsProvider);
+  final quickNow = quick == null ? DateTime.fromMillisecondsSinceEpoch(0) : ref.watch(drawerClockProvider)();
+  final quickUnread = quick == null ? const <String>{} : ref.watch(unreadSessionIdsProvider);
+  final quickPending = quick == null ? const <String>{} : ref.watch(pendingInteractionsProvider).keys.toSet();
+  bool quickMatch(SessionSummary s) =>
+      quick == null || quick.matches(s, now: quickNow, unread: quickUnread, pendingIds: quickPending);
   final result = DrawerScope(
     sessions: [
       for (final s in inScope)
-        if (!botOwned.contains(s.sessionId)) s,
+        if (!botOwned.contains(s.sessionId) && quickMatch(s)) s,
     ],
     bots: [
       for (final s in inScope)
-        if (botOwned.contains(s.sessionId)) s,
+        if (botOwned.contains(s.sessionId) && quickMatch(s)) s,
     ],
-    scoped: workspace != null,
+    scoped: workspace != null || quick != null,
+    quickView: quick != null,
     readOnly: readOnly,
     status: readOnly ? status : ReadListStatus.current,
     workspaceLabel: workspace == null
@@ -793,6 +811,7 @@ List<DrawerBlock> drawerBlocks({
   required Map<String, DateTime> createdAt,
   required DateTime now,
   bool scoped = false,
+  bool preserveOrder = false,
   ReplyVersionsState? versions,
 }) {
   DateTime keyOf(SessionSummary s) =>
@@ -806,6 +825,11 @@ List<DrawerBlock> drawerBlocks({
   // Workspace and status decide eligibility before the last selected branch
   // can represent its group. Never fold the inventory shared with search.
   final eligible = filter == DrawerFilter.all ? sessions : sessions.where(matches).toList();
+  if (preserveOrder) {
+    return [
+      FilteredBlock(filter, [...eligible]),
+    ];
+  }
   final sorted = [...(versions?.collapse(eligible) ?? eligible)]
     ..sort((a, b) {
       final byKey = keyOf(b).compareTo(keyOf(a));
@@ -866,20 +890,21 @@ List<String> drawerSelectableIds(List<DrawerBlock> blocks) => [
 final drawerClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
 /// [drawerBlocks] over the live providers; null while the list loads.
-List<DrawerBlock>? watchDrawerBlocks(WidgetRef ref, {DateTime? now}) {
-  final scope = ref.watch(drawerScopeProvider);
-  if (scope == null) return null;
+List<DrawerBlock>? watchDrawerBlocks(WidgetRef ref, {DateTime? now, DrawerScope? scope}) {
+  final liveScope = scope ?? ref.watch(drawerScopeProvider);
+  if (liveScope == null) return null;
   final view = ref.watch(drawerViewProvider);
   return drawerBlocks(
-    sessions: scope.sessions,
+    sessions: liveScope.sessions,
     pinnedIds: ref.watch(workspacesProvider.select((s) => s.pinnedSessionIds)),
     view: view,
     filter: ref.watch(drawerFilterProvider),
-    pending: scope.readOnly ? const {} : ref.watch(pendingInteractionsProvider),
-    unread: scope.readOnly ? const {} : ref.watch(unreadSessionIdsProvider),
+    pending: liveScope.readOnly ? const {} : ref.watch(pendingInteractionsProvider),
+    unread: liveScope.readOnly ? const {} : ref.watch(unreadSessionIdsProvider),
     createdAt: view.sort == DrawerSort.created ? ref.watch(sessionCreatedProvider) : const {},
     now: now ?? ref.watch(drawerClockProvider)(),
-    scoped: scope.scoped,
+    scoped: liveScope.scoped,
+    preserveOrder: liveScope.priorityOrder,
     versions: ref.watch(drawerReplyVersionsProvider),
   );
 }

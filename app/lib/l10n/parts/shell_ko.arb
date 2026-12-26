@@ -310,5 +310,19 @@
   "autoResumeResumed": "이어서 진행 중",
   "autoResumeUnflushed": "복구되었지만 마지막 출력 일부가 저장되지 않았을 수 있어요",
   "autoResumeFailedItem": "복구하지 못했어요",
-  "autoResumeUntitled": "제목 없는 세션"
+  "autoResumeUntitled": "제목 없는 세션",
+  "shellTaskboardTitle": "작업 보드",
+  "shellTaskboardCount": "작업 {count}개",
+  "shellTaskboardEmptyNote": "작업 없음",
+  "shellTaskboardEmpty": "아직 작업이 없어요",
+  "shellTaskboardEmptyHint": "이 호스트 인스턴스의 작업이 여기에 표시되며, 열린 대화와는 무관합니다.",
+  "shellTaskboardStageRequirements": "요구사항",
+  "shellTaskboardStagePlan": "계획",
+  "shellTaskboardStageExecution": "진행 중",
+  "shellTaskboardStageParked": "보류",
+  "shellTaskboardStageDone": "완료",
+  "shellTaskboardShowMore": "{count}개 더 보기",
+  "shellTaskboardLoading": "작업 보드를 불러오는 중…",
+  "@shellTaskboardShowMore": {"placeholders": {"count": {"type": "int"}}},
+  "shellTaskboardUnavailable": "작업 보드를 사용할 수 없어요"
 }

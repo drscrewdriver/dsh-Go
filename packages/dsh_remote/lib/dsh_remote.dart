@@ -34,6 +34,7 @@ export 'src/account/remote_account.dart'
         RemoteUser;
 export 'src/account/secret_store.dart';
 export 'src/carrier/tunnel_carrier.dart';
+export 'src/carrier/mobile_sync_transport.dart';
 export 'src/channel/rpc_client.dart';
 export 'src/dsh_web.dart';
 export 'src/session_transfer.dart';

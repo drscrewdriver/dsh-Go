@@ -10326,6 +10326,10 @@
   "hubAboutBilibili": "B站主页",
   "hubAboutX": "X 主页",
   "hubAboutGithub": "GitHub 主页",
+  "hubAboutFork": "Fork 改版声明",
+  "hubAboutOriginalSource": "原版来源（上游）",
+  "hubAboutForkSource": "Fork 改版来源",
+  "hubAboutForkNote": "本应用是基于上游原版的修改版（fork），并非原作者官方发布。本 fork 在原版基础上增加了移动端同步、删除能力回退、宿主级任务板等改造；原作者署名与 AGPL-3.0 许可继续适用。",
   "hubAboutNewVersion": "有新版本",
   "hubValueSet": "已设置",
   "hubValueOff": "未开启",
@@ -15853,6 +15857,9 @@
   "remoteDirectoryErrUnavailable": "这台主机不能在这里浏览文件夹",
   "remoteDirectorySystemPicker": "用系统窗口选择",
   "remoteWorkspaceErrUnsupported": "这台主机不支持这个操作",
+  "remoteWorkspaceQuickViews": "快捷视图",
+  "remoteWorkspaceActiveChats": "活跃会话",
+  "remoteWorkspaceRecentAwaiting": "最近 1 小时待回复",
   "remoteWorkspaceAllChats": "全部对话",
   "remoteWorkspaceSwitcherSemantics": "工作区：{name}。切换工作区",
   "@remoteWorkspaceSwitcherSemantics": {
@@ -17597,6 +17604,33 @@
   "autoResumeUnflushed": "已恢复，最后一点输出可能没保存下来",
   "autoResumeFailedItem": "没能恢复",
   "autoResumeUntitled": "未命名会话",
+  "shellTaskboardTitle": "任务看板",
+  "shellTaskboardCount": "任务 {count} 项",
+  "@shellTaskboardCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellTaskboardEmptyNote": "暂无任务",
+  "shellTaskboardEmpty": "还没有任务",
+  "shellTaskboardEmptyHint": "这台主机实例上的任务会出现在这里，与当前对话无关。",
+  "shellTaskboardStageRequirements": "需求准备",
+  "shellTaskboardStagePlan": "计划",
+  "shellTaskboardStageExecution": "进行中",
+  "shellTaskboardStageParked": "搁置",
+  "shellTaskboardStageDone": "已完成",
+  "shellTaskboardShowMore": "再显示 {count} 项",
+  "@shellTaskboardShowMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellTaskboardLoading": "正在读取任务看板…",
+  "shellTaskboardUnavailable": "任务看板暂时不可用",
   "skydiveTitle": "Skydive",
   "skydiveSignIn": "登录 ChatGPT",
   "skydiveLoginHint": "需要支持 Skydive 的订阅，登录凭据加密保存在本机",

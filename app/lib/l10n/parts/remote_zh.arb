@@ -862,6 +862,9 @@
   "remoteDirectoryErrUnavailable": "这台主机不能在这里浏览文件夹",
   "remoteDirectorySystemPicker": "用系统窗口选择",
   "remoteWorkspaceErrUnsupported": "这台主机不支持这个操作",
+  "remoteWorkspaceQuickViews": "快捷视图",
+  "remoteWorkspaceActiveChats": "活跃会话",
+  "remoteWorkspaceRecentAwaiting": "最近 1 小时待回复",
   "remoteWorkspaceAllChats": "全部对话",
   "remoteWorkspaceSwitcherSemantics": "工作区：{name}。切换工作区",
   "@remoteWorkspaceSwitcherSemantics": {

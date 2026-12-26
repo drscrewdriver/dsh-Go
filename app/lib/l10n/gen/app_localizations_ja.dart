@@ -16468,6 +16468,19 @@ class L10nJa extends L10n {
   String get hubAboutGithub => 'GitHub プロフィール';
 
   @override
+  String get hubAboutFork => 'フォーク改版のお知らせ';
+
+  @override
+  String get hubAboutOriginalSource => '原版ソース（アップストリーム）';
+
+  @override
+  String get hubAboutForkSource => 'フォーク改版ソース';
+
+  @override
+  String get hubAboutForkNote =>
+      '本アプリは上流プロジェクトの改変フォークであり、原作者による公式リリースではありません。本フォークは原版にモバイル同期、削除機能のフォールバック、ホスト単位のタスクボードなどの変更を追加しています。原作者の表示と AGPL-3.0 ライセンスは引き続き適用されます。';
+
+  @override
   String get hubAboutNewVersion => '新バージョンあり';
 
   @override
@@ -25893,6 +25906,15 @@ class L10nJa extends L10n {
   String get remoteWorkspaceErrUnsupported => 'このホストはこの操作に対応していません';
 
   @override
+  String get remoteWorkspaceQuickViews => 'クイックビュー';
+
+  @override
+  String get remoteWorkspaceActiveChats => 'アクティブなチャット';
+
+  @override
+  String get remoteWorkspaceRecentAwaiting => '最近 1 時間の返信待ち';
+
+  @override
   String get remoteWorkspaceAllChats => 'すべてのチャット';
 
   @override
@@ -28699,6 +28721,49 @@ class L10nJa extends L10n {
 
   @override
   String get autoResumeUntitled => '無題のセッション';
+
+  @override
+  String get shellTaskboardTitle => 'タスクボード';
+
+  @override
+  String shellTaskboardCount(int count) {
+    return 'タスク $count 件';
+  }
+
+  @override
+  String get shellTaskboardEmptyNote => 'タスクなし';
+
+  @override
+  String get shellTaskboardEmpty => 'タスクはまだありません';
+
+  @override
+  String get shellTaskboardEmptyHint => 'このホストインスタンスのタスクがここに表示されます。開いている会話とは関係ありません。';
+
+  @override
+  String get shellTaskboardStageRequirements => '要件整理';
+
+  @override
+  String get shellTaskboardStagePlan => '計画';
+
+  @override
+  String get shellTaskboardStageExecution => '進行中';
+
+  @override
+  String get shellTaskboardStageParked => '保留';
+
+  @override
+  String get shellTaskboardStageDone => '完了';
+
+  @override
+  String shellTaskboardShowMore(int count) {
+    return 'あと $count 件表示';
+  }
+
+  @override
+  String get shellTaskboardLoading => 'タスクボードを読み込み中…';
+
+  @override
+  String get shellTaskboardUnavailable => 'タスクボードは一時的に利用できません';
 
   @override
   String get skydiveTitle => 'Skydive';

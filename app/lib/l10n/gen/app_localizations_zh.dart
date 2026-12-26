@@ -16434,6 +16434,19 @@ class L10nZh extends L10n {
   String get hubAboutGithub => 'GitHub 主页';
 
   @override
+  String get hubAboutFork => 'Fork 改版声明';
+
+  @override
+  String get hubAboutOriginalSource => '原版来源（上游）';
+
+  @override
+  String get hubAboutForkSource => 'Fork 改版来源';
+
+  @override
+  String get hubAboutForkNote =>
+      '本应用是基于上游原版的修改版（fork），并非原作者官方发布。本 fork 在原版基础上增加了移动端同步、删除能力回退、宿主级任务板等改造；原作者署名与 AGPL-3.0 许可继续适用。';
+
+  @override
   String get hubAboutNewVersion => '有新版本';
 
   @override
@@ -25821,6 +25834,15 @@ class L10nZh extends L10n {
   String get remoteWorkspaceErrUnsupported => '这台主机不支持这个操作';
 
   @override
+  String get remoteWorkspaceQuickViews => '快捷视图';
+
+  @override
+  String get remoteWorkspaceActiveChats => '活跃会话';
+
+  @override
+  String get remoteWorkspaceRecentAwaiting => '最近 1 小时待回复';
+
+  @override
   String get remoteWorkspaceAllChats => '全部对话';
 
   @override
@@ -28604,6 +28626,49 @@ class L10nZh extends L10n {
 
   @override
   String get autoResumeUntitled => '未命名会话';
+
+  @override
+  String get shellTaskboardTitle => '任务看板';
+
+  @override
+  String shellTaskboardCount(int count) {
+    return '任务 $count 项';
+  }
+
+  @override
+  String get shellTaskboardEmptyNote => '暂无任务';
+
+  @override
+  String get shellTaskboardEmpty => '还没有任务';
+
+  @override
+  String get shellTaskboardEmptyHint => '这台主机实例上的任务会出现在这里，与当前对话无关。';
+
+  @override
+  String get shellTaskboardStageRequirements => '需求准备';
+
+  @override
+  String get shellTaskboardStagePlan => '计划';
+
+  @override
+  String get shellTaskboardStageExecution => '进行中';
+
+  @override
+  String get shellTaskboardStageParked => '搁置';
+
+  @override
+  String get shellTaskboardStageDone => '已完成';
+
+  @override
+  String shellTaskboardShowMore(int count) {
+    return '再显示 $count 项';
+  }
+
+  @override
+  String get shellTaskboardLoading => '正在读取任务看板…';
+
+  @override
+  String get shellTaskboardUnavailable => '任务看板暂时不可用';
 
   @override
   String get skydiveTitle => 'Skydive';

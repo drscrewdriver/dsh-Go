@@ -16496,6 +16496,19 @@ class L10nKo extends L10n {
   String get hubAboutGithub => 'GitHub 프로필';
 
   @override
+  String get hubAboutFork => '포크 개정 안내';
+
+  @override
+  String get hubAboutOriginalSource => '원본 출처(업스트림)';
+
+  @override
+  String get hubAboutForkSource => '포크 개정 출처';
+
+  @override
+  String get hubAboutForkNote =>
+      '이 앱은 업스트림 프로젝트를 수정한 포크이며 원저자의 공식 배포가 아닙니다. 이 포크는 원본에 모바일 동기화, 삭제 기능 폴백, 호스트 수준 태스크보드 등의 변경을 추가했습니다. 원저자 표시와 AGPL-3.0 라이선스는 계속 적용됩니다.';
+
+  @override
   String get hubAboutNewVersion => '새 버전 있음';
 
   @override
@@ -25941,6 +25954,15 @@ class L10nKo extends L10n {
   String get remoteWorkspaceErrUnsupported => '이 호스트는 이 작업을 지원하지 않아요';
 
   @override
+  String get remoteWorkspaceQuickViews => '빠른 보기';
+
+  @override
+  String get remoteWorkspaceActiveChats => '활성 대화';
+
+  @override
+  String get remoteWorkspaceRecentAwaiting => '최근 1시간 답장 대기';
+
+  @override
   String get remoteWorkspaceAllChats => '모든 채팅';
 
   @override
@@ -28750,6 +28772,49 @@ class L10nKo extends L10n {
 
   @override
   String get autoResumeUntitled => '제목 없는 세션';
+
+  @override
+  String get shellTaskboardTitle => '작업 보드';
+
+  @override
+  String shellTaskboardCount(int count) {
+    return '작업 $count개';
+  }
+
+  @override
+  String get shellTaskboardEmptyNote => '작업 없음';
+
+  @override
+  String get shellTaskboardEmpty => '아직 작업이 없어요';
+
+  @override
+  String get shellTaskboardEmptyHint => '이 호스트 인스턴스의 작업이 여기에 표시되며, 열린 대화와는 무관합니다.';
+
+  @override
+  String get shellTaskboardStageRequirements => '요구사항';
+
+  @override
+  String get shellTaskboardStagePlan => '계획';
+
+  @override
+  String get shellTaskboardStageExecution => '진행 중';
+
+  @override
+  String get shellTaskboardStageParked => '보류';
+
+  @override
+  String get shellTaskboardStageDone => '완료';
+
+  @override
+  String shellTaskboardShowMore(int count) {
+    return '$count개 더 보기';
+  }
+
+  @override
+  String get shellTaskboardLoading => '작업 보드를 불러오는 중…';
+
+  @override
+  String get shellTaskboardUnavailable => '작업 보드를 사용할 수 없어요';
 
   @override
   String get skydiveTitle => 'Skydive';

@@ -176,6 +176,10 @@ External pull requests are currently closed; bug reports and suggestions are wel
   <a href="https://qm.qq.com/q/OEy2RqZnqY"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-qq-en-dark.webp"><img src="docs/assets/qr-qq-en-light.webp" width="260" alt="QQ group DSH-Go!!, number 1132118290"></picture></a>&emsp;&emsp;<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/qr-wechat-en-dark.webp"><img src="docs/assets/qr-wechat-en-light.webp" width="260" alt="WeChat group DSHGo 2群"></picture>
 </p>
 
+## Fork notice
+
+> **Modified fork:** This repository is a modified fork of [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go). **Original author / upstream source:** [ccch1mneyyy](https://github.com/ccch1mneyyy) — https://github.com/ccch1mneyyy/dsh-go. **Fork source:** https://github.com/drscrewdriver/dsh-Go. This fork is not an official release of the original author; it adds mobile sync, deletion fallback, host-level taskboard and other changes on top of upstream v2.3.3. Original attribution, brand/assets terms and AGPL-3.0 remain in force. See [FORK_NOTICE.md](FORK_NOTICE.md).
+
 ## License and credits
 
 - **Code:** Core is licensed under [AGPL-3.0](LICENSE); `sdk/` and `examples/` are **MIT**. Third-party notices live in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

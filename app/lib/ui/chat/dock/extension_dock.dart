@@ -1,11 +1,12 @@
+// Session-scoped progress bar from the host's progress-union extension. The
+// host-instance taskboard has its own drawer entry and page instead of riding
+// every conversation's composer dock.
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../state/extension_dock_state.dart';
 
-/// Minimal in-conversation panel for the two independent extension domains.
-/// Progress is a read-only session snapshot; taskboard cards are host cards.
-/// Actions still go through the existing host routes (the panel is read-only).
 class ExtensionDockSlot extends ConsumerWidget {
   const ExtensionDockSlot({super.key, required this.sessionId});
 
@@ -18,6 +19,7 @@ class ExtensionDockSlot extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final showProgress = snapshot.progressTotal > 0 || snapshot.progressRows.isNotEmpty;
+    if (!showProgress) return const SizedBox.shrink();
     return Container(
       key: const ValueKey('extension-dock'),
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
@@ -30,60 +32,34 @@ class ExtensionDockSlot extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (showProgress) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: LinearProgressIndicator(
-                    value: snapshot.progressPercent / 100,
-                    minHeight: 5,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
+          Row(
+            children: [
+              Expanded(
+                child: LinearProgressIndicator(
+                  value: snapshot.progressPercent / 100,
+                  minHeight: 5,
+                  borderRadius: BorderRadius.circular(3),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  '${snapshot.progressDone}/${snapshot.progressTotal}',
-                  style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-            if (snapshot.progressRows.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              for (final row in snapshot.progressRows)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    '${row.status == 'doing' ? '▸' : '·'} ${row.title}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall,
-                  ),
-                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${snapshot.progressDone}/${snapshot.progressTotal}',
+                style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
             ],
-          ],
-          if (snapshot.taskboardCards.isNotEmpty) ...[
-            if (showProgress) const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final card in snapshot.taskboardCards)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: scheme.surface,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: scheme.outlineVariant),
-                    ),
-                    child: Text(
-                      card.stage.isEmpty ? card.title : '${card.title} · ${card.stage}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.labelSmall,
-                    ),
-                  ),
-              ],
-            ),
+          ),
+          if (snapshot.progressRows.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            for (final row in snapshot.progressRows)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '${row.status == 'doing' ? '▸' : '·'} ${row.title}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall,
+                ),
+              ),
           ],
         ],
       ),
