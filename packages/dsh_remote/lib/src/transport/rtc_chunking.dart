@@ -92,13 +92,21 @@ class RtcChunkCodec {
     var assembly = _assemblies[id];
     if (assembly == null) {
       if (index != 0 || _assemblies.length >= _maxInFlight) {
-        throw const RtcChunkError('WebRTC transport chunk sequence is invalid.');
+        final inflight = _assemblies.length;
+        throw RtcChunkError(
+          'WebRTC transport chunk sequence is invalid (id=$id index=$index total=$total '
+          'inFlight=$inflight: a new message must start at index 0).',
+        );
       }
       assembly = _assemblies[id] = _Assembly(total);
     }
     if (assembly.total != total || index != assembly.chunks.length) {
+      final expected = assembly.chunks.length;
       _assemblies.remove(id);
-      throw const RtcChunkError('WebRTC transport chunk sequence is invalid.');
+      throw RtcChunkError(
+        'WebRTC transport chunk sequence is invalid (id=$id index=$index total=$total '
+        'expected=$expected: chunks arrived out of order, duplicated, or with a gap).',
+      );
     }
     assembly
       ..chunks.add(Uint8List.fromList(chunk))

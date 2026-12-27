@@ -292,6 +292,17 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
   bool _published = false;
   int _attempt = 0;
 
+  /// LAN-only instability guard: timestamps of recent chunk/secure-channel
+  /// data-plane failures. A flaky network (VPN toggling, roaming) drops the
+  /// direct path with SECURE_CHANNEL_FAILED over and over; once enough land
+  /// inside [_chunkFailureWindow] the link gives up instead of reconnecting
+  /// forever. Pruned by age, so isolated blips never accumulate.
+  final List<DateTime> _chunkFailureTimes = <DateTime>[];
+  bool _gaveUpOnInstability = false;
+
+  static const Duration _chunkFailureWindow = Duration(seconds: 60);
+  static const int _maxChunkFailuresInWindow = 4;
+
   @override
   HostLinkStatus get status => _status;
 
@@ -320,6 +331,8 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
 
   Future<DshClient> _run() async {
     _backoff.reset();
+    _gaveUpOnInstability = false;
+    _chunkFailureTimes.clear();
     var last = HostLinkError(HostLinkErrorKind.other, appL10n.commonConnectionFailed, retryable: true);
     while (!_closed) {
       try {
@@ -435,8 +448,24 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
   /// States from the relay client. Before [open] resolves they only move the
   /// progress steps; afterwards the client's own reconnects drive the status.
   void _onRelayState(RelayConnectionState state, HostLinkError? error) {
+    // Once the instability guard has fired, ignore the closing client's
+    // trailing states so the terminal failed stays sticky until a manual
+    // retry starts a fresh run.
+    if (_gaveUpOnInstability) return;
     _networkEpoch++;
     final opened = _client != null;
+    // A LAN-only data plane that keeps dropping with a chunk/secure-channel
+    // error means the current network cannot sustain a direct connection.
+    // Count those in a sliding window and give up before reconnecting forever.
+    if (_lanOnly &&
+        (state == RelayConnectionState.reconnecting || state == RelayConnectionState.failed) &&
+        _isChunkFailure(error)) {
+      _recordChunkFailure();
+      if (_chunkFailureTimes.length >= _maxChunkFailuresInWindow) {
+        _giveUpOnUnstableNetwork(error);
+        return;
+      }
+    }
     switch (state) {
       case RelayConnectionState.connecting:
         if (!opened) _emit(_status.withStep(HostLinkStep.connect));
@@ -463,6 +492,51 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
         _emit(HostLinkStatus.idle);
     }
     if (state == RelayConnectionState.connected) _reconnects = 0;
+  }
+
+  /// True when [error] describes a data-plane chunk/secure-channel failure,
+  /// the flaky-network signature of a LAN-only direct path.
+  static bool _isChunkFailure(HostLinkError? error) {
+    final detail = error?.detail;
+    if (detail == null) return false;
+    return detail.contains('SECURE_CHANNEL_FAILED') || detail.contains('chunk sequence');
+  }
+
+  void _recordChunkFailure() {
+    final now = DateTime.now();
+    _chunkFailureTimes
+      ..add(now)
+      ..removeWhere((t) => now.difference(t) > _chunkFailureWindow);
+  }
+
+  /// Stops reconnecting on a network that cannot sustain the LAN-only data
+  /// plane and tells the person why. A manual retry still starts fresh.
+  void _giveUpOnUnstableNetwork(HostLinkError? cause) {
+    if (_closed || _gaveUpOnInstability) return;
+    _gaveUpOnInstability = true;
+    final client = _client;
+    _client = null;
+    final causeDetail = cause?.detail ?? cause?.message ?? 'repeated SECURE_CHANNEL_FAILED';
+    _emit(
+      HostLinkStatus(
+        HostLinkPhase.failed,
+        error: HostLinkError(
+          HostLinkErrorKind.unreachable,
+          appL10n.remoteErrLanUnreachable,
+          detail: '[stage=lanUnstable] $causeDetail',
+          retryable: false,
+          diagnosticCode: HostLinkDiagnosticCode.remoteLanUnreachable,
+        ),
+      ),
+    );
+    if (client != null) {
+      unawaited(
+        (backend is RelayMultiHostBackend
+                ? (backend as RelayMultiHostBackend).disconnectHost(hostId, client: client)
+                : client.close())
+            .catchError((_) {}),
+      );
+    }
   }
 
   int _reconnects = 0;

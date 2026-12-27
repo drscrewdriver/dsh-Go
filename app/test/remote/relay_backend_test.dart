@@ -29,6 +29,22 @@ class _StatefulRelay extends FakeRelayBackend {
   }
 }
 
+/// A [FakeRelayBackend] that also answers the LAN-only capability, so a
+/// lanOnly [RelayHostLink] can be driven through [connectHostLan].
+class _LanStatefulRelay extends FakeRelayBackend implements RelayLanBackend {
+  _LanStatefulRelay() : super(user: sampleRelayUser);
+
+  RelayStateCallback? onState;
+  int lanConnects = 0;
+
+  @override
+  Future<DshClient> connectHostLan(RelayHost host, {RelayStateCallback? onState}) async {
+    this.onState = onState;
+    lanConnects++;
+    return super.connectHost(host, onState: onState);
+  }
+}
+
 void main() {
   group('failure mapping', () {
     HostLinkError map(String code, {bool retryable = false}) =>
@@ -217,6 +233,42 @@ void main() {
       await link.open();
       link.kick();
       expect(relay.probes, 1);
+    });
+
+    test('a flaky LAN-only network keeps dropping with chunk errors: gives up instead of reconnecting forever', () async {
+      final lanRelay = _LanStatefulRelay();
+      final lanLink = RelayHostLink(
+        backend: lanRelay,
+        hostId: 'mac',
+        resolveHost: () async => sampleRelayHosts.first,
+        lanOnly: true,
+        backoff: Backoff(initial: const Duration(milliseconds: 5), maxAttempts: 2),
+      );
+      addTearDown(lanLink.close);
+      await lanLink.open();
+      expect(lanLink.status.isConnected, isTrue);
+
+      HostLinkError chunkDrop() => const HostLinkError(
+            HostLinkErrorKind.unreachable,
+            'x',
+            detail: 'SECURE_CHANNEL_FAILED: WebRTC transport chunk sequence is invalid (id=1 index=1 total=3)',
+            retryable: true,
+          );
+
+      // Isolated drops inside the window stay below the threshold: the link
+      // keeps mirroring the client's reconnects.
+      lanRelay.onState!(RelayConnectionState.reconnecting, chunkDrop());
+      lanRelay.onState!(RelayConnectionState.reconnecting, chunkDrop());
+      lanRelay.onState!(RelayConnectionState.reconnecting, chunkDrop());
+      expect(lanLink.status.phase, HostLinkPhase.reconnecting, reason: 'three drops stay under the threshold');
+
+      // The fourth inside the window trips the guard: terminal failed, and the
+      // closing client's trailing states no longer override it.
+      lanRelay.onState!(RelayConnectionState.reconnecting, chunkDrop());
+      expect(lanLink.status.phase, HostLinkPhase.failed, reason: 'the fourth drop trips the instability guard');
+      expect(lanLink.status.error?.detail, contains('lanUnstable'));
+      lanRelay.onState!(RelayConnectionState.disconnected, null);
+      expect(lanLink.status.phase, HostLinkPhase.failed, reason: 'the terminal state is sticky');
     });
 
     test('a version mismatch fails at once; a network change leaves it, 重试 tries again', () async {
