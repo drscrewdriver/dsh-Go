@@ -114,6 +114,11 @@ class WebRtcTransport implements LeaseAwareTransport {
   /// disposition. Bucket names only, never addresses, so it is safe to put
   /// into a failure message that travels into diagnostics.
   final Map<String, int> _lanCandidateTally = <String, int>{};
+
+  /// Same privacy-safe tally for candidates the Host advertised under lanOnly.
+  /// A Host does not know the client's constraint and still gathers srflx/host
+  /// candidates on other interfaces; those must never enter our ICE agent.
+  final Map<String, int> _lanRemoteCandidateTally = <String, int>{};
   bool _closed = false;
   bool _closedNotified = false;
 
@@ -158,6 +163,7 @@ class WebRtcTransport implements LeaseAwareTransport {
     Duration iceServersTimeout,
   ) async {
     _lanCandidateTally.clear();
+    _lanRemoteCandidateTally.clear();
     final opening = _opening = Completer<void>();
     // Awaited below; failures may land before that.
     opening.future.ignore();
@@ -210,7 +216,11 @@ class WebRtcTransport implements LeaseAwareTransport {
       // generation is stalled. It must not be relabeled as an ICE timeout
       // and accidentally bypass authorization through transport fallback.
       _check();
-      throw WebRtcUnavailable('No DataChannel within ${timeout.inMilliseconds} ms (local candidate tally: $_lanCandidateTallyText).', timedOut: true);
+      throw WebRtcUnavailable(
+        'No DataChannel within ${timeout.inMilliseconds} ms '
+        '(local candidate tally: $_lanCandidateTallyText; remote candidate tally: $_lanRemoteCandidateTallyText).',
+        timedOut: true,
+      );
     }
     _check();
     final path = await _selectedPath(peer);
@@ -219,7 +229,8 @@ class WebRtcTransport implements LeaseAwareTransport {
     if (_lanOnly && path != RemoteTransportMode.lan) {
       throw WebRtcUnavailable(
         path == null
-            ? 'No candidate pair was selected (local candidate tally: $_lanCandidateTallyText); a LAN-only connection needs a verified LAN path.'
+            ? 'No candidate pair was selected (local candidate tally: $_lanCandidateTallyText; '
+                  'remote candidate tally: $_lanRemoteCandidateTallyText); a LAN-only connection needs a verified LAN path.'
             : 'The selected path is ${path.name}, not lan.',
       );
     }
@@ -293,7 +304,9 @@ class WebRtcTransport implements LeaseAwareTransport {
     _check();
     final offer = await peer.createOffer(remoteDataChannelLabel);
     _check();
-    _control.sendSignal('signal.offer', {'sdp': _relayOnly ? offer : _withoutRelayCandidates(offer)});
+    _control.sendSignal('signal.offer', {
+      'sdp': _lanOnly ? _withoutNonLanCandidates(offer) : (_relayOnly ? offer : _withoutRelayCandidates(offer)),
+    });
     final early = _earlyCandidates!;
     _earlyCandidates = null;
     for (final candidate in early) {
@@ -360,10 +373,20 @@ class WebRtcTransport implements LeaseAwareTransport {
         if (_answered || _answering) return;
         _answering = true;
         final answer = p['sdp']! as String;
-        unawaited(_applyAnswer(peer, _relayOnly ? answer : _withoutRelayCandidates(answer)));
+        unawaited(
+          _applyAnswer(
+            peer,
+            _lanOnly ? _withoutNonLanCandidates(answer) : (_relayOnly ? answer : _withoutRelayCandidates(answer)),
+          ),
+        );
       case 'signal.ice':
         final candidate = asMap(p['candidate'])!;
-        if (!_relayOnly && _isRelayCandidate(candidate)) return;
+        if (_lanOnly) {
+          _tallyRemoteLanCandidate(candidate);
+          if (!_isLanCandidate(candidate)) return;
+        } else if (!_relayOnly && _isRelayCandidate(candidate)) {
+          return;
+        }
         if (_answered) {
           unawaited(peer.addIceCandidate(candidate).catchError((Object _) {}));
         } else {
@@ -398,22 +421,67 @@ class WebRtcTransport implements LeaseAwareTransport {
     return _lanCandidateTally.entries.map((e) => '${e.key}=${e.value}').join(', ');
   }
 
+  /// Counts one Host candidate under lanOnly by disposition. Address-free and
+  /// mDNS host candidates count as kept, matching [_isLanCandidate].
+  void _tallyRemoteLanCandidate(JsonMap candidate) {
+    final line = '${candidate['candidate'] ?? ''}';
+    final isHost = RegExp(r'(?:^|\s)typ\s+host(?:\s|$)', caseSensitive: false).hasMatch(line);
+    final String bucket;
+    if (!isHost) {
+      bucket = 'non-host';
+    } else if (_isLanCandidate(candidate)) {
+      bucket = 'kept-lan';
+    } else {
+      bucket = 'dropped-non-lan';
+    }
+    _lanRemoteCandidateTally[bucket] = (_lanRemoteCandidateTally[bucket] ?? 0) + 1;
+  }
+
+  String get _lanRemoteCandidateTallyText {
+    if (_lanRemoteCandidateTally.isEmpty) return 'none gathered yet';
+    return _lanRemoteCandidateTally.entries.map((e) => '${e.key}=${e.value}').join(', ');
+  }
+
   static bool _isRelayCandidate(JsonMap candidate) =>
       RegExp(r'(?:^|\s)typ\s+relay(?:\s|$)', caseSensitive: false).hasMatch('${candidate['candidate'] ?? ''}');
 
-  /// LAN-only keeps local host candidates on a local scope only. A candidate
-  /// without an address stays: libwebrtc hides LAN peers behind mDNS names.
+  /// The address of one ICE candidate, taken from its explicit field when the
+  /// platform sends one and otherwise parsed from the candidate line
+  /// `candidate:foundation component transport priority address port typ ...`.
+  /// libwebrtc often delivers only the line, so relying on `address` alone
+  /// silently kept public IPv6/CGNAT host candidates.
+  static String? _candidateAddress(JsonMap candidate) {
+    final field = asString(candidate['address']) ?? asString(candidate['ip']);
+    if (field != null && field.isNotEmpty) return field;
+    final line = '${candidate['candidate'] ?? ''}'.trim();
+    final match = RegExp(r'^(?:a=)?candidate:\S+\s+\d+\s+\S+\s+\d+\s+(\S+)', caseSensitive: false).firstMatch(line);
+    final token = match?.group(1);
+    return token == null || token.isEmpty ? null : token;
+  }
+
+  /// LAN-only keeps host candidates on a local scope only. mDNS candidates
+  /// (`.local` names) and address-free host candidates stay: libwebrtc hides
+  /// LAN peers behind mDNS names. Public IPv4/IPv6, CGNAT and srflx/prflx/relay
+  /// candidates are dropped on both the local and the remote side.
   static bool _isLanCandidate(JsonMap candidate) {
     final line = '${candidate['candidate'] ?? ''}';
     if (!RegExp(r'(?:^|\s)typ\s+host(?:\s|$)', caseSensitive: false).hasMatch(line)) return false;
-    final address = asString(candidate['address']) ?? asString(candidate['ip']);
+    final address = _candidateAddress(candidate);
     if (address == null || address.isEmpty) return true;
+    if (address.toLowerCase().endsWith('.local')) return true;
     return isLanScopeAddress(address);
   }
 
   static String _withoutRelayCandidates(String sdp) => sdp
       .split('\n')
       .where((line) => !line.trimLeft().startsWith('a=candidate:') || !_isRelayCandidate({'candidate': line}))
+      .join('\n');
+
+  /// SDP counterpart of the lanOnly trickle filter: only host candidates on a
+  /// local scope survive the offer and the answer.
+  static String _withoutNonLanCandidates(String sdp) => sdp
+      .split('\n')
+      .where((line) => !line.trimLeft().startsWith('a=candidate:') || _isLanCandidate({'candidate': line}))
       .join('\n');
 
   Future<void> _applyAnswer(RemotePeerConnection peer, String sdp) async {

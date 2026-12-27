@@ -51,7 +51,10 @@ void main() {
     await server.close();
   });
 
-  Future<DshClient> connect({RemoteTransportConstraint? constraint, Duration timeout = const Duration(seconds: 30)}) async {
+  Future<DshClient> connect({
+    RemoteTransportConstraint? constraint,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
     await account.loginWithPassword(FakeRemoteServer.account, FakeRemoteServer.password);
     return account.connectHost(
       (await account.listHosts()).single,
@@ -124,9 +127,7 @@ void main() {
     server.webrtcTransports = {'transport.p2p'};
     await expectLater(
       connect(constraint: RemoteTransportConstraint.lanOnly, timeout: const Duration(seconds: 2)),
-      throwsA(
-        isA<RemoteConnectException>().having((e) => e.code, 'code', 'CAPABILITY_NOT_SUPPORTED'),
-      ),
+      throwsA(isA<RemoteConnectException>().having((e) => e.code, 'code', 'CAPABILITY_NOT_SUPPORTED')),
     );
     expect(host.handshakes, isEmpty);
     expect(network.clients, isEmpty);
@@ -162,6 +163,67 @@ void main() {
     expect(host.handshakes, isEmpty, reason: 'Noise never starts; no Relay fallback');
     expect(types(), isNot(contains('transport.selected')));
     expect(fallbacks, isEmpty);
+  });
+
+  test('lanOnly filters non-LAN local ICE candidates on both trickle and the wire', () async {
+    network.extraLocalCandidates.addAll([
+      {'candidate': 'candidate:3 1 udp 2122260223 10.8.0.2 50001 typ host', 'sdpMid': '0'},
+      {'candidate': 'candidate:4 1 udp 2122260223 2001:db8::20 50002 typ host', 'sdpMid': '0'},
+      {'candidate': 'candidate:5 1 udp 2122260223 100.64.1.2 50003 typ host', 'sdpMid': '0'},
+      {
+        'candidate': 'candidate:6 1 udp 1686052607 203.0.113.20 50004 typ srflx raddr 10.8.0.2 rport 50001',
+        'sdpMid': '0',
+      },
+    ]);
+    await connect(constraint: RemoteTransportConstraint.lanOnly);
+
+    final sent = [
+      for (final frame in clientFrames())
+        if (frame['type'] == 'signal.ice')
+          (((frame['payload']! as Map)['candidate']! as Map)['candidate'] ?? '').toString(),
+    ];
+    // Default host 192.168.1.20 and the VPN/LAN private address survive.
+    expect(sent.any((line) => line.contains('192.168.1.20')), isTrue);
+    expect(sent.any((line) => line.contains('10.8.0.2')), isTrue);
+    // Public IPv6, CGNAT and srflx never leave the phone.
+    expect(sent.any((line) => line.contains('2001:db8::20')), isFalse);
+    expect(sent.any((line) => line.contains('100.64.1.2')), isFalse);
+    expect(sent.any((line) => line.contains('203.0.113.20')), isFalse);
+    expect(sent.any((line) => line.contains('typ srflx')), isFalse);
+    expect(
+      (clientFrames().firstWhere((f) => f['type'] == 'signal.offer')['payload']! as Map)['sdp'],
+      'v=0 fake-offer-1',
+    );
+  });
+
+  test('lanOnly drops the Host srflx/public host candidates the Host still advertises', () async {
+    host.extraRtcCandidates.addAll([
+      {
+        'candidate': 'candidate:7 1 udp 1686052607 203.0.113.30 40001 typ srflx raddr 192.168.1.30 rport 40000',
+        'sdpMid': '0',
+      },
+      {'candidate': 'candidate:8 1 udp 2122260223 198.51.100.31 40002 typ host', 'sdpMid': '0'},
+      {'candidate': 'candidate:9 1 udp 2122260223 10.9.0.5 40003 typ host', 'sdpMid': '0'},
+    ]);
+    host.rtcAnswerSdp = [
+      'v=0 fake-answer',
+      'a=candidate:10 1 udp 2122260223 192.168.1.31 40010 typ host',
+      'a=candidate:11 1 udp 1686052607 203.0.113.31 40011 typ srflx raddr 192.168.1.30 rport 40000',
+    ].join('\r\n');
+    await connect(constraint: RemoteTransportConstraint.lanOnly);
+
+    final client = network.clients.single;
+    // The answer SDP kept only its LAN host candidate line.
+    expect(client.answer, contains('192.168.1.31'));
+    expect(client.answer, isNot(contains('203.0.113.31')));
+    expect(client.answer, isNot(contains('typ srflx')));
+    // Remote trickle accepted default host + private host, dropped srflx and public host.
+    final remote = [for (final candidate in client.remoteCandidates) '${candidate['candidate'] ?? ''}'];
+    expect(remote.any((line) => line.contains('192.168.1.30')), isTrue);
+    expect(remote.any((line) => line.contains('10.9.0.5')), isTrue);
+    expect(remote.any((line) => line.contains('203.0.113.30')), isFalse);
+    expect(remote.any((line) => line.contains('198.51.100.31')), isFalse);
+    expect(remote.any((line) => line.contains('typ srflx')), isFalse);
   });
 
   test('ordinary connectHost without a constraint still falls back to the Relay', () async {
