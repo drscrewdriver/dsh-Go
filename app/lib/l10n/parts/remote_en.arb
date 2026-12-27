@@ -695,5 +695,8 @@
     }
   },
   "remoteErrRemoveHostUnsupported": "This server does not support removing hosts directly yet. Manage it in the web console.",
-  "remoteOpenConsoleShort": "Web console"
+  "remoteOpenConsoleShort": "Web console",
+  "remoteLanShadowSubtitle": "LAN-only direct connection · no relay or P2P",
+  "remoteErrLanUnreachable": "LAN unreachable (no relay fallback)",
+  "remoteErrLanUnsupported": "This connection method does not support LAN-only mode"
 }

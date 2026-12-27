@@ -26392,6 +26392,15 @@ class L10nZh extends L10n {
   String get remoteOpenConsoleShort => '网页控制台';
 
   @override
+  String get remoteLanShadowSubtitle => '仅局域网直连 · 不走中继或 P2P';
+
+  @override
+  String get remoteErrLanUnreachable => '局域网不可达（未回落中继）';
+
+  @override
+  String get remoteErrLanUnsupported => '当前连接方式不支持仅局域网模式';
+
+  @override
   String get remotePairEntry => '扫码配对电脑';
 
   @override

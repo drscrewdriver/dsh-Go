@@ -966,33 +966,36 @@ class _RelayHostsSection extends ConsumerWidget {
     final account = ref.watch(relayAccountProvider).value ?? const RelayAccountState();
     final computers = ref.watch(computersProvider.select((s) => s.computers));
     final hosts = unmergedRelayHosts(account.hosts, computers);
-    // All DSH Remote hosts are already merged under paired computers: avoid duplicating or showing empty copy.
-    if (!account.hostsFailed && account.hosts.isNotEmpty && hosts.isEmpty) return const SizedBox.shrink();
+    // Every registered host also derives a LAN shadow row (including hosts
+    // merged under paired computers, whose computer rows live in
+    // _ComputersSection), so the section stays visible while any host exists.
+    if (!account.hostsFailed && account.hosts.isEmpty) return const SizedBox.shrink();
     final active = ref.watch(activeHostProvider);
     final notifier = ref.read(relayAccountProvider.notifier);
     final canRemove = ref.watch(relayBackendProvider) is RelayHostRemovalBackend;
+    HostRef shadowRef(RelayHost h) => HostRef.relayLan(h.id, name: lanShadowName(h, account.hosts));
     return SettingsSection(
       title: 'DSH Remote',
       footer: account.hostsFailed && hosts.isNotEmpty
           ? Text(l10n.remoteErrRefreshHosts, style: TextStyle(color: DshColors.of(context).danger))
           : null,
       children: [
-        if (hosts.isEmpty && account.hostsFailed)
+        if (account.hosts.isEmpty && account.hostsFailed)
           SettingsTile(
             icon: AppIcons.refresh,
             tinted: false,
             title: l10n.remoteErrHostsRetry,
             onTap: () => unawaited(notifier.refresh()),
           )
-        else if (hosts.isEmpty)
+        else if (account.hosts.isEmpty)
           SettingsTile(
             icon: AppIcons.computer,
             tinted: false,
             title: l10n.remoteNoHosts,
             subtitle: l10n.remoteRelaySetupHelp,
           )
-        else
-          for (final h in hosts)
+        else ...[
+          for (final h in hosts) ...[
             _RelayRow(
               host: h,
               active: active == HostRef.relay(h.id),
@@ -1001,6 +1004,22 @@ class _RelayHostsSection extends ConsumerWidget {
                   : () => onOffline(h),
               onRemove: canRemove && !h.online && active != HostRef.relay(h.id) ? () => onRemove(h) : null,
             ),
+            _LanShadowRow(
+              host: h,
+              all: account.hosts,
+              active: active == shadowRef(h),
+              onTap: () => onUse(shadowRef(h)),
+            ),
+          ],
+          // LAN shadows for hosts merged into paired computers.
+          for (final h in account.hosts.where((h) => !hosts.any((u) => u.id == h.id)))
+            _LanShadowRow(
+              host: h,
+              all: account.hosts,
+              active: active == shadowRef(h),
+              onTap: () => onUse(shadowRef(h)),
+            ),
+        ],
       ],
     );
   }
@@ -1217,6 +1236,43 @@ class _RelayRow extends ConsumerWidget {
                 : null,
           ),
         ),
+        chevron: false,
+      ),
+    );
+  }
+}
+
+
+/// The LAN-only shadow of a registered remote host: derived display name,
+/// presence from the host, and the LAN-only subtitle. No edit or remove —
+/// the shadow is not a Server host.
+class _LanShadowRow extends ConsumerWidget {
+  const _LanShadowRow({required this.host, required this.all, required this.active, required this.onTap});
+
+  final RelayHost host;
+  final List<RelayHost> all;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final hostRef = HostRef.relayLan(host.id, name: lanShadowName(host, all));
+    final status = active ? ref.watch(hostLinkStatusProvider(hostRef)).value : null;
+    final view = status == null ? HostStatusView.ofRelayHost(host) : HostStatusView.ofLink(status);
+    return Semantics(
+      key: ValueKey('remote-lan-row-${host.id}'),
+      selected: active,
+      inMutuallyExclusiveGroup: true,
+      child: SettingsTile(
+        icon: hostKindIcon(HostKind.relayLan),
+        tinted: false,
+        title: lanShadowName(host, all),
+        subtitle: l10n.remoteLanShadowSubtitle,
+        onTap: onTap,
+        value: _HostState(view),
+        trailing: active ? Icon(AppIcons.selected, size: 20, color: scheme.primary) : const SizedBox(width: 20),
         chevron: false,
       ),
     );

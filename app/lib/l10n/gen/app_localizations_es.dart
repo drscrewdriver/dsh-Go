@@ -27977,6 +27977,15 @@ class L10nEs extends L10n {
   String get remoteOpenConsoleShort => 'Consola web';
 
   @override
+  String get remoteLanShadowSubtitle => 'Solo LAN: conexión directa · sin relé ni P2P';
+
+  @override
+  String get remoteErrLanUnreachable => 'LAN no alcanzable (sin respaldo por relé)';
+
+  @override
+  String get remoteErrLanUnsupported => 'Este método de conexión no admite el modo solo LAN';
+
+  @override
   String get remotePairEntry => 'Emparejar equipo con QR';
 
   @override

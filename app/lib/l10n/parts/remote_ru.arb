@@ -563,5 +563,8 @@
   "remoteRemoveHostBody": "Это отзовёт авторизацию между этим устройством и хостом, не затрагивая другие устройства аккаунта. Позже можно снова выполнить сопряжение или вход.",
   "remoteHostRemoved": "Хост «{name}» удалён",
   "remoteErrRemoveHostUnsupported": "Этот сервер пока не поддерживает прямое удаление хостов. Управляйте ими в веб-консоли.",
-  "remoteOpenConsoleShort": "Веб-консоль"
+  "remoteOpenConsoleShort": "Веб-консоль",
+  "remoteLanShadowSubtitle": "Только локальная сеть · без реле и P2P",
+  "remoteErrLanUnreachable": "Локальная сеть недоступна (без отката к реле)",
+  "remoteErrLanUnsupported": "Этот способ подключения не поддерживает режим только LAN"
 }

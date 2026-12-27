@@ -28790,6 +28790,15 @@ class L10nRu extends L10n {
   String get remoteOpenConsoleShort => 'Веб-консоль';
 
   @override
+  String get remoteLanShadowSubtitle => 'Только локальная сеть · без реле и P2P';
+
+  @override
+  String get remoteErrLanUnreachable => 'Локальная сеть недоступна (без отката к реле)';
+
+  @override
+  String get remoteErrLanUnsupported => 'Этот способ подключения не поддерживает режим только LAN';
+
+  @override
   String get remotePairEntry => 'Сопрячь компьютер по QR';
 
   @override

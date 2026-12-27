@@ -68,8 +68,11 @@ class WebRtcTransport implements LeaseAwareTransport {
     Duration timeout = const Duration(seconds: 8),
     Duration iceServersTimeout = const Duration(seconds: 10),
     bool relayOnly = false,
+    bool lanOnly = false,
   }) async {
-    final transport = WebRtcTransport._(control).._relayOnly = relayOnly;
+    final transport = WebRtcTransport._(control)
+      .._relayOnly = relayOnly
+      .._lanOnly = lanOnly;
     try {
       await transport._negotiate(connector, iceServers, timeout, iceServersTimeout);
       return transport;
@@ -94,6 +97,7 @@ class WebRtcTransport implements LeaseAwareTransport {
   Duration? _roundTripTime;
   RemotePeerNetworkInfo? _peerNetwork;
   bool _relayOnly = false;
+  bool _lanOnly = false;
   bool _answering = false;
   final RtcChunkCodec _outgoing = RtcChunkCodec();
   final RtcChunkCodec _incoming = RtcChunkCodec();
@@ -162,17 +166,19 @@ class WebRtcTransport implements LeaseAwareTransport {
       );
     final connectionId = _control.info.connectionId;
     var servers = const <RemoteIceServer>[];
-    try {
-      servers = await fetchIceServers(connectionId).timeout(iceServersTimeout);
-    } on Object {
-      // No STUN / TURN: host candidates can still reach a Host on the LAN.
+    if (!_lanOnly) {
+      try {
+        servers = await fetchIceServers(connectionId).timeout(iceServersTimeout);
+      } on Object {
+        // No STUN / TURN: host candidates can still reach a Host on the LAN.
+      }
+      // Preserve authorization/Control failures that arrived during the REST
+      // request before a missing TURN configuration can trigger fallback.
+      _check();
+      // The first attempt must give direct ICE its own window. Even a remote
+      // relay candidate could otherwise make TURN win before P2P was tried.
+      if (!_relayOnly) servers = stunOnlyIceServers(servers);
     }
-    // Preserve authorization/Control failures that arrived during the REST
-    // request before a missing TURN configuration can trigger fallback.
-    _check();
-    // The first attempt must give direct ICE its own window. Even a remote
-    // relay candidate could otherwise make TURN win before P2P was tried.
-    if (!_relayOnly) servers = stunOnlyIceServers(servers);
     if (_relayOnly &&
         (!_control.directTransports.contains('turn') ||
             !servers.any((s) => s.urls.any((u) => RegExp(r'^turns?:', caseSensitive: false).hasMatch(u.trim()))))) {
@@ -204,6 +210,13 @@ class WebRtcTransport implements LeaseAwareTransport {
     final path = await _selectedPath(peer);
     _check();
     _actualMode = path;
+    if (_lanOnly && path != RemoteTransportMode.lan) {
+      throw WebRtcUnavailable(
+        path == null
+            ? 'No candidate pair was selected; a LAN-only connection needs a verified LAN path.'
+            : 'The selected path is ${path.name}, not lan.',
+      );
+    }
     if (!_relayOnly && path == RemoteTransportMode.turn) {
       throw const WebRtcUnavailable('TURN was selected during a direct-only attempt.');
     }
@@ -234,7 +247,11 @@ class WebRtcTransport implements LeaseAwareTransport {
         iceTransportPolicy: _relayOnly ? RemoteIceTransportPolicy.relay : RemoteIceTransportPolicy.all,
         onIceCandidate: (candidate) {
           if (_closed) return;
-          if (!_relayOnly && _isRelayCandidate(candidate)) return;
+          if (_lanOnly) {
+            if (!_isLanCandidate(candidate)) return;
+          } else if (!_relayOnly && _isRelayCandidate(candidate)) {
+            return;
+          }
           final early = _earlyCandidates;
           if (early != null) {
             early.add(candidate);
@@ -353,6 +370,16 @@ class WebRtcTransport implements LeaseAwareTransport {
 
   static bool _isRelayCandidate(JsonMap candidate) =>
       RegExp(r'(?:^|\s)typ\s+relay(?:\s|$)', caseSensitive: false).hasMatch('${candidate['candidate'] ?? ''}');
+
+  /// LAN-only keeps local host candidates on a local scope only. A candidate
+  /// without an address stays: libwebrtc hides LAN peers behind mDNS names.
+  static bool _isLanCandidate(JsonMap candidate) {
+    final line = '${candidate['candidate'] ?? ''}';
+    if (!RegExp(r'(?:^|\s)typ\s+host(?:\s|$)', caseSensitive: false).hasMatch(line)) return false;
+    final address = asString(candidate['address']) ?? asString(candidate['ip']);
+    if (address == null || address.isEmpty) return true;
+    return isLanScopeAddress(address);
+  }
 
   static String _withoutRelayCandidates(String sdp) => sdp
       .split('\n')

@@ -26513,6 +26513,15 @@ class L10nKo extends L10n {
   String get remoteOpenConsoleShort => '웹 콘솔';
 
   @override
+  String get remoteLanShadowSubtitle => 'LAN 전용 직접 연결 · 릴레이나 P2P를 사용하지 않음';
+
+  @override
+  String get remoteErrLanUnreachable => 'LAN에 도달할 수 없음(릴레이로 폴백하지 않음)';
+
+  @override
+  String get remoteErrLanUnsupported => '이 연결 방식은 LAN 전용 모드를 지원하지 않습니다';
+
+  @override
   String get remotePairEntry => 'QR 코드로 컴퓨터 페어링';
 
   @override

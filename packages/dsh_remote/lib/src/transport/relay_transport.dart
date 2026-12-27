@@ -83,6 +83,7 @@ class RelayTransport implements LeaseAwareTransport {
     this._timeout,
     this._offered,
     this._preferredTransports,
+    this._lanOnly,
     this._url,
     this._accessToken,
     this._clientVersion,
@@ -99,6 +100,11 @@ class RelayTransport implements LeaseAwareTransport {
   /// `CAPABILITY_NOT_SUPPORTED`, `CONNECTION_REJECTED` (Host refused),
   /// `INVALID_MESSAGE` (protocol violation).
   ///
+  ///
+  /// [lanOnly] restricts the connection to the LAN data plane: only
+  /// `transport.lan` is offered and negotiated, `connect.request` never lists
+  /// Relay, and [selectRelay] is refused.
+  ///
   /// [isCancelled] retires an owner's pending socket before it can send hello.
   /// A socket that arrives after cancellation is closed without authentication;
   /// this does not retract a hello that was already sent.
@@ -114,6 +120,7 @@ class RelayTransport implements LeaseAwareTransport {
     ControlTracer? tracer,
     bool offerDirect = false,
     List<RemoteTransportMode>? preferredTransports,
+    bool lanOnly = false,
     Future<String> Function(bool forceRefresh)? refreshAccessToken,
     void Function()? onRediscoverGateway,
   }) async {
@@ -156,8 +163,9 @@ class RelayTransport implements LeaseAwareTransport {
       tracer,
       connect,
       timeout,
-      offerDirect ? _directOffered : _relayOffered,
+      offerDirect ? (lanOnly ? _lanOffered : _directOffered) : _relayOffered,
       preferredTransports,
+      lanOnly,
       url,
       accessToken,
       clientVersion,
@@ -168,7 +176,17 @@ class RelayTransport implements LeaseAwareTransport {
     try {
       await transport._open(accessToken).timeout(timeout);
       transport._ready = null;
-      if (transport.directTransports.isEmpty) await transport.selectRelay();
+      if (transport.directTransports.isEmpty) {
+        if (transport._lanOnly) {
+          await transport.close();
+          throw const RemoteTransportException(
+            'LAN_UNREACHABLE',
+            'The Server did not negotiate a LAN data path for a LAN-only connection.',
+            retryable: true,
+          );
+        }
+        await transport.selectRelay();
+      }
       return transport;
     } on TimeoutException {
       await transport.close();
@@ -196,6 +214,15 @@ class RelayTransport implements LeaseAwareTransport {
     gatewayDiscoveryCapability,
   ];
 
+  /// LAN-only offers the LAN data plane plus the recovery capabilities the
+  /// Control socket needs; no P2P, TURN or Relay data path is exposed.
+  static const List<String> _lanOffered = [
+    webRtcResumeCapability,
+    relayResumeCapability,
+    'transport.lan',
+    gatewayDiscoveryCapability,
+  ];
+
   WebSocket? _socket;
   final Uri _url;
   final String _accessToken;
@@ -210,6 +237,7 @@ class RelayTransport implements LeaseAwareTransport {
   final Duration _timeout;
   final List<String> _offered;
   final List<RemoteTransportMode>? _preferredTransports;
+  final bool _lanOnly;
   ControlFrameLimits _limits = const ControlFrameLimits();
   String? _connectionId;
   List<String> _direct = const [];
@@ -437,7 +465,7 @@ class RelayTransport implements LeaseAwareTransport {
             ? const []
             : [
                 for (final t in (_preferredTransports?.map((t) => t.name) ?? const ['lan', 'p2p', 'turn']))
-                  if (t != 'relay' && _negotiated.contains('transport.$t')) t,
+                  if (t != 'relay' && _negotiated.contains('transport.$t') && (!_lanOnly || t == 'lan')) t,
               ];
         _webrtcFallbackMs = asInt(p['webrtcFallbackTimeoutMs']);
         if (_direct.isEmpty && !canUseRelay) {
@@ -467,7 +495,7 @@ class RelayTransport implements LeaseAwareTransport {
         }
         _sendControl('connect.request', {
           'hostDeviceId': _hostDeviceId,
-          'preferredTransports': [..._direct, if (canUseRelay) 'relay'],
+          'preferredTransports': [..._direct, if (canUseRelay && !_lanOnly) 'relay'],
         });
       case 'connect.accepted':
         final ready = _ready;
@@ -519,6 +547,10 @@ class RelayTransport implements LeaseAwareTransport {
       case 'secure.handshake':
         _receiveHandshake(p);
       case 'signal.answer' || 'signal.ice' || 'transport.selected':
+        // A LAN-only connection enforces its path client-side: WebRtcTransport
+        // requires a verified lan pair before it announces transport.selected.
+        // The Host's own transport.selected is informational and can lag the
+        // client's selection, so it is never adopted as the data plane here.
         if (p['connectionId'] == _connectionId && p['targetDeviceId'] == _deviceId) onSignal?.call(frame);
       case 'ping':
         _sendControl('pong', {'nonce': p['nonce']});
@@ -557,6 +589,13 @@ class RelayTransport implements LeaseAwareTransport {
   /// attempt fails. No Noise state exists yet; no new Control tunnel is needed.
   Future<void> selectRelay() async {
     _requireConnection();
+    if (_lanOnly) {
+      throw const RemoteTransportException(
+        'LAN_UNREACHABLE',
+        'Relay fallback is forbidden for a LAN-only connection.',
+        retryable: false,
+      );
+    }
     if (!canUseRelay) {
       throw const RemoteTransportException(
         'CAPABILITY_NOT_SUPPORTED',

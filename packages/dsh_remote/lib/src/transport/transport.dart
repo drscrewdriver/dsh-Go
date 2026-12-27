@@ -24,6 +24,11 @@ import 'webrtc_transport.dart' show WebRtcTransport;
 /// Data plane in use; mirrors the `transport.selected` vocabulary.
 enum RemoteTransportMode { lan, p2p, turn, relay }
 
+/// Per-connection data-plane restriction for `RemoteAccount.connectHost`.
+/// [lanOnly] allows only the LAN data plane: no TURN, no P2P and no Relay
+/// fallback. Failures stay retryable but never downgrade the data plane.
+enum RemoteTransportConstraint { lanOnly }
+
 /// Server-selected Control/TURN entry, independent of the eventual data path.
 enum RemoteGatewayLane { primary, other }
 

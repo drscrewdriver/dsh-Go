@@ -184,6 +184,16 @@ abstract interface class RelayHostRemovalBackend {
   Future<void> removeHost(RelayHost host);
 }
 
+/// Optional LAN-only connection capability: forces one host's data plane to
+/// the local network (no TURN, no P2P, no Relay fallback). Backends without
+/// it fail LAN shadow connections with a clear "unsupported" error instead of
+/// silently opening a normal relay connection.
+abstract interface class RelayLanBackend {
+  /// Opens a tunnel to [host] restricted to the LAN data plane. Retries and
+  /// reconnects stay LAN-only; this never falls back to [RelayBackend.connectHost].
+  Future<DshClient> connectHostLan(RelayHost host, {RelayStateCallback? onState});
+}
+
 /// The relay turned off: nothing to sign in to or connect to.
 class UnavailableRelayBackend implements RelayBackend {
   const UnavailableRelayBackend();
@@ -239,14 +249,21 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
     required this.backend,
     required this.hostId,
     required this.resolveHost,
+    bool lanOnly = false,
     Stream<void>? kicks,
     Backoff? backoff,
-  }) : _backoff = backoff ?? Backoff() {
+  }) : _backoff = backoff ?? Backoff(),
+       _lanOnly = lanOnly {
     _kickSub = kicks?.listen((_) => kick());
   }
 
   final RelayBackend backend;
   final String hostId;
+
+  /// Forces every attempt (and retry) through [RelayLanBackend.connectHostLan];
+  /// a backend without that capability fails with a clear error, never a
+  /// normal relay connection.
+  final bool _lanOnly;
 
   /// Looks the host up in the account's (refreshed) list.
   final Future<RelayHost?> Function() resolveHost;
@@ -343,7 +360,7 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
     _connecting = true;
     final DshClient client;
     try {
-      client = await backend.connectHost(
+      client = await _connectBackend(
         host,
         onState: (state, error) {
           if (attempt != _attempt) return;
@@ -375,6 +392,15 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
     if (_published) _clients.add(client);
     _published = true;
     return client;
+  }
+
+  Future<DshClient> _connectBackend(RelayHost host, {required RelayStateCallback onState}) {
+    if (!_lanOnly) return backend.connectHost(host, onState: onState);
+    final lan = backend;
+    if (lan is! RelayLanBackend) {
+      return Future.error(HostLinkError(HostLinkErrorKind.unavailable, appL10n.remoteErrLanUnsupported));
+    }
+    return (lan as RelayLanBackend).connectHostLan(host, onState: onState);
   }
 
   /// States from the relay client. Before [open] resolves they only move the

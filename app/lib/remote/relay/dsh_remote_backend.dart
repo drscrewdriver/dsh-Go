@@ -24,6 +24,7 @@ import 'network_route.dart';
 class DshRemoteRelayBackend
     implements
         RelayBackend,
+        RelayLanBackend,
         RelayNetworkBackend,
         RelayPairingBackend,
         RelayMultiHostBackend,
@@ -287,27 +288,35 @@ class DshRemoteRelayBackend
   );
 
   @override
-  Future<DshClient> connectHost(RelayHost host, {RelayStateCallback? onState}) => _map(() async {
-    var target = _hosts[host.id];
-    if (target == null) {
-      await listHosts();
-      target = _hosts[host.id];
-    }
-    if (target == null) {
-      throw HostLinkError(HostLinkErrorKind.notLoggedIn, appL10n.remoteErrHostNotInAccount);
-    }
-    final loadCompactHistory = _loadCompactHistory;
-    if (loadCompactHistory != null) account.compactHistory = await loadCompactHistory();
-    return account.connectHost(
-      target,
-      muxOptions: _muxOptions,
-      timeout: const Duration(seconds: 45),
-      confirmNewHost: (h) async => approves(h.id, h.fingerprint),
-      onState: onState == null
-          ? null
-          : (s) => onState(_state(s.phase), s.failure == null ? null : describe(s.failure!, host.name)),
-    );
-  }, hostName: host.name);
+  Future<DshClient> connectHost(RelayHost host, {RelayStateCallback? onState}) => _connectHostImpl(host, onState);
+
+  @override
+  Future<DshClient> connectHostLan(RelayHost host, {RelayStateCallback? onState}) =>
+      _connectHostImpl(host, onState, lanOnly: true);
+
+  Future<DshClient> _connectHostImpl(RelayHost host, RelayStateCallback? onState, {bool lanOnly = false}) =>
+      _map(() async {
+        var target = _hosts[host.id];
+        if (target == null) {
+          await listHosts();
+          target = _hosts[host.id];
+        }
+        if (target == null) {
+          throw HostLinkError(HostLinkErrorKind.notLoggedIn, appL10n.remoteErrHostNotInAccount);
+        }
+        final loadCompactHistory = _loadCompactHistory;
+        if (loadCompactHistory != null) account.compactHistory = await loadCompactHistory();
+        return account.connectHost(
+          target,
+          muxOptions: _muxOptions,
+          timeout: const Duration(seconds: 45),
+          confirmNewHost: (h) async => approves(h.id, h.fingerprint),
+          constraint: lanOnly ? remote.RemoteTransportConstraint.lanOnly : null,
+          onState: onState == null
+              ? null
+              : (s) => onState(_state(s.phase), s.failure == null ? null : describe(s.failure!, host.name)),
+        );
+      }, hostName: host.name);
 
   @override
   Future<void> disconnectHost(String hostId, {DshClient? client}) async {
@@ -462,6 +471,7 @@ class DshRemoteRelayBackend
   // The server supplies arbitrary text; only known protocol codes cross into diagnostics.
   static HostLinkDiagnosticCode _diagnosticCode(String code) => switch (code) {
     'HOST_OFFLINE' => HostLinkDiagnosticCode.remoteHostOffline,
+    'LAN_UNREACHABLE' => HostLinkDiagnosticCode.remoteLanUnreachable,
     'ACCOUNT_AUTH_REQUIRED' => HostLinkDiagnosticCode.remoteAccountAuthRequired,
     'DEVICE_REVOKED' => HostLinkDiagnosticCode.remoteDeviceRevoked,
     'TOKEN_EXPIRED' => HostLinkDiagnosticCode.remoteTokenExpired,
@@ -498,6 +508,9 @@ class DshRemoteRelayBackend
     );
     return switch (failure.code) {
       'HOST_OFFLINE' => e(HostLinkErrorKind.hostOffline, appL10n.remoteErrHostOffline, retryable: true),
+      // LAN-only shadow: the data plane must stay on the local network; a
+      // failure never downgrades to TURN/P2P/Relay, so the text says so.
+      'LAN_UNREACHABLE' => e(HostLinkErrorKind.unreachable, appL10n.remoteErrLanUnreachable, retryable: true),
       'DEVICE_NOT_FOUND' => e(HostLinkErrorKind.other, appL10n.remoteErrHostRemoved(name)),
       'ACCOUNT_AUTH_REQUIRED' ||
       'DEVICE_REVOKED' ||

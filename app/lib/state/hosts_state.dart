@@ -27,7 +27,7 @@ export '../remote/ssh/ssh_host_config.dart';
 
 /// The kinds of host the app can talk to: this phone's engine, an SSH or relay (DSH Remote) computer, or
 /// a computer with an agent host of its own, this one or one paired through its gateway.
-enum HostKind { local, ssh, relay, computer }
+enum HostKind { local, ssh, relay, relayLan, computer }
 
 /// Identifies a host: the on-device engine, a saved SSH host, a relay
 /// (ds-harness-remote) device, or a computer (`this`, or a paired one by its key hash). Equality is by kind + id; [name] is only a
@@ -40,6 +40,11 @@ class HostRef {
   const HostRef.ssh(String id) : this._(HostKind.ssh, id);
 
   const HostRef.relay(String id, {String? name}) : this._(HostKind.relay, id, name);
+
+  /// A LAN-only shadow of a registered DSH Remote host: same account, Host id
+  /// and trust pin, but the data plane is forced to the local network. Derived
+  /// only — never a Server host, never renamable or removable.
+  const HostRef.relayLan(String id, {String? name}) : this._(HostKind.relayLan, id, name);
 
   const HostRef.computer(String id) : this._(HostKind.computer, id);
 
@@ -68,6 +73,7 @@ class HostRef {
         'local' => local,
         'ssh' => HostRef.ssh(id),
         'relay' => HostRef.relay(id, name: name is String ? name : null),
+        'relayLan' => HostRef.relayLan(id, name: name is String ? name : null),
         'computer' => HostRef.computer(id),
         _ => fallback,
       };
@@ -91,6 +97,8 @@ String hostLabel(HostKind kind, String? name) => switch (kind) {
   HostKind.local => isDesktop ? appL10n.desktopThisComputer : appL10n.commonThisPhone,
   HostKind.ssh => '${_short(name ?? appL10n.stateSshHost)} · SSH',
   HostKind.relay => appL10n.stateHostRemoteLabel(_short(name ?? appL10n.commonRemoteHost)),
+  HostKind.relayLan =>
+      name != null && name.startsWith('lan-') ? _short(name) : 'lan-${_short(name ?? appL10n.commonRemoteHost)}',
   HostKind.computer => _short(name ?? appL10n.commonRemoteHost),
 };
 
@@ -98,6 +106,41 @@ String _short(String name) {
   final t = name.trim();
   return t.length <= 14 ? t : '${t.substring(0, 13)}…';
 }
+
+/// Sanitizes an untrusted Server host name for the `lan-` shadow display:
+/// trim, collapse control characters and whitespace runs into `-`, cap the
+/// length. Empty when nothing readable remains. Display only — never used as
+/// a path or command.
+String lanShadowBaseName(RelayHost host) {
+  var t = host.name.trim().replaceAll(RegExp(r'[\x00-\x1f\x7f\s]+'), '-');
+  t = t.replaceAll(RegExp(r'^-+|-+$'), '');
+  if (t.length > 24) t = t.substring(0, 24);
+  return t;
+}
+
+/// The LAN shadow display name for [host] among [all]: `lan-<sanitized name>`,
+/// falling back to the host id prefix when the name is empty, and appending a
+/// short id suffix when another host in [all] sanitizes to the same name.
+/// Pure and deterministic; never writes back to the Server.
+String lanShadowName(RelayHost host, Iterable<RelayHost> all) {
+  final base = lanShadowBaseName(host);
+  final compactId = host.id.replaceAll('-', '');
+  if (base.isEmpty) {
+    final prefix = compactId.length >= 8 ? compactId.substring(0, 8) : compactId;
+    return 'lan-$prefix';
+  }
+  final clash = all.any((other) => other.id != host.id && lanShadowBaseName(other) == base);
+  if (!clash) return 'lan-$base';
+  final suffix = compactId.length >= 4 ? compactId.substring(0, 4) : compactId;
+  return 'lan-$base-$suffix';
+}
+
+/// The LAN shadow [HostRef]s for every registered remote host, in listing
+/// order. Shadows are derived only: they are not Server hosts and cannot be
+/// renamed, edited or removed.
+List<HostRef> lanShadowHosts(Iterable<RelayHost> hosts) => [
+  for (final host in hosts) HostRef.relayLan(host.id, name: lanShadowName(host, hosts)),
+];
 
 // ── Secrets ──────────────────────────────────────────────────────────────────
 
@@ -471,7 +514,9 @@ class RelayServerController extends Notifier<String?> {
   Future<void> _set(String? origin) async {
     _touched = true;
     if (origin == state) return;
-    unawaited(ref.read(activeHostProvider.notifier).forget((h) => h.kind == HostKind.relay));
+    unawaited(
+        ref.read(activeHostProvider.notifier).forget((h) => h.kind == HostKind.relay || h.kind == HostKind.relayLan),
+      );
     state = origin;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -774,7 +819,9 @@ class RelayAccountController extends AsyncNotifier<RelayAccountState> {
     ref.read(readListCredentialEpochProvider.notifier).advance();
     await backend.logout();
     if (!_isCurrent(epoch, backend)) return;
-    unawaited(ref.read(activeHostProvider.notifier).forget((h) => h.kind == HostKind.relay));
+    unawaited(
+        ref.read(activeHostProvider.notifier).forget((h) => h.kind == HostKind.relay || h.kind == HostKind.relayLan),
+      );
     await _signedOut(epoch, backend);
   }
 
@@ -819,7 +866,10 @@ class RelayAccountController extends AsyncNotifier<RelayAccountState> {
     final epoch = _epoch;
     await (backend as RelayHostRemovalBackend).removeHost(host);
     if (!_isCurrent(epoch, backend)) return;
-    unawaited(ref.read(activeHostProvider.notifier).forget((h) => h == HostRef.relay(host.id)));
+    unawaited(
+        ref.read(activeHostProvider.notifier)
+        .forget((h) => h == HostRef.relay(host.id) || h == HostRef.relayLan(host.id)),
+      );
     state = AsyncData(_now.copyWith(hosts: [for (final h in _now.hosts) if (h.id != host.id) h]));
     unawaited(refresh());
   }

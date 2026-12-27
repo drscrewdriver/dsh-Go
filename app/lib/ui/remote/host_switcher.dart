@@ -179,6 +179,18 @@ class HostSheet extends ConsumerWidget {
                       relay: h,
                       onTap: () => pick(HostRef.relay(h.id, name: h.name)),
                     ),
+                  // LAN shadows: every registered remote host also gets a
+                  // LAN-only derived entry (including hosts merged into a
+                  // paired computer). Derived only: no edit or delete.
+                  for (final h in relayHosts)
+                    _HostRow(
+                      host: HostRef.relayLan(h.id, name: lanShadowName(h, relayHosts)),
+                      title: lanShadowName(h, relayHosts),
+                      subtitle: l10n.remoteLanShadowSubtitle,
+                      active: active == HostRef.relayLan(h.id),
+                      relay: h,
+                      onTap: () => pick(HostRef.relayLan(h.id, name: lanShadowName(h, relayHosts))),
+                    ),
                 ],
               ),
               const AgentBackendSection(),

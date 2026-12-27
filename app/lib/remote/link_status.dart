@@ -112,6 +112,7 @@ enum HostLinkDiagnosticCode {
   sshTunnelRefused,
   sshTunnelFailed,
   remoteHostOffline,
+  remoteLanUnreachable,
   remoteAccountAuthRequired,
   remoteDeviceRevoked,
   remoteTokenExpired,

@@ -27635,6 +27635,15 @@ class L10nEn extends L10n {
   String get remoteOpenConsoleShort => 'Web console';
 
   @override
+  String get remoteLanShadowSubtitle => 'LAN-only direct connection · no relay or P2P';
+
+  @override
+  String get remoteErrLanUnreachable => 'LAN unreachable (no relay fallback)';
+
+  @override
+  String get remoteErrLanUnsupported => 'This connection method does not support LAN-only mode';
+
+  @override
   String get remotePairEntry => 'Pair a computer by scanning';
 
   @override

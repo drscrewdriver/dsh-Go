@@ -26466,6 +26466,15 @@ class L10nJa extends L10n {
   String get remoteOpenConsoleShort => 'Web コンソール';
 
   @override
+  String get remoteLanShadowSubtitle => 'LAN のみで直接接続 · リレーや P2P は使いません';
+
+  @override
+  String get remoteErrLanUnreachable => 'LAN に到達できません（リレーにはフォールバックしません）';
+
+  @override
+  String get remoteErrLanUnsupported => 'この接続方式は LAN のみのモードをサポートしていません';
+
+  @override
   String get remotePairEntry => 'QR コードでパソコンをペアリング';
 
   @override

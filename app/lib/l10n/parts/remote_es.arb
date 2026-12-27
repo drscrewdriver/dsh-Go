@@ -563,5 +563,8 @@
   "remoteRemoveHostBody": "Esto revoca la autorización entre este dispositivo y el host sin afectar a otros dispositivos de tu cuenta. Podrás volver a emparejar o iniciar sesión más adelante.",
   "remoteHostRemoved": "Se quitó «{name}»",
   "remoteErrRemoveHostUnsupported": "Este servidor aún no admite quitar hosts directamente. Adminístralo en la consola web.",
-  "remoteOpenConsoleShort": "Consola web"
+  "remoteOpenConsoleShort": "Consola web",
+  "remoteLanShadowSubtitle": "Solo LAN: conexión directa · sin relé ni P2P",
+  "remoteErrLanUnreachable": "LAN no alcanzable (sin respaldo por relé)",
+  "remoteErrLanUnsupported": "Este método de conexión no admite el modo solo LAN"
 }

@@ -563,5 +563,8 @@
   "remoteRemoveHostBody": "この端末とホスト間の接続許可を解除します。アカウント内の他の端末には影響しません。再接続する場合は再度ペアリングまたはログインしてください。",
   "remoteHostRemoved": "「{name}」を削除しました",
   "remoteErrRemoveHostUnsupported": "このサーバーはホストの直接削除にまだ対応していません。Web コンソールで管理してください。",
-  "remoteOpenConsoleShort": "Web コンソール"
+  "remoteOpenConsoleShort": "Web コンソール",
+  "remoteLanShadowSubtitle": "LAN のみで直接接続 · リレーや P2P は使いません",
+  "remoteErrLanUnreachable": "LAN に到達できません（リレーにはフォールバックしません）",
+  "remoteErrLanUnsupported": "この接続方式は LAN のみのモードをサポートしていません"
 }

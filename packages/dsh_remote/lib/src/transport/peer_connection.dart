@@ -233,6 +233,11 @@ _Scope _scope(JsonMap? candidate) {
 
 bool _isLocal(_Scope scope) => scope == _Scope.private || scope == _Scope.linkLocal || scope == _Scope.loopback;
 
+/// True when [address] parses to a loopback, link-local or private (RFC1918 /
+/// IPv6 ULA) scope — the addresses [selectedPeerPath] treats as local. Used by
+/// LAN-only candidate filtering; unparseable addresses stay false.
+bool isLanScopeAddress(String address) => _isLocal(_scope({'address': address}));
+
 bool _isLanPair(Object? localType, Object? remoteType, _Scope local, _Scope remote) {
   bool explicitlyRemote(_Scope s) => s == _Scope.public || s == _Scope.cgnat || s == _Scope.reserved;
   if (localType == 'host' && remoteType == 'host') return !explicitlyRemote(local) && !explicitlyRemote(remote);

@@ -563,5 +563,8 @@
   "remoteRemoveHostBody": "이 기기와 호스트 간의 연결 권한을 해제합니다. 계정의 다른 기기에는 영향을 주지 않습니다. 다시 연결하려면 재페어링하거나 로그인하세요.",
   "remoteHostRemoved": "‘{name}’을(를) 제거했습니다",
   "remoteErrRemoveHostUnsupported": "이 서버는 아직 호스트 직접 제거를 지원하지 않습니다. 웹 콘솔에서 관리해 주세요.",
-  "remoteOpenConsoleShort": "웹 콘솔"
+  "remoteOpenConsoleShort": "웹 콘솔",
+  "remoteLanShadowSubtitle": "LAN 전용 직접 연결 · 릴레이나 P2P를 사용하지 않음",
+  "remoteErrLanUnreachable": "LAN에 도달할 수 없음(릴레이로 폴백하지 않음)",
+  "remoteErrLanUnsupported": "이 연결 방식은 LAN 전용 모드를 지원하지 않습니다"
 }

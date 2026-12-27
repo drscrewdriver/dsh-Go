@@ -48215,6 +48215,24 @@ abstract class L10n {
   /// **'网页控制台'**
   String get remoteOpenConsoleShort;
 
+  /// No description provided for @remoteLanShadowSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅局域网直连 · 不走中继或 P2P'**
+  String get remoteLanShadowSubtitle;
+
+  /// No description provided for @remoteErrLanUnreachable.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网不可达（未回落中继）'**
+  String get remoteErrLanUnreachable;
+
+  /// No description provided for @remoteErrLanUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前连接方式不支持仅局域网模式'**
+  String get remoteErrLanUnsupported;
+
   /// No description provided for @remotePairEntry.
   ///
   /// In zh, this message translates to:

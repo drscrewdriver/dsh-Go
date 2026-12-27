@@ -1227,6 +1227,11 @@ class RemoteAccount {
   /// [confirmNewHost] approves, when given) and must never change afterwards
   /// (`PEER_IDENTITY_MISMATCH`, fail closed).
   ///
+  ///
+  /// [constraint] restricts this connection's data plane for its whole
+  /// lifetime, including automatic reconnects; [RemoteTransportConstraint.lanOnly]
+  /// allows only the LAN data plane and never falls back to TURN, P2P or Relay.
+  ///
   /// Throws [RemoteConnectException] when not ready within [timeout], or at
   /// once for terminal failures and `HOST_OFFLINE`.
   Future<DshClient> connectHost(
@@ -1238,6 +1243,7 @@ class RemoteAccount {
     Duration healthInterval = const Duration(seconds: 25),
     Duration healthTimeout = const Duration(seconds: 10),
     DshTracer? tracer,
+    RemoteTransportConstraint? constraint,
   }) async {
     final accountEpoch = _accountEpoch;
     final hostEpoch = (_hostEpochs[host.id] ?? 0) + 1;
@@ -1259,7 +1265,7 @@ class RemoteAccount {
     late final RemoteTunnelCarrier carrier;
     carrier = RemoteTunnelCarrier(
       hostId: host.id,
-      open: (last) => _openHostSession(host, last, confirmNewHost, historyMode, () => carrier.isClosed, carrier.states),
+      open: (last) => _openHostSession(host, last, confirmNewHost, historyMode, () => carrier.isClosed, carrier.states, constraint),
       healthInterval: healthInterval,
       healthTimeout: healthTimeout,
       tracer: tracer,
@@ -1312,6 +1318,7 @@ class RemoteAccount {
     _HistoryMode historyMode,
     bool Function() isCancelled,
     Stream<RemoteConnectionState> ownerStates,
+    RemoteTransportConstraint? constraint,
   ) async {
     final identity = _identity;
     final credentials = _credentials;
@@ -1323,7 +1330,7 @@ class RemoteAccount {
     final route = _GatewayRoute(this, credentials, host.id);
     bool cancelled() => isCancelled() || _identity != identity || _credentials?.account != credentials.account;
     try {
-      return await _openHostSessionOnce(host, previous, confirm, historyMode, cancelled, ownerStates, identity, route);
+      return await _openHostSessionOnce(host, previous, confirm, historyMode, cancelled, ownerStates, identity, route, constraint);
     } on Object catch (error) {
       final exception = _asConnectException(error);
       // A dead cached gateway may never send a migration hint. Let the mux
@@ -1342,6 +1349,7 @@ class RemoteAccount {
     Stream<RemoteConnectionState> ownerStates,
     _Identity identity,
     _GatewayRoute route,
+    RemoteTransportConstraint? constraint,
   ) async {
     final staleToken = previous?.code == 'TOKEN_EXPIRED' || previous?.code == 'AUTH_INVALID';
     var token = await accessToken(forceRefresh: staleToken);
@@ -1376,11 +1384,11 @@ class RemoteAccount {
         });
     _TransportSelection selection;
     try {
-      selection = await _connectTransport(token, route, isCancelled);
+      selection = await _connectTransport(token, route, isCancelled, constraint: constraint);
     } on RemoteTransportException catch (error) {
       if (error.code != 'AUTH_INVALID' && error.code != 'TOKEN_EXPIRED') rethrow;
       token = await accessToken(forceRefresh: true);
-      selection = await _connectTransport(token, route, isCancelled);
+      selection = await _connectTransport(token, route, isCancelled, constraint: constraint);
     }
     final transport = selection.transport;
     if (isCancelled()) {
@@ -1561,7 +1569,15 @@ class RemoteAccount {
   /// tunnel). An unopened RTC failure can select Relay on that same tunnel.
   /// Noise starts only after selection. Recent failures skip the bad path
   /// for 45 seconds; a changed native network hint clears that cooldown.
-  Future<_TransportSelection> _connectTransport(String token, _GatewayRoute route, bool Function() isCancelled) async {
+  Future<_TransportSelection> _connectTransport(
+    String token,
+    _GatewayRoute route,
+    bool Function() isCancelled, {
+    RemoteTransportConstraint? constraint,
+  }) async {
+    if (constraint == RemoteTransportConstraint.lanOnly) {
+      return _connectLanOnly(token, route, isCancelled);
+    }
     final hostId = route.hostId;
     final connector = peerConnector;
     if (connector == null) {
@@ -1683,6 +1699,58 @@ class RemoteAccount {
     }
   }
 
+  /// LAN-only data plane for [RemoteTransportConstraint.lanOnly]: offers only
+  /// the LAN path, never fetches TURN credentials, and never falls back to the
+  /// Relay data plane. Every failure is retryable (a recovered network may
+  /// retry) but stays LAN-only.
+  Future<_TransportSelection> _connectLanOnly(
+    String token,
+    _GatewayRoute route,
+    bool Function() isCancelled,
+  ) async {
+    if (peerConnector == null) {
+      throw const RemoteTransportException(
+        'LAN_UNREACHABLE',
+        'A LAN-only connection needs the WebRTC peer connector, which is unavailable.',
+        retryable: true,
+      );
+    }
+    final control = await _connectRelay(
+      token,
+      route,
+      direct: true,
+      preferred: const [RemoteTransportMode.lan],
+      isCancelled: isCancelled,
+      lanOnly: true,
+    );
+    if (!control.directTransports.contains('lan')) {
+      await control.close();
+      throw const RemoteTransportException(
+        'LAN_UNREACHABLE',
+        'The Host did not negotiate a LAN data path.',
+        retryable: true,
+      );
+    }
+    try {
+      final rtc = await WebRtcTransport.negotiate(
+        control: control,
+        connector: peerConnector!,
+        iceServers: (_) async => const [],
+        timeout: directTimeout,
+        iceServersTimeout: iceServersTimeout,
+        lanOnly: true,
+      );
+      return _TransportSelection(rtc, null);
+    } on WebRtcUnavailable catch (error) {
+      await control.close();
+      throw RemoteTransportException(
+        'LAN_UNREACHABLE',
+        'The LAN-only connection failed: ${error.message}',
+        retryable: true,
+      );
+    }
+  }
+
   void _notifyFallback(RemoteNetworkFallbackReason reason) {
     try {
       onDirectFallback?.call(reason.name);
@@ -1697,6 +1765,7 @@ class RemoteAccount {
     required bool Function() isCancelled,
     bool direct = false,
     List<RemoteTransportMode>? preferred,
+    bool lanOnly = false,
   }) => RelayTransport.connect(
     url: controlSocketUrl(route.gateway),
     deviceId: route.deviceId,
@@ -1717,6 +1786,7 @@ class RemoteAccount {
     tracer: controlTracer,
     offerDirect: direct,
     preferredTransports: preferred,
+    lanOnly: lanOnly,
   );
 
   Future<String> _checkPin(RemoteHost host, AuthorizedPeer peer, HostTrustPrompt? confirm) async {

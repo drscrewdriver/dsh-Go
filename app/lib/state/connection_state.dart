@@ -377,6 +377,35 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
         unawaited(link.close());
       });
       return link;
+    case HostKind.relayLan:
+      // The LAN shadow: same account, Host id and pin, but the data plane is
+      // forced to the local network. A backend without the LAN capability
+      // fails the link with a clear error instead of opening a relay tunnel.
+      final backend = ref.watch(relayBackendProvider);
+      final link = RelayHostLink(
+        backend: backend,
+        hostId: host.id,
+        lanOnly: true,
+        resolveHost: () async {
+          final hosts = await backend.listHosts(refresh: true);
+          for (final h in hosts) {
+            if (h.id == host.id) return h;
+          }
+          return null;
+        },
+        kicks: ref.read(networkKicksProvider),
+      );
+      _observeRemoteLink(ref, link, host.kind);
+      final statuses = link.statuses.listen((status) {
+        if (status.phase == HostLinkPhase.failed && status.error?.kind == HostLinkErrorKind.notLoggedIn) {
+          unawaited(ref.read(relayAccountProvider.notifier).recheck());
+        }
+      });
+      ref.onDispose(() {
+        unawaited(statuses.cancel());
+        unawaited(link.close());
+      });
+      return link;
   }
 });
 
@@ -434,6 +463,8 @@ final hostNameProvider = Provider.autoDispose.family<String?, HostRef>((ref, hos
     HostKind.local => appL10n.commonThisPhone,
     HostKind.ssh => ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.name)),
     HostKind.relay => ref.watch(relayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
+    HostKind.relayLan =>
+        ref.watch(relayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
     HostKind.computer =>
       host.isThisComputer
           ? appL10n.computerThisComputer
@@ -465,7 +496,8 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
         UnifiedComputerLink() => link.hasDsh,
         ComputerLink() => link.hasDsh,
         SshHostLink() => link.hasDsh,
-        _ when host.kind == HostKind.relay => client.remoteCarrier?.hasDsh ?? true,
+        _ when host.kind == HostKind.relay || host.kind == HostKind.relayLan =>
+            client.remoteCarrier?.hasDsh ?? true,
         _ => true,
       },
     );
@@ -816,6 +848,8 @@ AsyncValue<HostConnection?> _connectionForHost(Ref ref, HostRef host) {
       if (!loaded) return ref.watch(hostsProvider.select((s) => s.readError)) ?? const AsyncLoading();
       return ref.watch(remoteConnectionProvider(host));
     case HostKind.relay:
+      return ref.watch(remoteConnectionProvider(host));
+    case HostKind.relayLan:
       return ref.watch(remoteConnectionProvider(host));
     case HostKind.computer:
       final known = ref.watch(
