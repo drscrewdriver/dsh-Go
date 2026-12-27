@@ -679,6 +679,7 @@ class ConnectionDiagnostics {
         'errorKind': error.kind.name,
         'retryable': error.retryable,
         if (error.diagnosticCode case final code?) 'reasonCode': code.name,
+        if (error.detail case final detail?) 'errorDetail': detail,
       },
     };
     _value = value;
@@ -748,6 +749,7 @@ class ConnectionDiagnostics {
         'errorKind': error.kind.name,
         'retryable': error.retryable,
         if (error.diagnosticCode case final code?) 'reasonCode': code.name,
+        if (error.detail case final detail?) 'errorDetail': detail,
       },
     });
     // Measurements such as RTT can refresh the current snapshot without
@@ -782,6 +784,7 @@ class ConnectionDiagnostics {
             'errorKind': error.kind.name,
             'retryable': error.retryable,
             if (error.diagnosticCode case final code?) 'reasonCode': code.name,
+            if (error.detail case final detail?) 'errorDetail': detail,
           },
         }),
       );

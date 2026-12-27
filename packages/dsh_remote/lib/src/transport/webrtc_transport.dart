@@ -109,6 +109,11 @@ class WebRtcTransport implements LeaseAwareTransport {
   /// Local candidates the stack produced before the offer went out: the Host
   /// drops ICE for a connection it has no offer for.
   List<JsonMap>? _earlyCandidates = [];
+
+  /// lanOnly diagnostic tally of the phone's own local ICE candidates, by
+  /// disposition. Bucket names only, never addresses, so it is safe to put
+  /// into a failure message that travels into diagnostics.
+  final Map<String, int> _lanCandidateTally = <String, int>{};
   bool _closed = false;
   bool _closedNotified = false;
 
@@ -152,6 +157,7 @@ class WebRtcTransport implements LeaseAwareTransport {
     Duration localTimeout,
     Duration iceServersTimeout,
   ) async {
+    _lanCandidateTally.clear();
     final opening = _opening = Completer<void>();
     // Awaited below; failures may land before that.
     opening.future.ignore();
@@ -204,7 +210,7 @@ class WebRtcTransport implements LeaseAwareTransport {
       // generation is stalled. It must not be relabeled as an ICE timeout
       // and accidentally bypass authorization through transport fallback.
       _check();
-      throw WebRtcUnavailable('No DataChannel within ${timeout.inMilliseconds} ms.', timedOut: true);
+      throw WebRtcUnavailable('No DataChannel within ${timeout.inMilliseconds} ms (local candidate tally: $_lanCandidateTallyText).', timedOut: true);
     }
     _check();
     final path = await _selectedPath(peer);
@@ -213,7 +219,7 @@ class WebRtcTransport implements LeaseAwareTransport {
     if (_lanOnly && path != RemoteTransportMode.lan) {
       throw WebRtcUnavailable(
         path == null
-            ? 'No candidate pair was selected; a LAN-only connection needs a verified LAN path.'
+            ? 'No candidate pair was selected (local candidate tally: $_lanCandidateTallyText); a LAN-only connection needs a verified LAN path.'
             : 'The selected path is ${path.name}, not lan.',
       );
     }
@@ -248,6 +254,7 @@ class WebRtcTransport implements LeaseAwareTransport {
         onIceCandidate: (candidate) {
           if (_closed) return;
           if (_lanOnly) {
+            _tallyLanCandidate(candidate);
             if (!_isLanCandidate(candidate)) return;
           } else if (!_relayOnly && _isRelayCandidate(candidate)) {
             return;
@@ -366,6 +373,29 @@ class WebRtcTransport implements LeaseAwareTransport {
         // The Host's own transport.selected confirms what we chose.
         break;
     }
+  }
+
+  /// Counts one local candidate into [_lanCandidateTally] by disposition:
+  /// kept (passes the LAN filter), dropped (host but non-LAN scope), or
+  /// non-host. Address-free mDNS host candidates count as kept, matching
+  /// [_isLanCandidate].
+  void _tallyLanCandidate(JsonMap candidate) {
+    final line = (candidate['candidate'] ?? '').toString();
+    final isHost = line.contains('typ host');
+    final String bucket;
+    if (!isHost) {
+      bucket = 'non-host';
+    } else if (_isLanCandidate(candidate)) {
+      bucket = 'kept-lan';
+    } else {
+      bucket = 'dropped-non-lan';
+    }
+    _lanCandidateTally[bucket] = (_lanCandidateTally[bucket] ?? 0) + 1;
+  }
+
+  String get _lanCandidateTallyText {
+    if (_lanCandidateTally.isEmpty) return 'none gathered yet';
+    return _lanCandidateTally.entries.map((e) => '${e.key}=${e.value}').join(', ');
   }
 
   static bool _isRelayCandidate(JsonMap candidate) =>
