@@ -142,7 +142,7 @@ Future<bool> activateHost(BuildContext context, WidgetRef ref, HostRef host) asy
     if (config == null) return false;
     if (!await ensureSshHostKeyPinned(context, ref, config)) return false;
   }
-  if (host.kind == HostKind.relay) {
+  if (host.kind == HostKind.relay || host.kind == HostKind.relayLan) {
     var relay = ref.read(relayAccountProvider).value?.hostById(host.id);
     if (relay != null && relay.trust != RelayTrust.pinned) {
       // Show the key the Server reports right now, not a stale listing.
