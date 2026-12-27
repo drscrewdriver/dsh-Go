@@ -11,8 +11,8 @@ import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 
-/// Cards initially shown for the long queues; running/parked zones are never
-/// truncated because an active or interrupted card must stay easy to find.
+/// Cards initially shown for the long queues; the running zone is never
+/// truncated because an active card must stay easy to find.
 const int taskboardFirstScreenCards = 5;
 const int taskboardNextPageCards = 25;
 
@@ -112,7 +112,7 @@ IconData _stageIcon(TaskboardStage stage) => switch (stage) {
   TaskboardStage.done => AppIcons.selected,
 };
 
-bool _stageNeverTruncates(TaskboardStage stage) => stage == TaskboardStage.execution || stage == TaskboardStage.parked;
+bool _stageNeverTruncates(TaskboardStage stage) => stage == TaskboardStage.execution;
 
 /// Card rows show their objective; host lane rows show their plan/percent and
 /// a stalled marker. Running and parked ledger cards also carry the host's
@@ -131,8 +131,8 @@ String? _rowSubtitle(L10n l10n, TaskboardPanelCard card) {
 }
 
 /// The host-level taskboard page. Five stage slots stay visible; long Plan/
-/// Preparation and Done queues grow a first screen at a time, while running
-/// and parked cards are always shown in full.
+/// Preparation, Parked and Done queues grow a first screen at a time, while
+/// running cards are always shown in full.
 class TaskboardPage extends ConsumerStatefulWidget {
   const TaskboardPage({super.key});
 

@@ -179,6 +179,50 @@ void main() {
     expect(find.text('已完成'), findsOneWidget);
   });
 
+  testWidgets('parked zone truncates like the long queues: five first, expand and collapse', (tester) async {
+    tester.view.physicalSize = const Size(900, 4200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      goldenApp(
+        brightness: Brightness.light,
+        home: const TaskboardPage(),
+        overrides: [
+          taskboardHostProvider.overrideWith(
+            (ref) => Stream.value(
+              TaskboardHostState(
+                status: TaskboardHostStatus.available,
+                cards: [
+                  for (var i = 0; i < 8; i++) TaskboardPanelCard(title: 'Parked $i', stage: 'parked'),
+                  for (var i = 0; i < 6; i++) TaskboardPanelCard(title: 'Running $i', stage: 'execution'),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // Parked starts at the first screen of five; the running zone stays full.
+    expect(find.text('Parked 0'), findsOneWidget);
+    expect(find.text('Parked 4'), findsOneWidget);
+    expect(find.text('Parked 5'), findsNothing);
+    expect(find.text('Running 5'), findsOneWidget, reason: 'execution never truncates');
+
+    // Expand one page, then collapse back to the first screen.
+    await tester.tap(find.byKey(const ValueKey('taskboard-more-parked')));
+    await tester.pump();
+    expect(find.text('Parked 5'), findsOneWidget);
+    expect(find.text('Parked 7'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('taskboard-less-parked')));
+    await tester.pump();
+    expect(find.text('Parked 5'), findsNothing);
+    expect(find.text('Parked 4'), findsOneWidget);
+  });
+
   test('taskboard projection keeps the whole ledger and maps five stages', () {
     final tasks = [
       for (var i = 0; i < 7; i++) {'id': 'p$i', 'title': 'Plan $i', 'stage': 'plan'},
@@ -580,11 +624,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Plan X'), findsOneWidget);
     expect(find.text('Running objective'), findsNothing);
-    expect(find.text('Plan Y'), findsNWidgets(40));
+    // Parked truncates like the other long queues: the first screen of five
+    // stalled rows plus a "show more" button; the running lane stays full.
+    expect(find.text('Plan Y'), findsNWidgets(5));
     expect(find.text('Stalled 1'), findsNothing);
     expect(find.textContaining('Objective'), findsNothing);
-    expect(find.textContaining('停滞'), findsNWidgets(40));
-    expect(find.byKey(const ValueKey('taskboard-more-parked')), findsNothing);
+    expect(find.textContaining('停滞'), findsNWidgets(5));
+    expect(find.byKey(const ValueKey('taskboard-more-parked')), findsOneWidget);
     expect(find.byKey(const ValueKey('taskboard-less-parked')), findsNothing);
     expect(find.byKey(const ValueKey('taskboard-more-execution')), findsNothing);
     expect(tester.takeException(), isNull);
