@@ -636,7 +636,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('taskboard long queues expand and collapse in steps of twenty five', (tester) async {
+  testWidgets('taskboard long queues expand and collapse in steps of ten', (tester) async {
     tester.view.physicalSize = const Size(900, 6200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -663,19 +663,19 @@ void main() {
     expect(find.text('Plan 5'), findsOneWidget);
     expect(find.text('Plan 6'), findsNothing);
     expect(find.byKey(const ValueKey('taskboard-less-plan')), findsNothing);
-    expect(find.text('再显示 25 项'), findsOneWidget);
+    expect(find.text('再显示 10 项'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('taskboard-more-plan')));
     await tester.pump();
-    expect(find.text('Plan 30'), findsOneWidget);
-    expect(find.text('Plan 31'), findsNothing);
-    expect(find.text('再显示 25 项'), findsOneWidget);
-    expect(find.text('收起 25 项'), findsOneWidget);
+    expect(find.text('Plan 15'), findsOneWidget);
+    expect(find.text('Plan 16'), findsNothing);
+    expect(find.text('再显示 10 项'), findsOneWidget);
+    expect(find.text('收起 10 项'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('taskboard-less-plan')));
     await tester.pump();
     expect(find.text('Plan 5'), findsOneWidget);
     expect(find.text('Plan 6'), findsNothing);
     expect(find.byKey(const ValueKey('taskboard-less-plan')), findsNothing);
-    expect(find.text('再显示 25 项'), findsOneWidget);
+    expect(find.text('再显示 10 项'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

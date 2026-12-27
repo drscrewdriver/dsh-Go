@@ -14,7 +14,7 @@ import '../theme/theme.dart';
 /// Cards initially shown for the long queues; the running zone is never
 /// truncated because an active card must stay easy to find.
 const int taskboardFirstScreenCards = 5;
-const int taskboardNextPageCards = 25;
+const int taskboardNextPageCards = 10;
 
 /// Host-instance taskboard's fixed place in the drawer, beside 伙伴小屋: it opens
 /// the same way whichever conversation, workspace or host list is in front.
