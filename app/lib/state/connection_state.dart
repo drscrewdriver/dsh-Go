@@ -358,6 +358,8 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
         // Fresh presence straight from the server (the account list on the
         // remote page refreshes on its own).
         resolveHost: () async {
+          final cached = backend is RelayHostCache ? (backend as RelayHostCache).cachedHost(host.id) : null;
+          if (cached != null) return cached;
           final hosts = await backend.listHosts(refresh: true);
           for (final h in hosts) {
             if (h.id == host.id) return h;
@@ -387,6 +389,8 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
         hostId: host.id,
         lanOnly: true,
         resolveHost: () async {
+          final cached = backend is RelayHostCache ? (backend as RelayHostCache).cachedHost(host.id) : null;
+          if (cached != null) return cached;
           final hosts = await backend.listHosts(refresh: true);
           for (final h in hosts) {
             if (h.id == host.id) return h;
@@ -463,8 +467,7 @@ final hostNameProvider = Provider.autoDispose.family<String?, HostRef>((ref, hos
     HostKind.local => appL10n.commonThisPhone,
     HostKind.ssh => ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.name)),
     HostKind.relay => ref.watch(relayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
-    HostKind.relayLan =>
-        ref.watch(relayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
+    HostKind.relayLan => ref.watch(relayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
     HostKind.computer =>
       host.isThisComputer
           ? appL10n.computerThisComputer
@@ -496,8 +499,7 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
         UnifiedComputerLink() => link.hasDsh,
         ComputerLink() => link.hasDsh,
         SshHostLink() => link.hasDsh,
-        _ when host.kind == HostKind.relay || host.kind == HostKind.relayLan =>
-            client.remoteCarrier?.hasDsh ?? true,
+        _ when host.kind == HostKind.relay || host.kind == HostKind.relayLan => client.remoteCarrier?.hasDsh ?? true,
         _ => true,
       },
     );

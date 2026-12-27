@@ -15,7 +15,7 @@ library;
 ///   `HARNESS_VERSION_INCOMPATIBLE` (Host plugin / DSH too old or too new),
 ///   `MEMBERSHIP_REQUIRED`, `DEVICE_NOT_FOUND`, `DEVICE_REVOKED`.
 class RemoteFailure {
-  const RemoteFailure(this.code, this.message, {required this.retryable});
+  const RemoteFailure(this.code, this.message, {required this.retryable, this.stage});
 
   final String code;
 
@@ -23,8 +23,13 @@ class RemoteFailure {
   final String message;
   final bool retryable;
 
+  /// Optional failing stage (`token`, `device`, `trust`, `gateway`, `signal`,
+  /// `ice`, `handshake`, `capabilities`) for reconnect diagnostics.
+  final String? stage;
+
   @override
-  String toString() => 'RemoteFailure($code${retryable ? '' : ', terminal'}): $message';
+  String toString() =>
+      'RemoteFailure($code${retryable ? '' : ', terminal'}${stage == null ? '' : ', $stage'}): $message';
 }
 
 /// Thrown by `RemoteAccount.connectHost` and account operations.

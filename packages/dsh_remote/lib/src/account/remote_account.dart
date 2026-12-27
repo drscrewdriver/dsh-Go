@@ -1265,7 +1265,8 @@ class RemoteAccount {
     late final RemoteTunnelCarrier carrier;
     carrier = RemoteTunnelCarrier(
       hostId: host.id,
-      open: (last) => _openHostSession(host, last, confirmNewHost, historyMode, () => carrier.isClosed, carrier.states, constraint),
+      open: (last) =>
+          _openHostSession(host, last, confirmNewHost, historyMode, () => carrier.isClosed, carrier.states, constraint),
       healthInterval: healthInterval,
       healthTimeout: healthTimeout,
       tracer: tracer,
@@ -1330,12 +1331,26 @@ class RemoteAccount {
     final route = _GatewayRoute(this, credentials, host.id);
     bool cancelled() => isCancelled() || _identity != identity || _credentials?.account != credentials.account;
     try {
-      return await _openHostSessionOnce(host, previous, confirm, historyMode, cancelled, ownerStates, identity, route, constraint);
+      return await _openHostSessionOnce(
+        host,
+        previous,
+        confirm,
+        historyMode,
+        cancelled,
+        ownerStates,
+        identity,
+        route,
+        constraint,
+      );
     } on Object catch (error) {
       final exception = _asConnectException(error);
       // A dead cached gateway may never send a migration hint. Let the mux
       // rediscover on its normal next attempt, not a separate retry loop.
-      if (exception.failure.retryable && !cancelled()) route.invalidate();
+      // LAN-only retries usually fail at the LAN/ICE layer, which says nothing
+      // about the gateway; keeping the route avoids a needless rediscovery.
+      if (exception.failure.retryable && !cancelled() && constraint != RemoteTransportConstraint.lanOnly) {
+        route.invalidate();
+      }
       throw exception;
     }
   }
@@ -1351,44 +1366,127 @@ class RemoteAccount {
     _GatewayRoute route,
     RemoteTransportConstraint? constraint,
   ) async {
+    final lanOnly = constraint == RemoteTransportConstraint.lanOnly;
     final staleToken = previous?.code == 'TOKEN_EXPIRED' || previous?.code == 'AUTH_INVALID';
-    var token = await accessToken(forceRefresh: staleToken);
+    var token = await _withStage('token', () => accessToken(forceRefresh: staleToken));
 
     // 1. Authorized descriptor + pin check (fails closed before any socket).
-    AuthorizedPeer peer;
-    try {
-      peer = await api.device(token, host.id);
-    } on RemoteApiException catch (error) {
-      if (error.status == 403 || !error.isAuthFailure) rethrow;
-      token = await accessToken(forceRefresh: true);
-      peer = await api.device(token, host.id);
+    // A LAN-only reconnect may reuse the last live descriptor when it carries
+    // the key already pinned on this device: api.device is not needed to learn
+    // an identity this phone already trusts. A changed key still fails closed
+    // below, before any socket is opened.
+    AuthorizedPeer? cachedPeer;
+    if (lanOnly && host.identityKey != null && identityKeyPattern.hasMatch(host.identityKey!)) {
+      final pins = await _loadPins();
+      final pinned = pins[host.id];
+      if (host.trust == RemoteHostTrust.keyChanged) {
+        throw const RemoteConnectException(
+          RemoteFailure(
+            'PEER_IDENTITY_MISMATCH',
+            'The cached Host identity key changed; refusing to connect.',
+            retryable: false,
+            stage: 'trust',
+          ),
+        );
+      }
+      if (pinned != null) {
+        if (!constantTimeEquals(utf8.encode(pinned.identityKey), utf8.encode(host.identityKey!))) {
+          throw const RemoteConnectException(
+            RemoteFailure(
+              'PEER_IDENTITY_MISMATCH',
+              'The cached Host identity key does not match the pinned key; refusing to connect.',
+              retryable: false,
+              stage: 'trust',
+            ),
+          );
+        }
+        cachedPeer = AuthorizedPeer(
+          deviceId: host.id,
+          name: host.name,
+          role: 'host',
+          platform: host.platform,
+          identityKey: host.identityKey!,
+          membershipId: host.membershipId ?? '',
+          online: true,
+          lastSeenAt: host.lastSeenAt,
+          clientVersion: host.pluginVersion,
+          harnessVersion: host.harnessVersion,
+        );
+      }
     }
+    final AuthorizedPeer peer =
+        cachedPeer ??
+        (await _withStage('device', () async {
+          AuthorizedPeer fetched;
+          try {
+            fetched = await api.device(token, host.id);
+          } on RemoteApiException catch (error) {
+            if (error.status == 403 || !error.isAuthFailure) rethrow;
+            token = await accessToken(forceRefresh: true);
+            fetched = await api.device(token, host.id);
+          }
+          return fetched;
+        }));
     if (peer.role != 'host' || peer.deviceId != host.id || !identityKeyPattern.hasMatch(peer.identityKey)) {
       throw const RemoteConnectException(
-        RemoteFailure('INVALID_MESSAGE', 'The Server returned an invalid Host descriptor.', retryable: false),
+        RemoteFailure(
+          'INVALID_MESSAGE',
+          'The Server returned an invalid Host descriptor.',
+          retryable: false,
+          stage: 'device',
+        ),
       );
     }
     if (peer.online == false) {
       throw const RemoteConnectException(RemoteFailure('HOST_OFFLINE', 'The Host is offline.', retryable: true));
     }
-    final hostKey = await _checkPin(host, peer, confirm);
+    final hostKey = await _withStage('trust', () => _checkPin(host, peer, confirm));
     // Exclude a first-use trust prompt's human response time.
     final setup = Stopwatch()..start();
 
     // 2. Data plane: direct when enabled and negotiated, else the Relay
-    // (refresh once when the token is refused).
-    route.gateway = await route.load() ??
-        await _withToken((current) {
-          token = current;
-          return api.discoverHostGateway(current, host.id);
-        });
+    // (refresh once when the token is refused). A LAN-only control socket
+    // signals through the primary Server origin when no cached route exists,
+    // so it never spends a round trip on gateway discovery.
+    route.gateway =
+        await route.load() ??
+        (lanOnly
+            ? serverUrl
+            : await _withStage(
+                'gateway',
+                () => _withToken((current) {
+                  token = current;
+                  return api.discoverHostGateway(current, host.id);
+                }),
+              ));
+    Future<_TransportSelection> selectTransport(String current) async {
+      try {
+        return await _connectTransport(current, route, isCancelled, constraint: constraint);
+      } on RemoteConnectException catch (error) {
+        throw _stageException('transport', error);
+      } on RemoteTransportException catch (error) {
+        if (error.code != 'AUTH_INVALID' && error.code != 'TOKEN_EXPIRED') {
+          throw _stageException('transport', error);
+        }
+        rethrow;
+      } on Object catch (error) {
+        throw _stageException('transport', error);
+      }
+    }
+
     _TransportSelection selection;
     try {
-      selection = await _connectTransport(token, route, isCancelled, constraint: constraint);
+      selection = await selectTransport(token);
     } on RemoteTransportException catch (error) {
-      if (error.code != 'AUTH_INVALID' && error.code != 'TOKEN_EXPIRED') rethrow;
-      token = await accessToken(forceRefresh: true);
-      selection = await _connectTransport(token, route, isCancelled, constraint: constraint);
+      if (error.code != 'AUTH_INVALID' && error.code != 'TOKEN_EXPIRED') {
+        throw _stageException('transport', error);
+      }
+      token = await _withStage('token', () => accessToken(forceRefresh: true));
+      try {
+        selection = await selectTransport(token);
+      } on RemoteTransportException catch (retryError) {
+        throw _stageException('transport', retryError);
+      }
     }
     final transport = selection.transport;
     if (isCancelled()) {
@@ -1397,13 +1495,16 @@ class RemoteAccount {
     }
 
     // 3. Noise IK (client = initiator) against the pinned key.
-    final channel = await SecureChannel.establish(
-      transport: transport,
-      clientDeviceId: identity.deviceId,
-      clientPrivateKey: identity.privateKey,
-      clientPublicKey: identity.publicKey,
-      hostDeviceId: host.id,
-      hostIdentityKey: hostKey,
+    final channel = await _withStage(
+      'handshake',
+      () => SecureChannel.establish(
+        transport: transport,
+        clientDeviceId: identity.deviceId,
+        clientPrivateKey: identity.privateKey,
+        clientPublicKey: identity.publicKey,
+        hostDeviceId: host.id,
+        hostIdentityKey: hostKey,
+      ),
     );
     if (isCancelled()) {
       await channel.close();
@@ -1553,10 +1654,11 @@ class RemoteAccount {
             'HARNESS_VERSION_INCOMPATIBLE',
             'The Host plugin predates capability discovery (rc.2 ApiProxy only); update ds-harness-remote on the Host.',
             retryable: false,
+            stage: 'capabilities',
           ),
         );
       }
-      throw _asConnectException(error);
+      throw _stageException('capabilities', error);
     } on Object {
       await rpc.close();
       rethrow;
@@ -1703,11 +1805,7 @@ class RemoteAccount {
   /// the LAN path, never fetches TURN credentials, and never falls back to the
   /// Relay data plane. Every failure is retryable (a recovered network may
   /// retry) but stays LAN-only.
-  Future<_TransportSelection> _connectLanOnly(
-    String token,
-    _GatewayRoute route,
-    bool Function() isCancelled,
-  ) async {
+  Future<_TransportSelection> _connectLanOnly(String token, _GatewayRoute route, bool Function() isCancelled) async {
     if (peerConnector == null) {
       throw const RemoteTransportException(
         'LAN_UNREACHABLE',
@@ -1715,13 +1813,16 @@ class RemoteAccount {
         retryable: true,
       );
     }
-    final control = await _connectRelay(
-      token,
-      route,
-      direct: true,
-      preferred: const [RemoteTransportMode.lan],
-      isCancelled: isCancelled,
-      lanOnly: true,
+    final control = await _withStage(
+      'signal',
+      () => _connectRelay(
+        token,
+        route,
+        direct: true,
+        preferred: const [RemoteTransportMode.lan],
+        isCancelled: isCancelled,
+        lanOnly: true,
+      ),
     );
     if (!control.directTransports.contains('lan')) {
       await control.close();
@@ -1732,22 +1833,28 @@ class RemoteAccount {
       );
     }
     try {
-      final rtc = await WebRtcTransport.negotiate(
-        control: control,
-        connector: peerConnector!,
-        iceServers: (_) async => const [],
-        timeout: directTimeout,
-        iceServersTimeout: iceServersTimeout,
-        lanOnly: true,
-      );
-      return _TransportSelection(rtc, null);
-    } on WebRtcUnavailable catch (error) {
-      await control.close();
-      throw RemoteTransportException(
-        'LAN_UNREACHABLE',
-        'The LAN-only connection failed: ${error.message}',
-        retryable: true,
-      );
+      return await _withStage('ice', () async {
+        try {
+          final rtc = await WebRtcTransport.negotiate(
+            control: control,
+            connector: peerConnector!,
+            iceServers: (_) async => const [],
+            timeout: directTimeout,
+            iceServersTimeout: iceServersTimeout,
+            lanOnly: true,
+          );
+          return _TransportSelection(rtc, null);
+        } on WebRtcUnavailable catch (error) {
+          await control.close();
+          throw RemoteTransportException(
+            'LAN_UNREACHABLE',
+            'The LAN-only connection failed: ${error.message}',
+            retryable: true,
+          );
+        }
+      });
+    } on RemoteConnectException {
+      rethrow;
     }
   }
 
@@ -1849,6 +1956,24 @@ class RemoteAccount {
     } on Object catch (error) {
       throw _asConnectException(error);
     }
+  }
+}
+
+RemoteConnectException _stageException(String stage, Object error) {
+  final exception = _asConnectException(error);
+  final failure = exception.failure;
+  if (failure.stage != null) return exception;
+  return RemoteConnectException(
+    RemoteFailure(failure.code, failure.message, retryable: failure.retryable, stage: stage),
+  );
+}
+
+/// Attach the stage that failed without losing an inner, more precise stage.
+Future<T> _withStage<T>(String stage, Future<T> Function() action) async {
+  try {
+    return await action();
+  } on Object catch (error) {
+    throw _stageException(stage, error);
   }
 }
 

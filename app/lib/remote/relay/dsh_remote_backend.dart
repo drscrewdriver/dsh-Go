@@ -28,7 +28,8 @@ class DshRemoteRelayBackend
         RelayNetworkBackend,
         RelayPairingBackend,
         RelayMultiHostBackend,
-        RelayHostRemovalBackend {
+        RelayHostRemovalBackend,
+        RelayHostCache {
   DshRemoteRelayBackend({
     required SecretStore secrets,
     Object? serverUrl,
@@ -38,7 +39,10 @@ class DshRemoteRelayBackend
     bool direct = true,
     Future<RemoteNetworkRoute> Function()? resolveNetworkRoute,
     this._loadCompactHistory,
-  }) : account =
+    DateTime Function()? now,
+    this.hostCacheTtl = const Duration(minutes: 10),
+  }) : _now = now ?? DateTime.now,
+       account =
            account ??
            remote.RemoteAccount(
              secrets: _Secrets(secrets),
@@ -61,6 +65,12 @@ class DshRemoteRelayBackend
 
   final remote.RemoteAccount account;
   final Future<bool> Function()? _loadCompactHistory;
+
+  /// Clock and lifetime for the reconnect host snapshot. The cache is only
+  /// account-scoped in memory; sign-out or TTL expiry drops it entirely.
+  final DateTime Function() _now;
+  final Duration hostCacheTtl;
+  DateTime? _hostsAt;
   final _loggedSessions = Expando<bool>('logged remote network');
 
   /// The WebRTC stack [direct] connections use.
@@ -151,14 +161,41 @@ class DshRemoteRelayBackend
   }
 
   @override
-  Future<void> logout() => _map(() => account.logout());
+  Future<void> logout() async {
+    try {
+      await _map(() => account.logout());
+    } finally {
+      _hosts.clear();
+      _approved.clear();
+      _hostsAt = null;
+    }
+  }
+
+  /// Fresh host descriptors only; an expired or signed-out cache is a miss.
+  List<RelayHost>? _freshHosts() {
+    final at = _hostsAt;
+    if (at == null) return null;
+    final age = _now().difference(at);
+    if (age.isNegative || age >= hostCacheTtl) return null;
+    return [for (final h in _hosts.values) _host(h)];
+  }
+
+  @override
+  RelayHost? cachedHost(String hostId) {
+    if (_freshHosts() == null) return null;
+    final host = _hosts[hostId];
+    return host == null ? null : _host(host);
+  }
 
   @override
   Future<List<RelayHost>> listHosts({bool refresh = false}) => _map(() async {
+    final cached = _freshHosts();
+    if (!refresh && cached != null) return cached;
     final hosts = await account.listHosts();
     _hosts
       ..clear()
       ..addEntries(hosts.map((h) => MapEntry(h.id, h)));
+    _hostsAt = _now();
     return [for (final h in hosts) _host(h)];
   });
 
@@ -296,9 +333,9 @@ class DshRemoteRelayBackend
 
   Future<DshClient> _connectHostImpl(RelayHost host, RelayStateCallback? onState, {bool lanOnly = false}) =>
       _map(() async {
-        var target = _hosts[host.id];
+        var target = _freshHosts() == null ? null : _hosts[host.id];
         if (target == null) {
-          await listHosts();
+          await listHosts(refresh: true);
           target = _hosts[host.id];
         }
         if (target == null) {
@@ -498,7 +535,7 @@ class DshRemoteRelayBackend
   /// Chinese UI text for a `RemoteFailure.code` (see dsh_remote `state.dart`).
   static HostLinkError describe(remote.RemoteFailure failure, [String? hostName]) {
     final name = hostName == null ? appL10n.remoteHostFallback : appL10n.remoteQuotedHostName(hostName);
-    final detail = '${failure.code}: ${failure.message}';
+    final detail = '${failure.code}: ${failure.message}${failure.stage == null ? '' : ' [stage=${failure.stage}]'}';
     HostLinkError e(HostLinkErrorKind kind, String message, {bool? retryable}) => HostLinkError(
       kind,
       message,

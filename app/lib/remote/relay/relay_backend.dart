@@ -184,6 +184,13 @@ abstract interface class RelayHostRemovalBackend {
   Future<void> removeHost(RelayHost host);
 }
 
+/// Optional short-lived, account-scoped host listing kept by the backend.
+/// Reconnect paths may use a fresh cached descriptor instead of another
+/// N+1 `listHosts` round trip; it is never used after its TTL or sign-out.
+abstract interface class RelayHostCache {
+  RelayHost? cachedHost(String hostId);
+}
+
 /// Optional LAN-only connection capability: forces one host's data plane to
 /// the local network (no TURN, no P2P, no Relay fallback). Backends without
 /// it fail LAN shadow connections with a clear "unsupported" error instead of
@@ -344,10 +351,32 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
       throw HostLinkError(HostLinkErrorKind.unavailable, appL10n.remoteUnavailable);
     }
     _emit(_status.withStep(HostLinkStep.connect));
-    final host = await resolveHost();
+    final RelayHost? host;
+    try {
+      host = await resolveHost();
+    } on HostLinkError catch (e) {
+      throw HostLinkError(
+        e.kind,
+        e.message,
+        detail: '${e.detail ?? e.message} [stage=resolveHost]',
+        retryable: e.retryable,
+        diagnosticCode: e.diagnosticCode,
+      );
+    } on Object catch (e) {
+      throw HostLinkError(
+        HostLinkErrorKind.other,
+        appL10n.commonConnectionFailed,
+        detail: '[stage=resolveHost] $e',
+        retryable: true,
+      );
+    }
     if (_closed) throw StateError('link closed');
     if (host == null) {
-      throw HostLinkError(HostLinkErrorKind.notLoggedIn, appL10n.remoteErrHostNotFound);
+      throw HostLinkError(
+        HostLinkErrorKind.notLoggedIn,
+        appL10n.remoteErrHostNotFound,
+        detail: '[stage=resolveHost] no matching Host in the cached or refreshed account list',
+      );
     }
     if (!host.online) {
       throw HostLinkError(HostLinkErrorKind.hostOffline, appL10n.remoteErrHostOffline, retryable: true);
