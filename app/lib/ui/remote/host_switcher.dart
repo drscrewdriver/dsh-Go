@@ -73,9 +73,9 @@ class HostChip extends ConsumerWidget {
   }
 }
 
-/// "切换主机": 本机, saved SSH hosts and the DSH Remote account's hosts, each
-/// with its state; picking one makes it active. [onManage] opens the remote
-/// page.
+/// "切换主机": 本机, saved SSH hosts, saved LAN (HTTP) hosts and the DSH Remote
+/// account's hosts, each with its state; picking one makes it active.
+/// [onManage] opens the remote page.
 Future<void> showHostSheet(BuildContext context, {required VoidCallback onManage}) {
   unawaited(ProviderScope.containerOf(context, listen: false).read(hostsProvider.notifier).ready);
   return showAppSheet<void>(context, isScrollControlled: true, builder: (sheet) => HostSheet(onManage: onManage));
@@ -91,12 +91,14 @@ class HostSheet extends ConsumerWidget {
     final l10n = context.l10n;
     final active = ref.watch(activeHostProvider);
     final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
+    final byo = ref.watch(hostsProvider.select((s) => s.byo));
     final computers = ref.watch(computersProvider.select((s) => s.computers));
     final onThisComputer = ref.watch(thisHostPlaceProvider) != null;
     final account = ref.watch(relayAccountProvider).value;
     final relayHosts = account?.signedIn == true ? account!.hosts : const <RelayHost>[];
     final unmergedRelays = unmergedRelayHosts(relayHosts, computers);
     final companion = ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.companion)));
+    final hasSavedHosts = ssh.isNotEmpty || byo.isNotEmpty || unmergedRelays.isNotEmpty || computers.isNotEmpty;
 
     Future<void> pick(HostRef host) async {
       if (host == active) {
@@ -168,6 +170,16 @@ class HostSheet extends ConsumerWidget {
                       active: active == HostRef.ssh(h.id),
                       onTap: () => pick(HostRef.ssh(h.id)),
                     ),
+                  // LAN (HTTP) hosts are first-class saved hosts: they sit in
+                  // this switcher next to SSH and DSH Remote hosts.
+                  for (final h in byo)
+                    _HostRow(
+                      host: HostRef.byo(h.id),
+                      title: h.name,
+                      subtitle: h.baseUrl,
+                      active: active == HostRef.byo(h.id),
+                      onTap: () => pick(HostRef.byo(h.id)),
+                    ),
                   for (final h in unmergedRelays)
                     _HostRow(
                       host: HostRef.relay(h.id, name: h.name),
@@ -178,18 +190,6 @@ class HostSheet extends ConsumerWidget {
                       active: active == HostRef.relay(h.id),
                       relay: h,
                       onTap: () => pick(HostRef.relay(h.id, name: h.name)),
-                    ),
-                  // LAN shadows: every registered remote host also gets a
-                  // LAN-only derived entry (including hosts merged into a
-                  // paired computer). Derived only: no edit or delete.
-                  for (final h in relayHosts)
-                    _HostRow(
-                      host: HostRef.relayLan(h.id, name: lanShadowName(h, relayHosts)),
-                      title: lanShadowName(h, relayHosts),
-                      subtitle: l10n.remoteLanShadowSubtitle,
-                      active: active == HostRef.relayLan(h.id),
-                      relay: h,
-                      onTap: () => pick(HostRef.relayLan(h.id, name: lanShadowName(h, relayHosts))),
                     ),
                 ],
               ),
@@ -214,14 +214,10 @@ class HostSheet extends ConsumerWidget {
                       },
                     ),
                   SettingsTile(
-                    icon: ssh.isEmpty && unmergedRelays.isEmpty && computers.isEmpty ? AppIcons.add : AppIcons.configure,
+                    icon: hasSavedHosts ? AppIcons.configure : AppIcons.add,
                     tinted: false,
-                    title: ssh.isEmpty && unmergedRelays.isEmpty && computers.isEmpty
-                        ? l10n.remoteConnectComputer
-                        : l10n.remoteManageHosts,
-                    subtitle: ssh.isEmpty && unmergedRelays.isEmpty && computers.isEmpty
-                        ? l10n.remoteConnectionMethods
-                        : null,
+                    title: hasSavedHosts ? l10n.remoteManageHosts : l10n.remoteConnectComputer,
+                    subtitle: hasSavedHosts ? null : l10n.remoteConnectionMethods,
                     onTap: () {
                       Navigator.of(context).pop();
                       onManage();

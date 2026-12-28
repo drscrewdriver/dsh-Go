@@ -286,12 +286,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
                 onTap: () => unawaited(_use(HostRef.byo(h.id))),
                 onEdit: () => push(ByoHostFormPage(existing: h)),
               ),
-            SettingsTile(
-              icon: AppIcons.add,
-              tinted: false,
-              spot: Spots.addLanHost,
-              onTap: () => unawaited(_addByo()),
-            ),
+            SettingsTile(icon: AppIcons.add, tinted: false, spot: Spots.addLanHost, onTap: () => unawaited(_addByo())),
           ],
         ),
         SettingsSection(
@@ -458,9 +453,7 @@ class _ActiveCard extends ConsumerWidget {
         active.kind == HostKind.relay &&
         (error?.kind == HostLinkErrorKind.hostKeyMismatch || error?.kind == HostLinkErrorKind.hostKeyUnverified);
     final needsComputerRelayTrust =
-        active.kind == HostKind.computer &&
-        error?.kind == HostLinkErrorKind.hostKeyMismatch &&
-        matchedRelay != null;
+        active.kind == HostKind.computer && error?.kind == HostLinkErrorKind.hostKeyMismatch && matchedRelay != null;
     final needsTrust = needsRelayTrust || needsComputerRelayTrust;
     void reconnect() => ref.read(remoteConnectionProvider(active).notifier).retry();
     final failed = status.phase == HostLinkPhase.failed && error != null;
@@ -933,11 +926,7 @@ class _EditComputerDialogState extends State<_EditComputerDialog> {
           child: Text(l10n.computerRemove),
         ),
         TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.commonCancel)),
-        FilledButton(
-          key: const ValueKey('computer-edit-save'),
-          onPressed: _save,
-          child: Text(l10n.commonSave),
-        ),
+        FilledButton(key: const ValueKey('computer-edit-save'), onPressed: _save, child: Text(l10n.commonSave)),
       ],
     );
   }
@@ -1030,14 +1019,13 @@ class _RelayHostsSection extends ConsumerWidget {
     final account = ref.watch(relayAccountProvider).value ?? const RelayAccountState();
     final computers = ref.watch(computersProvider.select((s) => s.computers));
     final hosts = unmergedRelayHosts(account.hosts, computers);
-    // Every registered host also derives a LAN shadow row (including hosts
-    // merged under paired computers, whose computer rows live in
-    // _ComputersSection), so the section stays visible while any host exists.
-    if (!account.hostsFailed && account.hosts.isEmpty) return const SizedBox.shrink();
+    // Only the account's own hosts are listed. The derived LAN-only shadow
+    // rows are gone: a relay host reaches the LAN through its own link. Hosts
+    // merged under paired computers live in _ComputersSection.
+    if (hosts.isEmpty && !(account.hosts.isEmpty && account.hostsFailed)) return const SizedBox.shrink();
     final active = ref.watch(activeHostProvider);
     final notifier = ref.read(relayAccountProvider.notifier);
     final canRemove = ref.watch(relayBackendProvider) is RelayHostRemovalBackend;
-    HostRef shadowRef(RelayHost h) => HostRef.relayLan(h.id, name: lanShadowName(h, account.hosts));
     return SettingsSection(
       title: 'DSH Remote',
       footer: account.hostsFailed && hosts.isNotEmpty
@@ -1068,21 +1056,7 @@ class _RelayHostsSection extends ConsumerWidget {
                   : () => onOffline(h),
               onRemove: canRemove && !h.online && active != HostRef.relay(h.id) ? () => onRemove(h) : null,
             ),
-            _LanShadowRow(
-              host: h,
-              all: account.hosts,
-              active: active == shadowRef(h),
-              onTap: () => onUse(shadowRef(h)),
-            ),
           ],
-          // LAN shadows for hosts merged into paired computers.
-          for (final h in account.hosts.where((h) => !hosts.any((u) => u.id == h.id)))
-            _LanShadowRow(
-              host: h,
-              all: account.hosts,
-              active: active == shadowRef(h),
-              onTap: () => onUse(shadowRef(h)),
-            ),
         ],
       ],
     );
@@ -1300,43 +1274,6 @@ class _RelayRow extends ConsumerWidget {
                 : null,
           ),
         ),
-        chevron: false,
-      ),
-    );
-  }
-}
-
-
-/// The LAN-only shadow of a registered remote host: derived display name,
-/// presence from the host, and the LAN-only subtitle. No edit or remove —
-/// the shadow is not a Server host.
-class _LanShadowRow extends ConsumerWidget {
-  const _LanShadowRow({required this.host, required this.all, required this.active, required this.onTap});
-
-  final RelayHost host;
-  final List<RelayHost> all;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    final scheme = Theme.of(context).colorScheme;
-    final hostRef = HostRef.relayLan(host.id, name: lanShadowName(host, all));
-    final status = active ? ref.watch(hostLinkStatusProvider(hostRef)).value : null;
-    final view = status == null ? HostStatusView.ofRelayHost(host) : HostStatusView.ofLink(status);
-    return Semantics(
-      key: ValueKey('remote-lan-row-${host.id}'),
-      selected: active,
-      inMutuallyExclusiveGroup: true,
-      child: SettingsTile(
-        icon: hostKindIcon(HostKind.relayLan),
-        tinted: false,
-        title: lanShadowName(host, all),
-        subtitle: l10n.remoteLanShadowSubtitle,
-        onTap: onTap,
-        value: _HostState(view),
-        trailing: active ? Icon(AppIcons.selected, size: 20, color: scheme.primary) : const SizedBox(width: 20),
         chevron: false,
       ),
     );

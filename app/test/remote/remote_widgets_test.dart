@@ -6,6 +6,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/l10n/l10n.dart';
+import 'package:dsh_app/remote/byo/byo_host_config.dart';
 import 'package:dsh_app/remote/secret_store.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
@@ -193,6 +194,43 @@ void main() {
       Tristate.isTrue,
     );
     semantics.dispose();
+  });
+
+  testWidgets('host switcher lists a saved LAN (HTTP) host and switches to it', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      HostsController.prefsKey: jsonEncode([sampleSsh.toJson()]),
+      HostsController.byoPrefsKey: jsonEncode([
+        const ByoHostConfig(id: 'byo-lan', name: '书房网页', baseUrl: 'http://192.168.100.210:38080').toJson(),
+      ]),
+    });
+    final c = await pump(tester, const _Launcher());
+    await openSheet(tester);
+    expect(find.byKey(const ValueKey('host-row-byo-byo-lan')), findsOneWidget);
+    expect(find.text('书房网页'), findsOneWidget);
+    expect(find.text('http://192.168.100.210:38080'), findsOneWidget);
+    await tester.tap(find.text('书房网页'));
+    await frames(tester);
+    expect(c.read(activeHostProvider), const HostRef.byo('byo-lan'));
+    expect(find.text('切换主机'), findsNothing, reason: 'sheet closed');
+  });
+
+  testWidgets('host switcher derives no lan- shadow rows from relay hosts', (tester) async {
+    final c = await pump(tester, const _Launcher());
+    await c.read(relayAccountProvider.future);
+    await openSheet(tester);
+    expect(find.text('家里的 Mac'), findsOneWidget);
+    expect(find.byKey(const ValueKey('host-row-relayLan-mac')), findsNothing);
+    expect(find.textContaining('lan-'), findsNothing);
+    expect(find.textContaining('仅局域网直连'), findsNothing);
+  });
+
+  testWidgets('remote page lists relay hosts without derived lan- shadow rows', (tester) async {
+    await pump(tester, const RemoteScreen());
+    await frames(tester, 3);
+    expect(find.text('家里的 Mac'), findsOneWidget);
+    expect(find.byKey(const ValueKey('remote-lan-row-mac')), findsNothing);
+    expect(find.textContaining('lan-'), findsNothing);
+    expect(find.textContaining('仅局域网直连'), findsNothing);
   });
 
   testWidgets('picking a host with a pinned key switches right away', (tester) async {
@@ -411,14 +449,9 @@ void main() {
     expect(find.text('已移除「旧 NAS」'), findsOneWidget);
   });
 
-  testWidgets('offline relay host removal surfaces unsupported server error with web console shortcut', (
-    tester,
-  ) async {
+  testWidgets('offline relay host removal surfaces unsupported server error with web console shortcut', (tester) async {
     relay.hosts = [const RelayHost(id: 'stale-nas', name: '旧 NAS', online: false, platform: 'linux')];
-    relay.removeError = const HostLinkError(
-      HostLinkErrorKind.unavailable,
-      '当前服务器暂不支持直接移除设备，请前往网页控制台管理',
-    );
+    relay.removeError = const HostLinkError(HostLinkErrorKind.unavailable, '当前服务器暂不支持直接移除设备，请前往网页控制台管理');
     await pump(tester, const RemoteScreen());
     await frames(tester, 3);
 

@@ -615,7 +615,7 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
 
   /// Gives up any backoff and connects again now.
   void retry() {
-    if (host.kind == HostKind.ssh && !ref.read(hostsProvider).loaded) {
+    if ((host.kind == HostKind.ssh || host.kind == HostKind.byo) && !ref.read(hostsProvider).loaded) {
       // Loading the config makes the current observer build the matching link.
       unawaited(ref.read(hostsProvider.notifier).ready);
       return;

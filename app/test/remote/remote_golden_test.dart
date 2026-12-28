@@ -152,9 +152,9 @@ void main() {
     },
   );
 
-  // The LAN shadow rows are derived UI, not golden baselines: assert their
-  // presence, subtitle and activation without pixel comparison.
-  testWidgets('host sheet derives a lan- shadow row per registered host', (tester) async {
+  // The derived lan- shadow rows are gone: only the account's own hosts are
+  // listed, with no LAN-only copies of them.
+  testWidgets('host sheet derives no lan- shadow row per registered host', (tester) async {
     await tester.pumpWidget(
       goldenApp(home: const _SheetLauncher(), brightness: Brightness.light, overrides: _remote()),
     );
@@ -162,18 +162,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
-    // One shadow per registered host with the LAN-only subtitle.
-    expect(find.text('lan-家里的-Mac'), findsOneWidget);
-    expect(find.text('lan-书房-NAS'), findsOneWidget);
-    expect(find.textContaining('仅局域网直连'), findsNWidgets(2));
-
-    // Picking a shadow activates it (same trust/pin flow as the relay host)
-    // and closes the sheet.
-    await tester.tap(find.text('lan-家里的-Mac'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('切换主机'), findsNothing, reason: 'the sheet closed after picking');
-    expect(tester.takeException(), isNull);
+    expect(find.text('家里的 Mac'), findsOneWidget);
+    expect(find.text('lan-家里的-Mac'), findsNothing);
+    expect(find.text('lan-书房-NAS'), findsNothing);
+    expect(find.textContaining('仅局域网直连'), findsNothing);
   });
 
   goldenBoth('ssh_form_new', () => const SshHostFormPage(), overrides: () => _remote(active: HostRef.local));

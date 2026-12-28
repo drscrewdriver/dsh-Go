@@ -152,9 +152,12 @@ class _SystemEntryHostState extends ConsumerState<SystemEntryHost> {
         ? ref.read(currentSessionProvider.notifier).selectionRevision
         : null;
     if (selection != null) _lastDraftEntry = generation;
-    bool current() => mounted && generation >= _lastDraftEntry &&
+    bool current() =>
+        mounted &&
+        generation >= _lastDraftEntry &&
         (selection == null ||
-            (generation == _entryGeneration && ref.read(currentSessionProvider.notifier).selectionRevision == selection));
+            (generation == _entryGeneration &&
+                ref.read(currentSessionProvider.notifier).selectionRevision == selection));
     if (entry is OpenChatEntry) {
       // A cold start may still be reading her saved sessions.
       await ref.read(companionSessionsProvider.notifier).ready;
@@ -181,13 +184,14 @@ class _SystemEntryHostState extends ConsumerState<SystemEntryHost> {
         if (mounted) await _compose(request);
       case OpenChatEntry(:final host, :final sessionId, :final draftId):
         if (!await _showChat(current: current) || !current()) return;
-        if (host.kind == HostKind.ssh) {
+        if (host.kind == HostKind.ssh || host.kind == HostKind.byo) {
           final selection = ref.read(currentSessionProvider.notifier).selectionRevision;
           await ref.read(hostsProvider.notifier).ready;
           if (!mounted || generation != _entryGeneration) return;
           if (ref.read(currentSessionProvider.notifier).selectionRevision != selection) return;
           final hosts = ref.read(hostsProvider);
-          if (hosts.sshById(host.id) == null) {
+          final savedHost = host.kind == HostKind.ssh ? hosts.sshById(host.id) : hosts.byoById(host.id);
+          if (savedHost == null) {
             final problem = hosts.loaded ? appL10n.shellChatGone : appL10n.commonFailedTryAgain;
             ref.read(composeInboxProvider.notifier).push(ComposeRequest(problems: [problem]));
             return;
@@ -201,7 +205,8 @@ class _SystemEntryHostState extends ConsumerState<SystemEntryHost> {
           selection = session.selectionRevision;
           await WidgetsBinding.instance.endOfFrame;
           if (!mounted) return;
-          if (!current() || ModalRoute.isCurrentOf(context) == false || ref.read(activeHostProvider) != previousHost) return;
+          if (!current() || ModalRoute.isCurrentOf(context) == false || ref.read(activeHostProvider) != previousHost)
+            return;
         }
         ref.read(activeHostProvider.notifier).select(host);
         ref.read(currentSessionProvider.notifier).select(sessionId);
