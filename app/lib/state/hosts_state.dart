@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../desktop/platform.dart';
 import '../l10n/l10n.dart';
+import '../remote/byo/byo_host_config.dart';
 import '../remote/link_status.dart';
 import '../remote/relay/dsh_remote_backend.dart';
 import 'android_features.dart';
@@ -24,6 +25,7 @@ export '../remote/link_status.dart' show HostLinkStatus, HostLinkPhase, HostLink
 export '../remote/ssh/ssh_transport.dart' show PresentedHostKey;
 export '../remote/relay/relay_backend.dart' show RelayHost, RelayTrust, RelayUser;
 export '../remote/ssh/ssh_host_config.dart';
+export '../remote/byo/byo_host_config.dart';
 
 /// The kinds of host the app can talk to: this phone's engine, an SSH or relay (DSH Remote) computer, or
 /// a computer with an agent host of its own, this one or one paired through its gateway.
@@ -39,10 +41,10 @@ class HostRef {
 
   const HostRef.ssh(String id) : this._(HostKind.ssh, id);
 
-  /// A user-managed-network host: the same SSH mechanism as [ssh], but
-  /// reachability (LAN route / VPN / proxy / tunnel) is the user's job. The
-  /// app only connects to the user-provided endpoint - no discovery, ICE or
-  /// fallback. Coexists with [ssh]; never replaces it.
+  /// A LAN host: a saved HTTP(S) address of a DSH Web this phone can reach
+  /// (LAN, VPN, reverse proxy or tunnel, set up by the user) plus its launch
+  /// token. The app only talks HTTP to that address - no SSH, no discovery,
+  /// no ICE and no fallback. Coexists with [ssh]; never replaces it.
   const HostRef.byo(String id) : this._(HostKind.byo, id);
 
   const HostRef.relay(String id, {String? name}) : this._(HostKind.relay, id, name);
@@ -158,9 +160,12 @@ final secretStoreProvider = Provider<SecretStore>((ref) => SecureSecretStore());
 // ── Saved SSH hosts ──────────────────────────────────────────────────────────
 
 class HostsState {
-  const HostsState({this.ssh = const [], this.loaded = false, this.readError});
+  const HostsState({this.ssh = const [], this.byo = const [], this.loaded = false, this.readError});
 
   final List<SshHostConfig> ssh;
+
+  /// Saved LAN (HTTP) hosts: address in prefs, token in [SecretStore].
+  final List<ByoHostConfig> byo;
   final bool loaded;
   final AsyncError<Never>? readError;
 
@@ -170,11 +175,19 @@ class HostsState {
     }
     return null;
   }
+
+  ByoHostConfig? byoById(String id) {
+    for (final h in byo) {
+      if (h.id == id) return h;
+    }
+    return null;
+  }
 }
 
 /// Saved SSH hosts: configs in SharedPreferences, secrets in [SecretStore].
 class HostsController extends Notifier<HostsState> {
   static const prefsKey = 'remote_ssh_hosts';
+  static const byoPrefsKey = 'remote_byo_hosts';
 
   SecretStore get _secrets => ref.read(secretStoreProvider);
   Future<void>? _loadAttempt;
@@ -191,8 +204,11 @@ class HostsController extends Notifier<HostsState> {
   Future<void> _load() async {
     final owner = ref;
     final String? raw;
+    final String? byoRaw;
     try {
-      raw = (await SharedPreferences.getInstance()).getString(prefsKey);
+      final prefs = await SharedPreferences.getInstance();
+      raw = prefs.getString(prefsKey);
+      byoRaw = prefs.getString(byoPrefsKey);
     } catch (error, stack) {
       // An unreadable store may still contain hosts. Keep that distinct from a missing host.
       if (owner.mounted) {
@@ -211,7 +227,16 @@ class HostsController extends Notifier<HostsState> {
     } catch (_) {
       // Keep the existing fallback for corrupt JSON in a readable store.
     }
-    if (owner.mounted) state = HostsState(ssh: hosts, loaded: true);
+    var byoHosts = const <ByoHostConfig>[];
+    try {
+      if (byoRaw != null) {
+        final list = jsonDecode(byoRaw);
+        if (list is List) byoHosts = list.map(ByoHostConfig.fromJson).whereType<ByoHostConfig>().toList();
+      }
+    } catch (_) {
+      // Same fallback for the LAN host list.
+    }
+    if (owner.mounted) state = HostsState(ssh: hosts, byo: byoHosts, loaded: true);
   }
 
   Future<bool> _waitForSnapshot() async {
@@ -220,11 +245,14 @@ class HostsController extends Notifier<HostsState> {
     return owner.mounted && state.loaded;
   }
 
-  Future<bool> _persist(List<SshHostConfig> hosts) async {
-    state = HostsState(ssh: List.unmodifiable(hosts), loaded: true);
+  Future<bool> _persist(List<SshHostConfig> hosts, {List<ByoHostConfig>? byo}) async {
+    final nextByo = List<ByoHostConfig>.unmodifiable(byo ?? state.byo);
+    state = HostsState(ssh: List.unmodifiable(hosts), byo: nextByo, loaded: true);
     try {
       final prefs = await SharedPreferences.getInstance();
-      return await prefs.setString(prefsKey, jsonEncode([for (final h in hosts) h.toJson()]));
+      final sshSaved = await prefs.setString(prefsKey, jsonEncode([for (final h in hosts) h.toJson()]));
+      final byoSaved = await prefs.setString(byoPrefsKey, jsonEncode([for (final h in nextByo) h.toJson()]));
+      return sshSaved && byoSaved;
     } catch (_) {
       return false;
     }
@@ -341,6 +369,50 @@ class HostsController extends Notifier<HostsState> {
     if (host == null) return false;
     if (host.joinHive == joinHive) return true;
     return _saveLoaded(host.copyWith(joinHive: joinHive));
+  }
+
+  // LAN (HTTP) hosts: address in prefs, launch token in [SecretStore].
+
+  /// Adds or replaces [config]. A non-empty [token] is written to the secret
+  /// store under [ByoHostConfig.tokenKey]; without one the saved token stays.
+  Future<bool> saveByo(ByoHostConfig config, {String? token}) async {
+    if (!await _waitForSnapshot()) return false;
+    ref.read(readListCredentialEpochProvider.notifier).advance();
+    if (token != null && token.isNotEmpty) {
+      try {
+        await _secrets.write(ByoHostConfig.tokenKey(config.id), token);
+      } catch (_) {
+        return false;
+      }
+    }
+    final hosts = [...state.byo];
+    final index = hosts.indexWhere((h) => h.id == config.id);
+    if (index >= 0) {
+      hosts[index] = config;
+    } else {
+      hosts.add(config);
+    }
+    return _persist(state.ssh, byo: hosts);
+  }
+
+  /// The launch token saved for [id], or null.
+  Future<String?> loadByoToken(String id) async {
+    try {
+      return await _secrets.read(ByoHostConfig.tokenKey(id));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Removes the host and its token; switches back to 本机 if it was active.
+  Future<bool> removeByo(String id) async {
+    if (!await _waitForSnapshot()) return false;
+    final saved = await _persist(state.ssh, byo: [...state.byo.where((h) => h.id != id)]);
+    try {
+      await _secrets.delete(ByoHostConfig.tokenKey(id));
+    } catch (_) {}
+    unawaited(ref.read(activeHostProvider.notifier).forget((h) => h == HostRef.byo(id)));
+    return saved;
   }
 }
 

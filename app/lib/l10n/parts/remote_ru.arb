@@ -568,5 +568,14 @@
   "remoteOpenConsoleShort": "Веб-консоль",
   "remoteLanShadowSubtitle": "Только локальная сеть · без реле и P2P",
   "remoteErrLanUnreachable": "Локальная сеть недоступна (без отката к реле)",
-  "remoteErrLanUnsupported": "Этот способ подключения не поддерживает режим только LAN"
+  "remoteErrLanUnsupported": "Этот способ подключения не поддерживает режим только LAN",
+  "remoteLanHostIntro": "Укажите адрес DSH Web, доступный с этого телефона, и токен запуска. LAN, VPN, обратный прокси или туннель настраиваете вы; приложение лишь обращается по HTTP к этому адресу.",
+  "remoteLanAddress": "Адрес (URL)",
+  "remoteLanAddressHint": "http://192.168.100.210:8080",
+  "remoteLanAddressHelp": "Полный адрес (с портом, без пути), доступный с телефона. Можно также вставить входную ссылку из настольного плагина dsh-lan-entry — токен извлечётся автоматически.",
+  "remoteLanTokenHelp": "Auth token, скопированный из настольного плагина dsh-lan-entry; хранится только в защищённом хранилище телефона.",
+  "remoteLanAddressInvalid": "Укажите полный адрес http:// или https:// (с портом, без пути)",
+  "remoteLanTokenRequired": "Укажите токен запуска",
+  "remoteLanTokenRejected": "Токен отклонён или истёк: обновите его (порт и токен меняются при перезапуске настольного DSH)",
+  "remoteLanUnreachable": "Не удаётся связаться с адресом: проверьте LAN, прокси или проброс портов"
 }

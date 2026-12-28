@@ -700,5 +700,14 @@
   "remoteOpenConsoleShort": "Web console",
   "remoteLanShadowSubtitle": "LAN-only direct connection · no relay or P2P",
   "remoteErrLanUnreachable": "LAN unreachable (no relay fallback)",
-  "remoteErrLanUnsupported": "This connection method does not support LAN-only mode"
+  "remoteErrLanUnsupported": "This connection method does not support LAN-only mode",
+  "remoteLanHostIntro": "Enter a DSH Web address this phone can reach and its launch token. LAN, VPN, reverse proxy or tunnel is yours to set up; the app only speaks HTTP to this address.",
+  "remoteLanAddress": "Address (URL)",
+  "remoteLanAddressHint": "http://192.168.100.210:8080",
+  "remoteLanAddressHelp": "A full address (with port, without path) this phone can reach. You can also paste the entry URL shown by the desktop dsh-lan-entry plugin; the token is picked out for you.",
+  "remoteLanTokenHelp": "The Auth token copied from the desktop dsh-lan-entry plugin; stored securely on this phone only.",
+  "remoteLanAddressInvalid": "Enter a full http:// or https:// address (with port, without path)",
+  "remoteLanTokenRequired": "Enter the launch token",
+  "remoteLanTokenRejected": "Token rejected or expired: update it (port and token both change when desktop DSH restarts)",
+  "remoteLanUnreachable": "Cannot reach this address: check the LAN, proxy or port forward"
 }

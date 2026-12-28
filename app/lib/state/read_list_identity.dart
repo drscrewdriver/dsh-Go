@@ -188,7 +188,12 @@ final readListIdentityProvider = Provider<ReadListIdentity?>((ref) {
     case HostKind.computer:
       // Nothing here vouches for who the lists belong to; they are read afresh.
       return null;
-    case HostKind.ssh || HostKind.byo:
+    case HostKind.byo:
+      final hosts = ref.watch(hostsProvider);
+      final host = hosts.byoById(selected.id);
+      if (!hosts.loaded || host == null || host.id.length > 256 || host.baseUrl.length > 8192) return null;
+      return ReadListIdentity.of(['byo', host.id, host.baseUrl, epoch]);
+    case HostKind.ssh:
       final hosts = ref.watch(hostsProvider);
       final host = hosts.sshById(selected.id);
       if (!hosts.loaded ||

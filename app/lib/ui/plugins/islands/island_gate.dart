@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../plugins/seams/seat_state.dart' show seatRouteGuardReportProvider;
+import '../../../remote/byo/byo_link.dart';
 import '../../../remote/ssh/ssh_link.dart';
 import '../../../runtime/runtime_state.dart';
 import '../../../state/connection_state.dart';
@@ -135,7 +136,11 @@ final islandHostUrlProvider = Provider.autoDispose.family<Uri?, HostRef>((ref, h
       final status = ref.watch(localRuntimeProvider.select((s) => s.status));
       if (!status.isRunning || status.baseUrl == null || status.token == null) return null;
       return islandLaunchUri(status.baseUrl!, status.token!);
-    case HostKind.ssh || HostKind.byo:
+    case HostKind.byo:
+      ref.watch(hostLinkStatusProvider(host));
+      final link = ref.watch(hostLinkProvider(host));
+      return link is ByoHostLink ? link.webUri : null;
+    case HostKind.ssh:
       ref.watch(hostLinkStatusProvider(host));
       final link = ref.watch(hostLinkProvider(host));
       final port = link is SshHostLink ? link.localPort : null;

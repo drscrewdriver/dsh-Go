@@ -26481,6 +26481,35 @@ class L10nJa extends L10n {
   String get remoteErrLanUnsupported => 'この接続方式は LAN のみのモードをサポートしていません';
 
   @override
+  String get remoteLanHostIntro =>
+      'この電話から届く DSH Web のアドレスと起動トークンを入力してください。LAN・VPN・リバースプロキシ・トンネルはご自身で用意します。アプリはこのアドレスへ HTTP で接続するだけです。';
+
+  @override
+  String get remoteLanAddress => 'アドレス（URL）';
+
+  @override
+  String get remoteLanAddressHint => 'http://192.168.100.210:8080';
+
+  @override
+  String get remoteLanAddressHelp =>
+      'この電話から届く完全なアドレス（ポート付き、パスなし）。デスクトップの dsh-lan-entry プラグインが表示する入口リンクを貼り付けても、トークンが自動で取り出されます。';
+
+  @override
+  String get remoteLanTokenHelp => 'デスクトップの dsh-lan-entry プラグインからコピーした Auth token。この端末の安全なストレージにのみ保存されます。';
+
+  @override
+  String get remoteLanAddressInvalid => 'http:// または https:// で始まる完全なアドレス（ポート付き、パスなし）を入力してください';
+
+  @override
+  String get remoteLanTokenRequired => '起動トークンを入力してください';
+
+  @override
+  String get remoteLanTokenRejected => 'トークンが拒否されたか期限切れです。更新してください（デスクトップ DSH の再起動でポートとトークンは変わります）';
+
+  @override
+  String get remoteLanUnreachable => 'このアドレスに接続できません。LAN・プロキシ・ポート転送を確認してください';
+
+  @override
   String get remotePairEntry => 'QR コードでパソコンをペアリング';
 
   @override

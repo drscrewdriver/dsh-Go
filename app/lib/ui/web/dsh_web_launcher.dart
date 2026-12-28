@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../remote/byo/byo_link.dart';
 import '../../remote/ssh/ssh_link.dart';
 import '../../state/android_features.dart';
 import '../../state/connection_state.dart';
@@ -28,10 +29,12 @@ final class LocalDshWeb extends DshWebAccess {
   const LocalDshWeb();
 }
 
-/// An SSH host: the remote `dsh web` through the app's local forward.
+/// A directly reachable host's DSH Web: an SSH host through the app's local
+/// forward (`127.0.0.1:<forward port>`), or a LAN host at the HTTP(S) address
+/// the user made reachable (LAN, VPN, reverse proxy or tunnel included).
 ///
-/// DSH's browser fence accepts any loopback Host, so the WebView can talk to
-/// `127.0.0.1:<forward port>` directly; the launch token logs it in.
+/// DSH's browser fence accepts a loopback Host; an SSH forward and a loopback
+/// tunnel give the WebView that directly. The launch token logs it in.
 final class SshDshWeb extends DshWebAccess {
   const SshDshWeb(this.url, this.hostName);
   final Uri url;
@@ -78,7 +81,7 @@ final dshWebAccessProvider = Provider.autoDispose<DshWebAccess>((ref) {
       // not running on the Host.
       if (isLiveTunnel(connection)) return NoDshWeb(appL10n.remoteWebHostNotReady);
       return NoDshWeb(appL10n.webConnectHostFirst(ref.watch(hostNameProvider(host)) ?? appL10n.commonRemoteHost));
-    case HostKind.ssh || HostKind.byo:
+    case HostKind.ssh:
       // Rebuild once the link connects (or reconnects to a new process).
       ref.watch(hostLinkStatusProvider(host));
       final link = ref.watch(hostLinkProvider(host));
@@ -89,6 +92,14 @@ final dshWebAccessProvider = Provider.autoDispose<DshWebAccess>((ref) {
         return NoDshWeb(appL10n.webConnectHostFirst(name));
       }
       return SshDshWeb(localWebUri('http://127.0.0.1:$port', token), name);
+    case HostKind.byo:
+      // The URL is the user-given DSH Web address with its launch token.
+      ref.watch(hostLinkStatusProvider(host));
+      final link = ref.watch(hostLinkProvider(host));
+      final name = ref.watch(hostNameProvider(host)) ?? appL10n.stateByoNetworkLabel;
+      final uri = link is ByoHostLink ? link.webUri : null;
+      if (uri == null) return NoDshWeb(appL10n.webConnectHostFirst(name));
+      return SshDshWeb(uri, name);
   }
 });
 

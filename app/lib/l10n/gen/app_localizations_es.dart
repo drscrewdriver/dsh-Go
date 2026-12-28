@@ -27992,6 +27992,38 @@ class L10nEs extends L10n {
   String get remoteErrLanUnsupported => 'Este método de conexión no admite el modo solo LAN';
 
   @override
+  String get remoteLanHostIntro =>
+      'Introduce una dirección de DSH Web a la que este teléfono pueda llegar y su token de inicio. La LAN, VPN, proxy inverso o túnel lo configuras tú; la app solo habla HTTP con esta dirección.';
+
+  @override
+  String get remoteLanAddress => 'Dirección (URL)';
+
+  @override
+  String get remoteLanAddressHint => 'http://192.168.100.210:8080';
+
+  @override
+  String get remoteLanAddressHelp =>
+      'Dirección completa (con puerto, sin ruta) a la que puede llegar este teléfono. También puedes pegar el enlace de acceso que muestra el plugin de escritorio dsh-lan-entry; el token se extrae solo.';
+
+  @override
+  String get remoteLanTokenHelp =>
+      'El Auth token copiado del plugin de escritorio dsh-lan-entry; solo se guarda de forma segura en este teléfono.';
+
+  @override
+  String get remoteLanAddressInvalid => 'Introduce una dirección http:// o https:// completa (con puerto, sin ruta)';
+
+  @override
+  String get remoteLanTokenRequired => 'Introduce el token de inicio';
+
+  @override
+  String get remoteLanTokenRejected =>
+      'Token rechazado o caducado: actualízalo (el puerto y el token cambian cuando se reinicia DSH de escritorio)';
+
+  @override
+  String get remoteLanUnreachable =>
+      'No se puede llegar a esta dirección: revisa la LAN, el proxy o la redirección de puertos';
+
+  @override
   String get remotePairEntry => 'Emparejar equipo con QR';
 
   @override

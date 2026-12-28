@@ -26528,6 +26528,35 @@ class L10nKo extends L10n {
   String get remoteErrLanUnsupported => '이 연결 방식은 LAN 전용 모드를 지원하지 않습니다';
 
   @override
+  String get remoteLanHostIntro =>
+      '이 휴대폰에서 접근할 수 있는 DSH Web 주소와 시작 토큰을 입력하세요. LAN, VPN, 리버스 프록시, 터널은 직접 준비해야 하며 앱은 이 주소로 HTTP 연결만 합니다.';
+
+  @override
+  String get remoteLanAddress => '주소(URL)';
+
+  @override
+  String get remoteLanAddressHint => 'http://192.168.100.210:8080';
+
+  @override
+  String get remoteLanAddressHelp =>
+      '휴대폰에서 접근할 수 있는 전체 주소(포트 포함, 경로 없음). 데스크톱 dsh-lan-entry 플러그인이 보여 주는 진입 링크를 붙여 넣어도 토큰을 자동으로 추출합니다.';
+
+  @override
+  String get remoteLanTokenHelp => '데스크톱 dsh-lan-entry 플러그인에서 복사한 Auth token입니다. 이 기기의 안전한 저장소에만 저장됩니다.';
+
+  @override
+  String get remoteLanAddressInvalid => 'http:// 또는 https://로 시작하는 전체 주소(포트 포함, 경로 없음)를 입력하세요';
+
+  @override
+  String get remoteLanTokenRequired => '시작 토큰을 입력하세요';
+
+  @override
+  String get remoteLanTokenRejected => '토큰이 거부되었거나 만료되었습니다. 토큰을 업데이트하세요(데스크톱 DSH가 재시작되면 포트와 토큰이 모두 바뀝니다)';
+
+  @override
+  String get remoteLanUnreachable => '이 주소에 연결할 수 없습니다. LAN, 프록시 또는 포트 포워딩을 확인하세요';
+
+  @override
   String get remotePairEntry => 'QR 코드로 컴퓨터 페어링';
 
   @override

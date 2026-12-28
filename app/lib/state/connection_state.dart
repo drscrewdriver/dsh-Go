@@ -10,6 +10,7 @@ import '../l10n/l10n.dart';
 import '../remote/computer/computer_link.dart';
 import '../remote/computer/computer_road.dart';
 import '../remote/computer/unified_computer_link.dart';
+import '../remote/byo/byo_link.dart';
 import '../remote/link_status.dart';
 import '../remote/network_watch.dart';
 import '../remote/relay/relay_backend.dart';
@@ -219,6 +220,21 @@ final sshLinkFactoryProvider = Provider<SshLinkFactory>(
   },
 );
 
+/// Builds the HTTP link for a LAN host. Overridable so tests can inject a
+/// fake connector.
+typedef ByoLinkFactory = ByoHostLink Function(Ref ref, ByoHostConfig config);
+
+final byoLinkFactoryProvider = Provider<ByoLinkFactory>(
+  (ref) => (ref, config) {
+    final hosts = ref.read(hostsProvider.notifier);
+    return ByoHostLink(
+      config: config,
+      loadToken: () => hosts.loadByoToken(config.id),
+      kicks: ref.read(networkKicksProvider),
+    );
+  },
+);
+
 /// Where the app reaches this computer's own host (desktop; its app overrides it).
 final thisHostPlaceProvider = Provider<Future<AgentHostPlace> Function()?>((ref) => null);
 
@@ -276,13 +292,13 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
       ref.onDispose(() => unawaited(link.close()));
       return link;
     case HostKind.byo:
-      // BYO: user-managed network. Same SSH mechanism as HostKind.ssh - the
-      // user owns reachability (LAN/VPN/proxy); the app just connects.
-      final byoKey = ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.connectionKey));
+      // LAN host: an HTTP link to the DSH Web the person exposed (LAN, VPN,
+      // reverse proxy or tunnel). No SSH, no discovery, no fallback.
+      final byoKey = ref.watch(hostsProvider.select((s) => s.byoById(host.id)?.connectionKey));
       if (byoKey == null) return null;
-      final byoConfig = ref.read(hostsProvider).sshById(host.id)!;
-      final byoLink = ref.read(sshLinkFactoryProvider)(ref, byoConfig);
-      ref.listen(hostsProvider.select((s) => s.sshById(host.id)), (_, next) {
+      final byoConfig = ref.read(hostsProvider).byoById(host.id)!;
+      final byoLink = ref.read(byoLinkFactoryProvider)(ref, byoConfig);
+      ref.listen(hostsProvider.select((s) => s.byoById(host.id)), (_, next) {
         if (next != null && next.connectionKey == byoLink.config.connectionKey) byoLink.updateConfig(next);
       });
       _observeRemoteLink(ref, byoLink, host.kind);
@@ -481,7 +497,7 @@ final hostNameProvider = Provider.autoDispose.family<String?, HostRef>((ref, hos
   return switch (host.kind) {
     HostKind.local => appL10n.commonThisPhone,
     HostKind.ssh => ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.name)),
-    HostKind.byo => ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.name)),
+    HostKind.byo => ref.watch(hostsProvider.select((s) => s.byoById(host.id)?.name)),
     HostKind.relay => ref.watch(relayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
     HostKind.relayLan => ref.watch(relayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
     HostKind.computer =>
@@ -862,8 +878,14 @@ AsyncValue<HostConnection?> _connectionForHost(Ref ref, HostRef host) {
   switch (host.kind) {
     case HostKind.local:
       return defaultConnection();
-    case HostKind.ssh || HostKind.byo:
+    case HostKind.ssh:
       final known = ref.watch(hostsProvider.select((s) => !s.loaded || s.sshById(host.id) != null));
+      if (!known) return defaultConnection();
+      final loaded = ref.watch(hostsProvider.select((s) => s.loaded));
+      if (!loaded) return ref.watch(hostsProvider.select((s) => s.readError)) ?? const AsyncLoading();
+      return ref.watch(remoteConnectionProvider(host));
+    case HostKind.byo:
+      final known = ref.watch(hostsProvider.select((s) => !s.loaded || s.byoById(host.id) != null));
       if (!known) return defaultConnection();
       final loaded = ref.watch(hostsProvider.select((s) => s.loaded));
       if (!loaded) return ref.watch(hostsProvider.select((s) => s.readError)) ?? const AsyncLoading();

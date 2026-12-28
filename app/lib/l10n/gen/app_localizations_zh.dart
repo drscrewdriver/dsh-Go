@@ -26407,6 +26407,33 @@ class L10nZh extends L10n {
   String get remoteErrLanUnsupported => '当前连接方式不支持仅局域网模式';
 
   @override
+  String get remoteLanHostIntro => '填写手机能访问到的 DSH Web 地址与登录令牌。局域网、VPN、反向代理或隧道由你自行搭好；app 只按这个地址走 HTTP 连接。';
+
+  @override
+  String get remoteLanAddress => '地址（URL）';
+
+  @override
+  String get remoteLanAddressHint => 'http://192.168.100.210:8080';
+
+  @override
+  String get remoteLanAddressHelp => '手机能访问到的完整地址（含端口，不含路径）。也可粘贴桌面 dsh-lan-entry 插件给出的入口链接，Token 会自动取出。';
+
+  @override
+  String get remoteLanTokenHelp => '从桌面端 dsh-lan-entry 插件复制的 Auth token；仅存于本机安全存储。';
+
+  @override
+  String get remoteLanAddressInvalid => '地址需为 http:// 或 https:// 开头的完整地址（含端口，不含路径）';
+
+  @override
+  String get remoteLanTokenRequired => '请填写登录令牌';
+
+  @override
+  String get remoteLanTokenRejected => '令牌被拒绝或已过期：请更新 Token（桌面 DSH 重启后端口与 Token 都会变）';
+
+  @override
+  String get remoteLanUnreachable => '连不上这个地址：请检查局域网、代理或端口转发';
+
+  @override
   String get remotePairEntry => '扫码配对电脑';
 
   @override

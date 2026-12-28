@@ -28805,6 +28805,37 @@ class L10nRu extends L10n {
   String get remoteErrLanUnsupported => 'Этот способ подключения не поддерживает режим только LAN';
 
   @override
+  String get remoteLanHostIntro =>
+      'Укажите адрес DSH Web, доступный с этого телефона, и токен запуска. LAN, VPN, обратный прокси или туннель настраиваете вы; приложение лишь обращается по HTTP к этому адресу.';
+
+  @override
+  String get remoteLanAddress => 'Адрес (URL)';
+
+  @override
+  String get remoteLanAddressHint => 'http://192.168.100.210:8080';
+
+  @override
+  String get remoteLanAddressHelp =>
+      'Полный адрес (с портом, без пути), доступный с телефона. Можно также вставить входную ссылку из настольного плагина dsh-lan-entry — токен извлечётся автоматически.';
+
+  @override
+  String get remoteLanTokenHelp =>
+      'Auth token, скопированный из настольного плагина dsh-lan-entry; хранится только в защищённом хранилище телефона.';
+
+  @override
+  String get remoteLanAddressInvalid => 'Укажите полный адрес http:// или https:// (с портом, без пути)';
+
+  @override
+  String get remoteLanTokenRequired => 'Укажите токен запуска';
+
+  @override
+  String get remoteLanTokenRejected =>
+      'Токен отклонён или истёк: обновите его (порт и токен меняются при перезапуске настольного DSH)';
+
+  @override
+  String get remoteLanUnreachable => 'Не удаётся связаться с адресом: проверьте LAN, прокси или проброс портов';
+
+  @override
   String get remotePairEntry => 'Сопрячь компьютер по QR';
 
   @override

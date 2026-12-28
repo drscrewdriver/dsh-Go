@@ -26,6 +26,7 @@ import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../web/web_view_page.dart';
+import 'byo_host_form.dart';
 import 'devices_page.dart';
 import 'host_key_dialog.dart';
 import 'host_status.dart';
@@ -191,12 +192,12 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
     if (nothingHere && ref.read(activeHostProvider).isLocal) await _use(HostRef.ssh(saved.id));
   }
 
-  /// Register a user-managed-network (byo) host: the same SSH form, saved with
-  /// the byo flag so it renders and connects as its own kind. Reachability is
-  /// the user's job - no discovery, ICE or fallback.
+  /// Register a LAN host: the HTTP(S) address of a DSH Web this phone can
+  /// reach (LAN, VPN, reverse proxy or tunnel) and its launch token. No SSH,
+  /// no discovery, no fallback.
   Future<void> _addByo() async {
     final saved = await Navigator.of(context)
-        .push<SshHostConfig>(MaterialPageRoute(builder: (_) => const SshHostFormPage(byo: true)));
+        .push<ByoHostConfig>(MaterialPageRoute(builder: (_) => const ByoHostFormPage()));
     if (saved == null || !mounted) return;
     final nothingHere = ref.read(localRuntimeProvider).status.runtimeMissing;
     if (nothingHere && ref.read(activeHostProvider).isLocal) await _use(HostRef.byo(saved.id));
@@ -205,9 +206,8 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final allSaved = ref.watch(hostsProvider.select((s) => s.ssh));
-    final ssh = allSaved.where((h) => !h.byo).toList();
-    final byoHosts = allSaved.where((h) => h.byo).toList();
+    final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
+    final byoHosts = ref.watch(hostsProvider.select((s) => s.byo));
     final readFailed = ref.watch(hostsProvider.select((s) => s.readError != null));
     final active = ref.watch(activeHostProvider);
     final (signedIn, refreshing) = ref.watch(
@@ -280,11 +280,11 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
           title: l10n.remoteLanHosts,
           children: [
             for (final h in byoHosts)
-              _SshRow(
+              _ByoRow(
                 config: h,
                 active: active == HostRef.byo(h.id),
                 onTap: () => unawaited(_use(HostRef.byo(h.id))),
-                onEdit: () => push(SshHostFormPage(existing: h, byo: true)),
+                onEdit: () => push(ByoHostFormPage(existing: h)),
               ),
             SettingsTile(
               icon: AppIcons.add,
@@ -984,6 +984,39 @@ class _SshRow extends ConsumerWidget {
 
 /// The signed-in account's hosts not already unified into [_ComputersSection]
 /// (the account itself is [_AccountCard]).
+/// One saved LAN host: name, HTTP address and the live link state.
+class _ByoRow extends ConsumerWidget {
+  const _ByoRow({required this.config, required this.active, required this.onTap, required this.onEdit});
+
+  final ByoHostConfig config;
+  final bool active;
+  final VoidCallback onTap;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final view = active ? watchHostStatus(ref, HostRef.byo(config.id)) : null;
+    return Semantics(
+      selected: active,
+      inMutuallyExclusiveGroup: true,
+      child: SettingsTile(
+        icon: hostKindIcon(HostKind.byo),
+        tinted: false,
+        title: config.name,
+        subtitle: config.baseUrl,
+        onTap: onTap,
+        value: view == null ? null : _HostState(view),
+        trailing: _EdgeIconButton(
+          icon: const Icon(AppIcons.configure, size: 20),
+          tooltip: l10n.commonEdit,
+          onPressed: onEdit,
+        ),
+      ),
+    );
+  }
+}
+
 class _RelayHostsSection extends ConsumerWidget {
   const _RelayHostsSection({required this.onUse, required this.onOffline, required this.onRemove});
 

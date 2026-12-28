@@ -27650,6 +27650,37 @@ class L10nEn extends L10n {
   String get remoteErrLanUnsupported => 'This connection method does not support LAN-only mode';
 
   @override
+  String get remoteLanHostIntro =>
+      'Enter a DSH Web address this phone can reach and its launch token. LAN, VPN, reverse proxy or tunnel is yours to set up; the app only speaks HTTP to this address.';
+
+  @override
+  String get remoteLanAddress => 'Address (URL)';
+
+  @override
+  String get remoteLanAddressHint => 'http://192.168.100.210:8080';
+
+  @override
+  String get remoteLanAddressHelp =>
+      'A full address (with port, without path) this phone can reach. You can also paste the entry URL shown by the desktop dsh-lan-entry plugin; the token is picked out for you.';
+
+  @override
+  String get remoteLanTokenHelp =>
+      'The Auth token copied from the desktop dsh-lan-entry plugin; stored securely on this phone only.';
+
+  @override
+  String get remoteLanAddressInvalid => 'Enter a full http:// or https:// address (with port, without path)';
+
+  @override
+  String get remoteLanTokenRequired => 'Enter the launch token';
+
+  @override
+  String get remoteLanTokenRejected =>
+      'Token rejected or expired: update it (port and token both change when desktop DSH restarts)';
+
+  @override
+  String get remoteLanUnreachable => 'Cannot reach this address: check the LAN, proxy or port forward';
+
+  @override
   String get remotePairEntry => 'Pair a computer by scanning';
 
   @override

@@ -25,7 +25,6 @@ class SshHostConfig {
     this.remotePort = 3080,
     this.compression = true,
     this.joinHive = false,
-    this.byo = false,
     this.workingDirectory,
     this.hostKeyType,
     this.hostKeyFingerprint,
@@ -50,12 +49,6 @@ class SshHostConfig {
 
   /// Join cross-device Hive concurrently alongside other hosts (requires a pinned host key).
   final bool joinHive;
-
-  /// A user-managed-network host: the same SSH mechanism as a plain SSH host,
-  /// but reachability (LAN route / VPN / proxy / tunnel) is the user's job.
-  /// Stored alongside SSH hosts; the flag is what tells the UI to render it as
-  /// a [HostKind.byo] entry instead of [HostKind.ssh].
-  final bool byo;
 
   /// Shell command that starts DSH's web server on the remote. dsh-app appends
   /// `--host 127.0.0.1 --port 0 --no-open`.
@@ -92,7 +85,6 @@ class SshHostConfig {
     int? remotePort,
     bool? compression,
     bool? joinHive,
-    bool? byo,
     String? Function()? workingDirectory,
     String? Function()? hostKeyType,
     String? Function()? hostKeyFingerprint,
@@ -110,7 +102,6 @@ class SshHostConfig {
       remotePort: remotePort ?? this.remotePort,
       compression: compression ?? this.compression,
       joinHive: joinHive ?? this.joinHive,
-      byo: byo ?? this.byo,
       workingDirectory: workingDirectory != null ? workingDirectory() : this.workingDirectory,
       hostKeyType: hostKeyType != null ? hostKeyType() : (moved ? null : this.hostKeyType),
       hostKeyFingerprint: hostKeyFingerprint != null ? hostKeyFingerprint() : (moved ? null : this.hostKeyFingerprint),
@@ -129,7 +120,6 @@ class SshHostConfig {
     'remotePort': remotePort,
     'compression': compression,
     if (joinHive) 'joinHive': true,
-    if (byo) 'byo': true,
     if (workingDirectory != null) 'workingDirectory': workingDirectory,
     if (hostKeyType != null) 'hostKeyType': hostKeyType,
     if (hostKeyFingerprint != null) 'hostKeyFingerprint': hostKeyFingerprint,
@@ -166,7 +156,6 @@ class SshHostConfig {
       remotePort: remotePort is int && remotePort > 0 && remotePort < 65536 ? remotePort : 3080,
       compression: raw['compression'] is bool ? raw['compression'] as bool : true,
       joinHive: raw['joinHive'] == true,
-      byo: raw['byo'] == true,
       hostKeyType: raw['hostKeyType'] as String?,
       hostKeyFingerprint: raw['hostKeyFingerprint'] as String?,
     );
@@ -192,14 +181,13 @@ class SshHostConfig {
       other.remotePort == remotePort &&
       other.compression == compression &&
       other.joinHive == joinHive &&
-      other.byo == byo &&
       other.workingDirectory == workingDirectory &&
       other.hostKeyType == hostKeyType &&
       other.hostKeyFingerprint == hostKeyFingerprint;
 
   @override
   int get hashCode =>
-      Object.hash(id, name, host, port, user, auth, launchCommand, dshMode, remotePort, compression, joinHive, byo,
+      Object.hash(id, name, host, port, user, auth, launchCommand, dshMode, remotePort, compression, joinHive,
           workingDirectory, hostKeyType, hostKeyFingerprint);
 }
 

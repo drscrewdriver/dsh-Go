@@ -48245,6 +48245,60 @@ abstract class L10n {
   /// **'当前连接方式不支持仅局域网模式'**
   String get remoteErrLanUnsupported;
 
+  /// No description provided for @remoteLanHostIntro.
+  ///
+  /// In zh, this message translates to:
+  /// **'填写手机能访问到的 DSH Web 地址与登录令牌。局域网、VPN、反向代理或隧道由你自行搭好；app 只按这个地址走 HTTP 连接。'**
+  String get remoteLanHostIntro;
+
+  /// No description provided for @remoteLanAddress.
+  ///
+  /// In zh, this message translates to:
+  /// **'地址（URL）'**
+  String get remoteLanAddress;
+
+  /// No description provided for @remoteLanAddressHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'http://192.168.100.210:8080'**
+  String get remoteLanAddressHint;
+
+  /// No description provided for @remoteLanAddressHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'手机能访问到的完整地址（含端口，不含路径）。也可粘贴桌面 dsh-lan-entry 插件给出的入口链接，Token 会自动取出。'**
+  String get remoteLanAddressHelp;
+
+  /// No description provided for @remoteLanTokenHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'从桌面端 dsh-lan-entry 插件复制的 Auth token；仅存于本机安全存储。'**
+  String get remoteLanTokenHelp;
+
+  /// No description provided for @remoteLanAddressInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'地址需为 http:// 或 https:// 开头的完整地址（含端口，不含路径）'**
+  String get remoteLanAddressInvalid;
+
+  /// No description provided for @remoteLanTokenRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请填写登录令牌'**
+  String get remoteLanTokenRequired;
+
+  /// No description provided for @remoteLanTokenRejected.
+  ///
+  /// In zh, this message translates to:
+  /// **'令牌被拒绝或已过期：请更新 Token（桌面 DSH 重启后端口与 Token 都会变）'**
+  String get remoteLanTokenRejected;
+
+  /// No description provided for @remoteLanUnreachable.
+  ///
+  /// In zh, this message translates to:
+  /// **'连不上这个地址：请检查局域网、代理或端口转发'**
+  String get remoteLanUnreachable;
+
   /// No description provided for @remotePairEntry.
   ///
   /// In zh, this message translates to:

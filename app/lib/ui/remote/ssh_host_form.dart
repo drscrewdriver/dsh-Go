@@ -29,14 +29,10 @@ import '../common/brief_notice.dart';
 /// Add or edit an SSH host, with a "测试连接" that runs the real connect flow
 /// and shows each step.
 class SshHostFormPage extends ConsumerStatefulWidget {
-  const SshHostFormPage({super.key, this.existing, this.initialDshMode, this.initialStatus, this.byo = false});
+  const SshHostFormPage({super.key, this.existing, this.initialDshMode, this.initialStatus});
 
   /// Null to add a new host.
   final SshHostConfig? existing;
-
-  /// Register a user-managed-network (byo) host instead of a plain SSH one.
-  /// Same fields and mechanism; the saved config carries [SshHostConfig.byo].
-  final bool byo;
 
   /// Default connection mode when adding a new host (ignored when [existing] is set).
   final SshDshMode? initialDshMode;
@@ -265,7 +261,6 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
       remotePort: remotePort ?? 3080,
       compression: _compression,
       joinHive: _joinHive,
-      byo: widget.existing?.byo ?? widget.byo,
       launchCommand: _command.text.trim().isEmpty ? defaultDshLaunchCommand : _command.text.trim(),
       workingDirectory: _cwd.text.trim().isEmpty ? null : _cwd.text.trim(),
       hostKeyType: keyValid ? _keyType : null,
@@ -516,7 +511,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
     final mono = AppType.mono(size: 15, color: scheme.onSurface, height: 1.4);
 
     final page = AppPage.list(
-      title: _editing ? l10n.remoteEditHost : (widget.byo ? l10n.remoteAddLanHost : l10n.remoteAddSshHost),
+      title: _editing ? l10n.remoteEditHost : l10n.remoteAddSshHost,
       subtitle: _editing ? null : Text(l10n.remoteSshHostIntro),
       // One column, not a lazy list: every field stays built so the first one
       // with a problem can be scrolled into view.
