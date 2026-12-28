@@ -211,6 +211,7 @@
   "stateGoalChatNotReady": "对话未就绪，稍后再试",
   "stateGoalTurnsExhausted": "轮次已用完",
   "stateGoalStateChanged": "目标状态已变化",
+  "stateByoNetworkLabel": "局域网主机",
   "stateSshHost": "SSH 主机",
   "stateHostBrowserFailed": "打不开浏览器，请复制登录链接后手动打开。",
   "stateSignInFailed": "没能登录",

@@ -275,6 +275,19 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
       _observeRemoteLink(ref, link, host.kind);
       ref.onDispose(() => unawaited(link.close()));
       return link;
+    case HostKind.byo:
+      // BYO: user-managed network. Same SSH mechanism as HostKind.ssh - the
+      // user owns reachability (LAN/VPN/proxy); the app just connects.
+      final byoKey = ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.connectionKey));
+      if (byoKey == null) return null;
+      final byoConfig = ref.read(hostsProvider).sshById(host.id)!;
+      final byoLink = ref.read(sshLinkFactoryProvider)(ref, byoConfig);
+      ref.listen(hostsProvider.select((s) => s.sshById(host.id)), (_, next) {
+        if (next != null && next.connectionKey == byoLink.config.connectionKey) byoLink.updateConfig(next);
+      });
+      _observeRemoteLink(ref, byoLink, host.kind);
+      ref.onDispose(() => unawaited(byoLink.close()));
+      return byoLink;
     case HostKind.computer:
       final road = ref.watch(computerRoadProvider(host));
       if (road == null) return null;
@@ -425,6 +438,8 @@ void _observeRemoteLink(Ref ref, HostLink link, HostKind kind) {
         settle ??= ref.read(usageStatsProvider.notifier).beginOperation(switch ((kind, reachedReady)) {
           (HostKind.ssh, false) => UsageOperation.sshInitial,
           (HostKind.ssh, true) => UsageOperation.sshReconnect,
+          (HostKind.byo, false) => UsageOperation.sshInitial,
+          (HostKind.byo, true) => UsageOperation.sshReconnect,
           (_, false) => UsageOperation.relayInitial,
           (_, true) => UsageOperation.relayReconnect,
         });
@@ -466,6 +481,7 @@ final hostNameProvider = Provider.autoDispose.family<String?, HostRef>((ref, hos
   return switch (host.kind) {
     HostKind.local => appL10n.commonThisPhone,
     HostKind.ssh => ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.name)),
+    HostKind.byo => ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.name)),
     HostKind.relay => ref.watch(relayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
     HostKind.relayLan => ref.watch(relayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
     HostKind.computer =>
@@ -846,7 +862,7 @@ AsyncValue<HostConnection?> _connectionForHost(Ref ref, HostRef host) {
   switch (host.kind) {
     case HostKind.local:
       return defaultConnection();
-    case HostKind.ssh:
+    case HostKind.ssh || HostKind.byo:
       final known = ref.watch(hostsProvider.select((s) => !s.loaded || s.sshById(host.id) != null));
       if (!known) return defaultConnection();
       final loaded = ref.watch(hostsProvider.select((s) => s.loaded));

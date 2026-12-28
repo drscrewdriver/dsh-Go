@@ -191,10 +191,23 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
     if (nothingHere && ref.read(activeHostProvider).isLocal) await _use(HostRef.ssh(saved.id));
   }
 
+  /// Register a user-managed-network (byo) host: the same SSH form, saved with
+  /// the byo flag so it renders and connects as its own kind. Reachability is
+  /// the user's job - no discovery, ICE or fallback.
+  Future<void> _addByo() async {
+    final saved = await Navigator.of(context)
+        .push<SshHostConfig>(MaterialPageRoute(builder: (_) => const SshHostFormPage(byo: true)));
+    if (saved == null || !mounted) return;
+    final nothingHere = ref.read(localRuntimeProvider).status.runtimeMissing;
+    if (nothingHere && ref.read(activeHostProvider).isLocal) await _use(HostRef.byo(saved.id));
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
+    final allSaved = ref.watch(hostsProvider.select((s) => s.ssh));
+    final ssh = allSaved.where((h) => !h.byo).toList();
+    final byoHosts = allSaved.where((h) => h.byo).toList();
     final readFailed = ref.watch(hostsProvider.select((s) => s.readError != null));
     final active = ref.watch(activeHostProvider);
     final (signedIn, refreshing) = ref.watch(
@@ -264,10 +277,28 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
           ],
         ),
         SettingsSection(
+          title: l10n.remoteLanHosts,
+          children: [
+            for (final h in byoHosts)
+              _SshRow(
+                config: h,
+                active: active == HostRef.byo(h.id),
+                onTap: () => unawaited(_use(HostRef.byo(h.id))),
+                onEdit: () => push(SshHostFormPage(existing: h, byo: true)),
+              ),
+            SettingsTile(
+              icon: AppIcons.add,
+              tinted: false,
+              spot: Spots.addLanHost,
+              onTap: () => unawaited(_addByo()),
+            ),
+          ],
+        ),
+        SettingsSection(
           title: l10n.remoteConnectionSettings,
           children: [
             // Only meaningful once there is a host to come back to.
-            if (ssh.isNotEmpty || signedIn)
+            if (ssh.isNotEmpty || byoHosts.isNotEmpty || signedIn)
               SettingsSwitchTile(
                 key: const ValueKey('remote-auto-connect'),
                 spot: Spots.remoteAutoConnect,

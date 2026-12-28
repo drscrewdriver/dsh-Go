@@ -100,6 +100,7 @@
   "searchKwChatLogUpload": "приватность,журналы,загрузка логов,телеметрия",
   "searchKwPairComputer": "компьютер,ПК,сканировать,привязать,QR,LAN",
   "searchKwAddSshHost": "SSH,добавить хост,подключить компьютер",
+  "searchKwAddLanHost": "lan,хост,прямое подключение",
   "searchKwRemoteAutoConnect": "автоподключение,при запуске",
   "searchKwPermissionCurrent": "разрешить для этого чата,текущие разрешения",
   "searchKwPermissionDefault": "разрешения по умолчанию,только чтение,рабочая область,полный доступ,автозапуск команд,не спрашивать",

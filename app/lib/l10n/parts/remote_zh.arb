@@ -596,6 +596,8 @@
   "remoteSshHosts": "SSH 主机",
   "remoteSshRequirements": "只需远端开启 SSH；支持仅 Agent（免装 DSH）或完整 DSH",
   "remoteAddSshHost": "添加 SSH 主机",
+  "remoteAddLanHost": "添加局域网主机",
+  "remoteLanHosts": "局域网主机",
   "remoteSshDirect": "不经过第三方服务器",
   "remoteWebConsole": "网页版远程控制台",
   "remoteWebConsoleProvider": "dsh.r2049.cn · 第三方页面",

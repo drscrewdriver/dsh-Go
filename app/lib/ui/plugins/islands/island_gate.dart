@@ -43,7 +43,7 @@ bool islandHostAllowed(
   bool override = false,
 }) => switch (kind) {
   HostKind.relay || HostKind.relayLan || HostKind.computer => false,
-  HostKind.ssh => true,
+  HostKind.ssh || HostKind.byo => true,
   HostKind.local => override || (reported == true && probed == RouteGuard.present),
 };
 
@@ -135,7 +135,7 @@ final islandHostUrlProvider = Provider.autoDispose.family<Uri?, HostRef>((ref, h
       final status = ref.watch(localRuntimeProvider.select((s) => s.status));
       if (!status.isRunning || status.baseUrl == null || status.token == null) return null;
       return islandLaunchUri(status.baseUrl!, status.token!);
-    case HostKind.ssh:
+    case HostKind.ssh || HostKind.byo:
       ref.watch(hostLinkStatusProvider(host));
       final link = ref.watch(hostLinkProvider(host));
       final port = link is SshHostLink ? link.localPort : null;

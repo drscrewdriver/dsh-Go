@@ -27617,6 +27617,12 @@ class L10nRu extends L10n {
   String get remoteAddSshHost => 'Добавить SSH-хост';
 
   @override
+  String get remoteAddLanHost => 'Добавить LAN-хост';
+
+  @override
+  String get remoteLanHosts => 'LAN-хосты';
+
+  @override
   String get remoteSshDirect => 'Без сторонних серверов';
 
   @override
@@ -29642,6 +29648,9 @@ class L10nRu extends L10n {
 
   @override
   String get searchKwAddSshHost => 'SSH,добавить хост,подключить компьютер';
+
+  @override
+  String get searchKwAddLanHost => 'lan,хост,прямое подключение';
 
   @override
   String get searchKwRemoteAutoConnect => 'автоподключение,при запуске';
@@ -33428,6 +33437,9 @@ class L10nRu extends L10n {
 
   @override
   String get stateGoalStateChanged => 'Статус цели изменился';
+
+  @override
+  String get stateByoNetworkLabel => 'LAN-хост';
 
   @override
   String get stateSshHost => 'SSH-хост';

@@ -25431,6 +25431,12 @@ class L10nJa extends L10n {
   String get remoteAddSshHost => 'SSH ホストを追加';
 
   @override
+  String get remoteAddLanHost => 'LANホストを追加';
+
+  @override
+  String get remoteLanHosts => 'LANホスト';
+
+  @override
   String get remoteSshDirect => 'サードパーティサーバーを経由しない';
 
   @override
@@ -27290,6 +27296,9 @@ class L10nJa extends L10n {
 
   @override
   String get searchKwAddSshHost => 'SSH,ホスト追加,PC接続';
+
+  @override
+  String get searchKwAddLanHost => 'lan,ホスト追加,直接接続';
 
   @override
   String get searchKwRemoteAutoConnect => '自動接続,起動時に接続';
@@ -30770,6 +30779,9 @@ class L10nJa extends L10n {
 
   @override
   String get stateGoalStateChanged => 'ゴールの状態が変わりました';
+
+  @override
+  String get stateByoNetworkLabel => 'LANホスト';
 
   @override
   String get stateSshHost => 'SSHホスト';

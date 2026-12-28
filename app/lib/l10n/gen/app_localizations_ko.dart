@@ -25479,6 +25479,12 @@ class L10nKo extends L10n {
   String get remoteAddSshHost => 'SSH 호스트 추가';
 
   @override
+  String get remoteAddLanHost => 'LAN 호스트 추가';
+
+  @override
+  String get remoteLanHosts => 'LAN 호스트';
+
+  @override
   String get remoteSshDirect => '타사 서버를 거치지 않아요';
 
   @override
@@ -27339,6 +27345,9 @@ class L10nKo extends L10n {
 
   @override
   String get searchKwAddSshHost => 'SSH,호스트 추가,컴퓨터 연결,ssh';
+
+  @override
+  String get searchKwAddLanHost => 'lan,호스트 추가,직접 연결';
 
   @override
   String get searchKwRemoteAutoConnect => '자동 연결,시작 시 연결,auto connect';
@@ -30825,6 +30834,9 @@ class L10nKo extends L10n {
 
   @override
   String get stateGoalStateChanged => '목표 상태가 변경되었어요';
+
+  @override
+  String get stateByoNetworkLabel => 'LAN 호스트';
 
   @override
   String get stateSshHost => 'SSH 호스트';

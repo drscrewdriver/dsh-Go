@@ -204,6 +204,7 @@
   "stateGoalChatNotReady": "チャットの準備ができていません。しばらくしてから再試行してください",
   "stateGoalTurnsExhausted": "残りターンがありません",
   "stateGoalStateChanged": "ゴールの状態が変わりました",
+  "stateByoNetworkLabel": "LANホスト",
   "stateSshHost": "SSHホスト",
   "stateHostBrowserFailed": "ブラウザを開けませんでした。ログインリンクをコピーして手動で開いてください。",
   "stateSignInFailed": "ログインできませんでした",

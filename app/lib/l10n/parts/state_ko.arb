@@ -204,6 +204,7 @@
   "stateGoalChatNotReady": "채팅이 준비되지 않았어요. 잠시 후 다시 시도해 주세요",
   "stateGoalTurnsExhausted": "남은 턴이 없어요",
   "stateGoalStateChanged": "목표 상태가 변경되었어요",
+  "stateByoNetworkLabel": "LAN 호스트",
   "stateSshHost": "SSH 호스트",
   "stateHostBrowserFailed": "브라우저를 열지 못했어요. 로그인 링크를 복사해 직접 열어 주세요.",
   "stateSignInFailed": "로그인하지 못했어요",

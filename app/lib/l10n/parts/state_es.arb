@@ -204,6 +204,7 @@
   "stateGoalChatNotReady": "El chat no está listo. Inténtalo más tarde.",
   "stateGoalTurnsExhausted": "Sin turnos restantes",
   "stateGoalStateChanged": "El estado del objetivo cambió",
+  "stateByoNetworkLabel": "Host LAN",
   "stateSshHost": "Host SSH",
   "stateHostBrowserFailed": "No se pudo abrir el navegador. Copia el enlace de inicio de sesión y ábrelo manualmente.",
   "stateSignInFailed": "No se pudo iniciar sesión",

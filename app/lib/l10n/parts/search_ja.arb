@@ -100,6 +100,7 @@
   "searchKwChatLogUpload": "プライバシー,ログ,ログ送信,チャットログ",
   "searchKwPairComputer": "PC,QRコード,ペアリング,デスクトップ版,LAN",
   "searchKwAddSshHost": "SSH,ホスト追加,PC接続",
+  "searchKwAddLanHost": "lan,ホスト追加,直接接続",
   "searchKwRemoteAutoConnect": "自動接続,起動時に接続",
   "searchKwPermissionCurrent": "このチャットではすべて許可,現在の権限",
   "searchKwPermissionDefault": "デフォルト権限,読み取り専用,ワークスペース内編集,フルアクセス,コマンド自動実行,確認不要",

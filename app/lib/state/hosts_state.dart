@@ -27,7 +27,7 @@ export '../remote/ssh/ssh_host_config.dart';
 
 /// The kinds of host the app can talk to: this phone's engine, an SSH or relay (DSH Remote) computer, or
 /// a computer with an agent host of its own, this one or one paired through its gateway.
-enum HostKind { local, ssh, relay, relayLan, computer }
+enum HostKind { local, ssh, relay, relayLan, computer, byo }
 
 /// Identifies a host: the on-device engine, a saved SSH host, a relay
 /// (ds-harness-remote) device, or a computer (`this`, or a paired one by its key hash). Equality is by kind + id; [name] is only a
@@ -38,6 +38,12 @@ class HostRef {
   static const local = HostRef._(HostKind.local, 'local');
 
   const HostRef.ssh(String id) : this._(HostKind.ssh, id);
+
+  /// A user-managed-network host: the same SSH mechanism as [ssh], but
+  /// reachability (LAN route / VPN / proxy / tunnel) is the user's job. The
+  /// app only connects to the user-provided endpoint - no discovery, ICE or
+  /// fallback. Coexists with [ssh]; never replaces it.
+  const HostRef.byo(String id) : this._(HostKind.byo, id);
 
   const HostRef.relay(String id, {String? name}) : this._(HostKind.relay, id, name);
 
@@ -72,6 +78,7 @@ class HostRef {
       return switch (map['kind']) {
         'local' => local,
         'ssh' => HostRef.ssh(id),
+        'byo' => HostRef.byo(id),
         'relay' => HostRef.relay(id, name: name is String ? name : null),
         'relayLan' => HostRef.relayLan(id, name: name is String ? name : null),
         'computer' => HostRef.computer(id),
@@ -96,6 +103,7 @@ class HostRef {
 String hostLabel(HostKind kind, String? name) => switch (kind) {
   HostKind.local => isDesktop ? appL10n.desktopThisComputer : appL10n.commonThisPhone,
   HostKind.ssh => '${_short(name ?? appL10n.stateSshHost)} · SSH',
+  HostKind.byo => '${_short(name ?? appL10n.stateSshHost)} · ${appL10n.stateByoNetworkLabel}',
   HostKind.relay => appL10n.stateHostRemoteLabel(_short(name ?? appL10n.commonRemoteHost)),
   HostKind.relayLan =>
       name != null && name.startsWith('lan-') ? _short(name) : 'lan-${_short(name ?? appL10n.commonRemoteHost)}',

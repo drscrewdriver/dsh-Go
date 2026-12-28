@@ -253,6 +253,8 @@
   "remoteSshHosts": "SSH-хосты",
   "remoteSshRequirements": "Достаточно SSH на хосте — поддерживается режим «Только агенты» (без DSH) или полный DSH",
   "remoteAddSshHost": "Добавить SSH-хост",
+  "remoteAddLanHost": "Добавить LAN-хост",
+  "remoteLanHosts": "LAN-хосты",
   "remoteSshDirect": "Без сторонних серверов",
   "remoteWebConsole": "Веб-консоль удалённого доступа",
   "remoteWebConsoleProvider": "dsh.r2049.cn · Сторонняя страница",

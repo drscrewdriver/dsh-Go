@@ -253,6 +253,8 @@
   "remoteSshHosts": "SSH ホスト",
   "remoteSshRequirements": "ホストで SSH が有効なら利用可能。エージェントのみ（DSH 不要）またはフル DSH に対応",
   "remoteAddSshHost": "SSH ホストを追加",
+  "remoteAddLanHost": "LANホストを追加",
+  "remoteLanHosts": "LANホスト",
   "remoteSshDirect": "サードパーティサーバーを経由しない",
   "remoteWebConsole": "Web リモートコンソール",
   "remoteWebConsoleProvider": "dsh.r2049.cn · サードパーティページ",

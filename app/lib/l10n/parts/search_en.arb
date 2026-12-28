@@ -100,6 +100,7 @@
   "searchKwChatLogUpload": "privacy,logs,upload logs,telemetry",
   "searchKwPairComputer": "computer,desktop,scan,pair,qr,lan",
   "searchKwAddSshHost": "ssh,add host,connect computer",
+  "searchKwAddLanHost": "lan,add host,direct connect",
   "searchKwRemoteAutoConnect": "auto connect,on launch",
   "searchKwPermissionCurrent": "allow for this chat,this chat",
   "searchKwPermissionDefault": "default permission,read only,workspace,full access,auto-run commands,don't ask",

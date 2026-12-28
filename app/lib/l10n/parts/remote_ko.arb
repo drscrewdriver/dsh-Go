@@ -253,6 +253,8 @@
   "remoteSshHosts": "SSH 호스트",
   "remoteSshRequirements": "호스트에 SSH만 켜져 있으면 돼요 — 에이전트 전용(DSH 불필요) 또는 전체 DSH 지원",
   "remoteAddSshHost": "SSH 호스트 추가",
+  "remoteAddLanHost": "LAN 호스트 추가",
+  "remoteLanHosts": "LAN 호스트",
   "remoteSshDirect": "타사 서버를 거치지 않아요",
   "remoteWebConsole": "웹 원격 콘솔",
   "remoteWebConsoleProvider": "dsh.r2049.cn · 타사 페이지",

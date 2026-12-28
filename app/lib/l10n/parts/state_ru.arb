@@ -204,6 +204,7 @@
   "stateGoalChatNotReady": "Чат не готов. Попробуйте позже.",
   "stateGoalTurnsExhausted": "Лимит ходов исчерпан",
   "stateGoalStateChanged": "Статус цели изменился",
+  "stateByoNetworkLabel": "LAN-хост",
   "stateSshHost": "SSH-хост",
   "stateHostBrowserFailed": "Не удалось открыть браузер. Скопируйте ссылку для входа и откройте её вручную.",
   "stateSignInFailed": "Не удалось войти",

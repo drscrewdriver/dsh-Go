@@ -211,6 +211,7 @@
   "stateGoalChatNotReady": "Chat isn’t ready. Try again later.",
   "stateGoalTurnsExhausted": "No turns left",
   "stateGoalStateChanged": "Goal status changed",
+  "stateByoNetworkLabel": "LAN host",
   "stateSshHost": "SSH host",
   "stateHostBrowserFailed": "Couldn’t open browser. Copy the sign-in link and open it manually.",
   "stateSignInFailed": "Couldn’t sign in",

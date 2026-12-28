@@ -26833,6 +26833,12 @@ class L10nEs extends L10n {
   String get remoteAddSshHost => 'Añadir host SSH';
 
   @override
+  String get remoteAddLanHost => 'Añadir host LAN';
+
+  @override
+  String get remoteLanHosts => 'Hosts LAN';
+
+  @override
   String get remoteSshDirect => 'Sin servidor de terceros';
 
   @override
@@ -28839,6 +28845,9 @@ class L10nEs extends L10n {
 
   @override
   String get searchKwAddSshHost => 'SSH,agregar host,conectar equipo';
+
+  @override
+  String get searchKwAddLanHost => 'lan,añadir host,conexión directa';
 
   @override
   String get searchKwRemoteAutoConnect => 'conexión automática,conectar al iniciar';
@@ -32528,6 +32537,9 @@ class L10nEs extends L10n {
 
   @override
   String get stateGoalStateChanged => 'El estado del objetivo cambió';
+
+  @override
+  String get stateByoNetworkLabel => 'Host LAN';
 
   @override
   String get stateSshHost => 'Host SSH';

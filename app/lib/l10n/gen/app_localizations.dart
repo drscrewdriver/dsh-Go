@@ -46349,6 +46349,18 @@ abstract class L10n {
   /// **'添加 SSH 主机'**
   String get remoteAddSshHost;
 
+  /// No description provided for @remoteAddLanHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加局域网主机'**
+  String get remoteAddLanHost;
+
+  /// No description provided for @remoteLanHosts.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网主机'**
+  String get remoteLanHosts;
+
   /// No description provided for @remoteSshDirect.
   ///
   /// In zh, this message translates to:
@@ -49786,6 +49798,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'SSH,添加主机,连接电脑'**
   String get searchKwAddSshHost;
+
+  /// No description provided for @searchKwAddLanHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'lan,局域网,添加主机,直连'**
+  String get searchKwAddLanHost;
 
   /// No description provided for @searchKwRemoteAutoConnect.
   ///
@@ -56230,6 +56248,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'目标状态已变化'**
   String get stateGoalStateChanged;
+
+  /// No description provided for @stateByoNetworkLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网主机'**
+  String get stateByoNetworkLabel;
 
   /// No description provided for @stateSshHost.
   ///

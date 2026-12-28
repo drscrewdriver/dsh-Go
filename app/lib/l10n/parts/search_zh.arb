@@ -100,6 +100,7 @@
   "searchKwChatLogUpload": "隐私,日志,上传日志,对话日志",
   "searchKwPairComputer": "电脑,扫码,配对,桌面端,局域网",
   "searchKwAddSshHost": "SSH,添加主机,连接电脑",
+  "searchKwAddLanHost": "lan,局域网,添加主机,直连",
   "searchKwRemoteAutoConnect": "自动连接,启动时连接",
   "searchKwPermissionCurrent": "本对话都允许,这个对话,当前权限",
   "searchKwPermissionDefault": "默认权限,只读,工作区内修改,完全权限,自动执行命令,别问我",

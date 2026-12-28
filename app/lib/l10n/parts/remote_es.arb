@@ -253,6 +253,8 @@
   "remoteSshHosts": "Hosts SSH",
   "remoteSshRequirements": "Solo requiere SSH activo en el host: admite Solo agente (sin DSH) o DSH completo",
   "remoteAddSshHost": "Añadir host SSH",
+  "remoteAddLanHost": "Añadir host LAN",
+  "remoteLanHosts": "Hosts LAN",
   "remoteSshDirect": "Sin servidor de terceros",
   "remoteWebConsole": "Consola remota web",
   "remoteWebConsoleProvider": "dsh.r2049.cn · Página de terceros",

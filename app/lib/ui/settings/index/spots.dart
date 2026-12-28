@@ -1303,6 +1303,12 @@ abstract final class Spots {
     title: (l) => l.remoteAddSshHost,
     keywords: (l) => l.searchKwAddSshHost,
   );
+  static final addLanHost = SettingSpot(
+    'add-lan-host',
+    page: SettingsPageId.remote,
+    title: (l) => l.remoteAddLanHost,
+    keywords: (l) => l.searchKwAddLanHost,
+  );
   static final remoteAutoConnect = SettingSpot(
     'remote-auto-connect',
     page: SettingsPageId.remote,

@@ -25359,6 +25359,12 @@ class L10nZh extends L10n {
   String get remoteAddSshHost => '添加 SSH 主机';
 
   @override
+  String get remoteAddLanHost => '添加局域网主机';
+
+  @override
+  String get remoteLanHosts => '局域网主机';
+
+  @override
   String get remoteSshDirect => '不经过第三方服务器';
 
   @override
@@ -27204,6 +27210,9 @@ class L10nZh extends L10n {
 
   @override
   String get searchKwAddSshHost => 'SSH,添加主机,连接电脑';
+
+  @override
+  String get searchKwAddLanHost => 'lan,局域网,添加主机,直连';
 
   @override
   String get searchKwRemoteAutoConnect => '自动连接,启动时连接';
@@ -30672,6 +30681,9 @@ class L10nZh extends L10n {
 
   @override
   String get stateGoalStateChanged => '目标状态已变化';
+
+  @override
+  String get stateByoNetworkLabel => '局域网主机';
 
   @override
   String get stateSshHost => 'SSH 主机';
