@@ -170,12 +170,7 @@ TaskboardPanelCard? _parseTaskboardCard(Object? raw, {String? stageOverride}) {
 /// Live sessions (execution) and non-running unfinished sessions (parked).
 /// The host already partitions them; mobile only mirrors those projections,
 /// so a stalled or running session never has to own a ledger card first.
-void _appendLaneRows(
-  List<TaskboardPanelCard> out,
-  Set<String> seenSessions,
-  List<dynamic> rows,
-  String stage,
-) {
+void _appendLaneRows(List<TaskboardPanelCard> out, Set<String> seenSessions, List<dynamic> rows, String stage) {
   for (final raw in rows) {
     if (out.length >= maxTaskboardCards) break;
     if (raw is! Map) continue;
@@ -285,7 +280,6 @@ List<TaskboardPanelCard> parseTaskboardState(Object? json) {
   return combined.length > maxTaskboardCards ? combined.sublist(0, maxTaskboardCards) : combined;
 }
 
-
 typedef ExtensionDockFetch = Future<Object?> Function(String extension, String endpoint, Map<String, Object?> query);
 
 /// Reads the session-scoped progress snapshot. It never consumes or advances
@@ -360,12 +354,22 @@ class TaskboardReader {
 
 const String _extensionRoutePrefix = 'api/dsh-go-mobile-sync/v1/extensions';
 
+/// Default bound for extension reads (progress snapshots and other small
+/// replies). Taskboard state has its own, larger bound below.
+const int _extensionDefaultMaxResponseBytes = 512 * 1024;
+
+/// Taskboard state returns every card with no server-side projection (older
+/// adapters ignore `limit`): a few hundred cards already exceed 1 MiB. Keep a
+/// bound, but one that fits the full board state.
+const int _taskboardStateMaxResponseBytes = 8 * 1024 * 1024;
+
 Future<Object?> _extensionGetJson(
   DshClient client,
   String extension,
   String endpoint,
-  Map<String, Object?> query,
-) async {
+  Map<String, Object?> query, {
+  int maxResponseBytes = _extensionDefaultMaxResponseBytes,
+}) async {
   final route = '$_extensionRoutePrefix/$extension/$endpoint';
   final carrier = client.carrier;
   if (carrier is RemoteTunnelCarrier) {
@@ -379,7 +383,7 @@ Future<Object?> _extensionGetJson(
       '/$route',
       query: {for (final entry in query.entries) entry.key: '${entry.value}'},
       timeout: const Duration(seconds: 4),
-      maxResponseBytes: 512 * 1024,
+      maxResponseBytes: maxResponseBytes,
     );
     if (response.statusCode == 404 || response.statusCode == 405 || response.statusCode == 501) {
       throw const _ExtensionRouteAbsent();
@@ -397,8 +401,10 @@ Future<Object?> _extensionGetJson(
 ExtensionDockReader extensionDockReaderFor(DshClient client) =>
     ExtensionDockReader(fetch: (extension, endpoint, query) => _extensionGetJson(client, extension, endpoint, query));
 
-TaskboardReader taskboardReaderFor(DshClient client) =>
-    TaskboardReader(fetch: (extension, endpoint, query) => _extensionGetJson(client, extension, endpoint, query));
+TaskboardReader taskboardReaderFor(DshClient client) => TaskboardReader(
+  fetch: (extension, endpoint, query) =>
+      _extensionGetJson(client, extension, endpoint, query, maxResponseBytes: _taskboardStateMaxResponseBytes),
+);
 
 Future<ExtensionDockSnapshot?> readExtensionDock(
   DshClient client,

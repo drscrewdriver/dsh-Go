@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:dsh_remote/dsh_remote.dart' show RemoteTunnelCarrier;
@@ -35,10 +36,59 @@ abstract interface class SessionDeletionCapabilityBackend implements SessionDele
 }
 
 const String _manageSessionExtension = 'api/dsh-go-mobile-sync/v1/extensions/manage-session';
+const Duration _manageSessionCapabilitiesTimeout = Duration(seconds: 8);
+const Duration _manageSessionDeleteTimeout = Duration(seconds: 30);
+const int _manageSessionMaxReplyBytes = 16 * 1024;
 
 Map<String, Object?>? _jsonMap(Object? value) {
   if (value is! Map) return null;
   return {for (final entry in value.entries) '${entry.key}': entry.value};
+}
+
+/// Calls one manage-session extension operation on the carrier the Host
+/// actually speaks: the tunnel bridge for DSH Remote, or the authenticated
+/// HTTP channel for LAN (BYO) hosts. Both paths use the same reply shape.
+Future<({int status, Map<String, Object?>? json})> _manageSessionReply(
+  DshClient client, {
+  required String operation,
+  Map<String, Object?>? body,
+  required Duration timeout,
+}) async {
+  final carrier = client.carrier;
+  final route = '$_manageSessionExtension/$operation';
+  if (carrier is RemoteTunnelCarrier) {
+    final reply = await carrier.callPluginRoute(route, body ?? const <String, Object?>{});
+    return (status: reply.status, json: _jsonMap(reply.json));
+  }
+  if (carrier is DshHttpCarrier) {
+    final DshHttpResponse response;
+    if (operation == 'capabilities') {
+      response = await carrier.connection.get(
+        '/$route',
+        timeout: timeout,
+        maxResponseBytes: _manageSessionMaxReplyBytes,
+      );
+    } else {
+      response = await carrier.connection.postBytes(
+        '/$route',
+        utf8.encode(jsonEncode(body ?? const <String, Object?>{})),
+        contentType: 'application/json',
+        followRedirects: false,
+        maxResponseBytes: _manageSessionMaxReplyBytes,
+        timeout: timeout,
+      );
+    }
+    Map<String, Object?>? json;
+    if (response.contentType == 'application/json') {
+      try {
+        json = _jsonMap(jsonDecode(response.text));
+      } on FormatException {
+        json = null;
+      }
+    }
+    return (status: response.statusCode, json: json);
+  }
+  throw const DshRemoteException('unavailable', 'this host cannot manage sessions');
 }
 
 class _HostSessionDeletion implements SessionDeletionCapabilityBackend {
@@ -51,13 +101,17 @@ class _HostSessionDeletion implements SessionDeletionCapabilityBackend {
   Future<SessionDeletionRoute> route(DshClient client) async {
     if (await client.supportsSessionDeletion()) return SessionDeletionRoute.native;
     final carrier = client.carrier;
-    if (carrier is! RemoteTunnelCarrier) return SessionDeletionRoute.unsupported;
-    final reply = await carrier.callPluginRoute('$_manageSessionExtension/capabilities', const <String, Object?>{});
+    if (carrier is! RemoteTunnelCarrier && carrier is! DshHttpCarrier) return SessionDeletionRoute.unsupported;
+    final reply = await _manageSessionReply(
+      client,
+      operation: 'capabilities',
+      timeout: _manageSessionCapabilitiesTimeout,
+    );
     if (reply.status == 404 || reply.status == 405 || reply.status == 501) return SessionDeletionRoute.unsupported;
     if (reply.status != 200) {
       throw DshRemoteException('unavailable', 'manage-session capability is unavailable');
     }
-    final body = _jsonMap(reply.json);
+    final body = reply.json;
     final operations = body?['operations'];
     if (body?['available'] == true && operations is List && operations.contains('delete')) {
       return SessionDeletionRoute.manageSession;
@@ -75,12 +129,13 @@ class _HostSessionDeletion implements SessionDeletionCapabilityBackend {
     if (method != SessionDeletionRoute.manageSession) {
       throw const DshRemoteException('unavailable', 'this host cannot delete sessions');
     }
-    final carrier = client.carrier as RemoteTunnelCarrier;
-    final reply = await carrier.callPluginRoute('$_manageSessionExtension/delete', {
-      'sessionId': sessionId,
-      'confirm': true,
-    });
-    final body = _jsonMap(reply.json);
+    final reply = await _manageSessionReply(
+      client,
+      operation: 'delete',
+      body: {'sessionId': sessionId, 'confirm': true},
+      timeout: _manageSessionDeleteTimeout,
+    );
+    final body = reply.json;
     if (reply.status == 200 && body?['ok'] == true && body?['purged'] == 1) return;
     final error = _jsonMap(body?['error']);
     final code = error?['code'] is String ? error!['code']! as String : 'session-delete-failed';
